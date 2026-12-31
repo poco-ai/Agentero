@@ -31,6 +31,7 @@ pub fn write_layout_sidecar(
     paper_dir: &Path,
     regions: &[LayoutRegion],
     mode: &str,
+    model: Option<&str>,
     generated_at: &str,
     completeness: &LayoutCompleteness,
 ) -> Result<PathBuf, AppError> {
@@ -42,6 +43,7 @@ pub fn write_layout_sidecar(
         schema_version: LAYOUT_SIDECAR_SCHEMA_VERSION,
         source: LayoutSidecarSource {
             mode: mode.to_string(),
+            model: model.map(str::to_owned),
             generated_at: generated_at.to_string(),
             text_layer_extracted: Some(true),
             figure_captions_extracted: Some(true),

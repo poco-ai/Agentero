@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+	draftChainLayoutSentences,
 	draftChainSentences,
 	draftReflowSentences,
 	joinMemberQuotes,
@@ -10,10 +11,15 @@ import {
 	paintSentenceTranslations,
 	sentenceIndexesCoveredByQuote,
 	splitLayoutSentences,
+	splitMergedReflowTranslation,
 	tintedSentenceIndexes,
 } from "@/lib/pdf/layout/layout-sentences";
 import { paragraphFromCharacters } from "@/lib/pdf/reflow/extract";
-import type { Character, CharacterStyle } from "@/lib/pdf/reflow/types";
+import {
+	type Character,
+	type CharacterStyle,
+	validReflowTranslation,
+} from "@/lib/pdf/reflow/types";
 import {
 	parseTocSourceLines,
 	reassembleTocTranslation,
@@ -542,5 +548,275 @@ describe("TOC parsing and translation framing", () => {
 			"References . . . . . . 21",
 		]);
 		expect(drafts.every((d) => d.tocEntry)).toBe(true);
+	});
+});
+
+describe("draftChainLayoutSentences reflow cross-page merges", () => {
+	function makeParagraph(
+		id: string,
+		pageIndex: number,
+		source: string,
+		protectedText = source,
+		opts?: {
+			formulas?: { id: string; text: string }[];
+			styles?: string[];
+		},
+	) {
+		const p = paragraphFromCharacters(
+			id,
+			pageIndex,
+			{ x: 10, y: 10, w: 300, h: 80 },
+			[],
+			[],
+			false,
+		);
+		p.source = source;
+		p.protectedText = protectedText;
+		if (opts?.formulas) {
+			p.formulas = opts.formulas.map((f, i) => ({
+				id: f.id,
+				text: f.text,
+				box: { x: i * 10, y: 0, w: 6, h: 10 },
+				characterIndexes: [],
+				baselineOffset: 0,
+			}));
+		}
+		for (const sid of opts?.styles ?? []) {
+			p.styles[sid] = { ...p.style, italic: true };
+		}
+		return p;
+	}
+
+	it("merges only unfinished boundary sentences while keeping inner sentences isolated", () => {
+		const p0 = makeParagraph(
+			"p0",
+			4,
+			"First done. Nonlinear optical communications (optical",
+		);
+		const p1 = makeParagraph(
+			"p1",
+			5,
+			"soliton communication, etc.); done here. Final sentence.",
+		);
+		const drafts = draftChainLayoutSentences([
+			{
+				raw: p0.source,
+				source: p0.protectedText,
+				kind: "text",
+				pageIndex: 4,
+				reflow: p0,
+			},
+			{
+				raw: p1.source,
+				source: p1.protectedText,
+				kind: "text",
+				pageIndex: 5,
+				reflow: p1,
+			},
+		]);
+		expect(drafts.map((d) => d.quote)).toEqual([
+			"First done.",
+			"Nonlinear optical communications (optical soliton communication, etc.); done here.",
+			"Final sentence.",
+		]);
+		expect(drafts[0]?.spans).toEqual([{ memberIndex: 0, rawLength: 11 }]);
+		expect(drafts[1]?.spans.map((s) => s.memberIndex)).toEqual([0, 1]);
+		expect(drafts[2]?.spans).toEqual([{ memberIndex: 1, rawLength: 15 }]);
+	});
+
+	it("remaps colliding formula/style IDs across 3 blocks and restores local IDs after split", () => {
+		const p0 = makeParagraph(
+			"p0",
+			0,
+			"Start x in bold",
+			"Start ⟪F0⟫ in ⟪S0⟫bold⟪/S0⟫",
+			{ formulas: [{ id: "0", text: "x" }], styles: ["0"] },
+		);
+		const p1 = makeParagraph(
+			"p1",
+			1,
+			"middle y term",
+			"⟪S0⟫middle ⟪F0⟫⟪/S0⟫ term",
+			{ formulas: [{ id: "0", text: "y" }], styles: ["0"] },
+		);
+		const p2 = makeParagraph("p2", 2, "end z.", "end ⟪F0⟫.", {
+			formulas: [{ id: "0", text: "z" }],
+		});
+		const drafts = draftChainLayoutSentences([
+			{
+				raw: p0.source,
+				source: p0.protectedText,
+				kind: "text",
+				pageIndex: 0,
+				reflow: p0,
+			},
+			{
+				raw: p1.source,
+				source: p1.protectedText,
+				kind: "text",
+				pageIndex: 1,
+				reflow: p1,
+			},
+			{
+				raw: p2.source,
+				source: p2.protectedText,
+				kind: "text",
+				pageIndex: 2,
+				reflow: p2,
+			},
+		]);
+		expect(drafts).toHaveLength(1);
+		expect(drafts[0]?.source).toBe(
+			"Start ⟪F0⟫ in ⟪S0⟫bold⟪/S0⟫ ⟪S1⟫middle ⟪F1⟫⟪/S1⟫ term end ⟪F2⟫.",
+		);
+		const firstDraft = drafts[0];
+		expect(firstDraft).toBeDefined();
+		if (!firstDraft) return;
+		const slices = splitMergedReflowTranslation(
+			firstDraft,
+			"开始 ⟪F0⟫ 在 ⟪S0⟫粗体⟪/S0⟫，⟪S1⟫中间 ⟪F1⟫⟪/S1⟫ 项，结束 ⟪F2⟫。",
+		);
+		expect(slices).toEqual([
+			"开始 ⟪F0⟫ 在 ⟪S0⟫粗体⟪/S0⟫，",
+			"⟪S0⟫中间 ⟪F0⟫⟪/S0⟫ 项，",
+			"结束 ⟪F0⟫。",
+		]);
+		expect(validReflowTranslation(p0, slices?.[0] ?? "")).toBe(true);
+		expect(validReflowTranslation(p1, slices?.[1] ?? "")).toBe(true);
+		expect(validReflowTranslation(p2, slices?.[2] ?? "")).toBe(true);
+
+		// Reordered formula across member boundary returns null to trigger fallback.
+		expect(
+			splitMergedReflowTranslation(
+				firstDraft,
+				"开始 ⟪F1⟫ 在 ⟪S0⟫粗体⟪/S0⟫ ⟪S1⟫中间 ⟪F0⟫⟪/S1⟫ 项 结束 ⟪F2⟫。",
+			),
+		).toBeNull();
+	});
+
+	it("preserves openStyleBefore and closeStyleAfter across merged boundary", () => {
+		const p0 = makeParagraph(
+			"p0",
+			0,
+			"Head. Tail word",
+			"⟪S0⟫Head. Tail word⟪/S0⟫",
+			{ styles: ["0"] },
+		);
+		const p1 = makeParagraph(
+			"p1",
+			1,
+			"continues. Last.",
+			"⟪S0⟫continues. Last.⟪/S0⟫",
+			{ styles: ["0"] },
+		);
+		const drafts = draftChainLayoutSentences([
+			{
+				raw: p0.source,
+				source: p0.protectedText,
+				kind: "text",
+				pageIndex: 0,
+				reflow: p0,
+			},
+			{
+				raw: p1.source,
+				source: p1.protectedText,
+				kind: "text",
+				pageIndex: 1,
+				reflow: p1,
+			},
+		]);
+		expect(drafts).toHaveLength(3);
+		const merged = drafts[1];
+		expect(merged).toBeDefined();
+		if (!merged) return;
+		expect(merged.openStyleBefore).toBe("0");
+		expect(merged.closeStyleAfter).toBe("1");
+		const painted = paintSentenceTranslations(
+			drafts,
+			["⟪S0⟫头。", "尾词⟪/S0⟫ ⟪S1⟫继续。", "最后。⟪/S0⟫"],
+			2,
+			"zh-CN",
+		);
+		expect(validReflowTranslation(p0, painted[0]?.translated ?? "")).toBe(true);
+		expect(validReflowTranslation(p1, painted[1]?.translated ?? "")).toBe(true);
+		expect(painted[0]?.sentences[1]?.translated).toBe("尾词 继续。");
+	});
+
+	it("skips merging when the boundary sentence alone exceeds the chain char cap or is TOC", () => {
+		const longTail = `tail ${"word ".repeat(500)}`;
+		const longHead = `more ${"word ".repeat(500)}end.`;
+		const p0 = makeParagraph("p0", 0, longTail);
+		const p1 = makeParagraph("p1", 1, longHead);
+		expect(
+			draftChainLayoutSentences([
+				{
+					raw: p0.source,
+					source: p0.protectedText,
+					kind: "text",
+					pageIndex: 0,
+					reflow: p0,
+				},
+				{
+					raw: p1.source,
+					source: p1.protectedText,
+					kind: "text",
+					pageIndex: 1,
+					reflow: p1,
+				},
+			]),
+		).toHaveLength(2);
+
+		const toc = makeParagraph(
+			"toc",
+			0,
+			"1 Intro . . . . . 1 1.1 Next . . . . . 2",
+		);
+		const body = makeParagraph("body", 1, "continues here.");
+		expect(
+			draftChainLayoutSentences([
+				{
+					raw: toc.source,
+					source: toc.protectedText,
+					kind: "text",
+					pageIndex: 0,
+					reflow: toc,
+				},
+				{
+					raw: body.source,
+					source: body.protectedText,
+					kind: "text",
+					pageIndex: 1,
+					reflow: body,
+				},
+			]),
+		).toHaveLength(3);
+	});
+
+	it("heals a cross-page hyphen in source while keeping it in quote for reflow members", () => {
+		const p0 = makeParagraph("p0", 4, "optical fiber communica-");
+		const p1 = makeParagraph("p1", 5, "tion across distance.");
+		const drafts = draftChainLayoutSentences([
+			{
+				raw: p0.source,
+				source: p0.protectedText,
+				kind: "text",
+				pageIndex: 4,
+				reflow: p0,
+			},
+			{
+				raw: p1.source,
+				source: p1.protectedText,
+				kind: "text",
+				pageIndex: 5,
+				reflow: p1,
+			},
+		]);
+		expect(drafts).toHaveLength(1);
+		expect(drafts[0]?.quote).toBe(
+			"optical fiber communica- tion across distance.",
+		);
+		expect(drafts[0]?.source).toBe(
+			"optical fiber communication across distance.",
+		);
 	});
 });

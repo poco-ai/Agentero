@@ -64,6 +64,7 @@ import { HighlightAnnotationMenu } from "@/components/viewer/pdf/layers/highligh
 import { LayoutElementSelectionLayer } from "@/components/viewer/pdf/layers/layout-element-selection-layer";
 import { LayoutTranslateOverlay } from "@/components/viewer/pdf/layers/layout-translate-overlay";
 import { PASSIVE_LINK_RENDERER } from "@/components/viewer/pdf/layers/link-annotation";
+import { PdfFigureCopyLayer } from "@/components/viewer/pdf/layers/pdf-figure-copy-layer";
 import { PdfTextSelectionLayer } from "@/components/viewer/pdf/layers/pdf-text-selection-layer";
 import {
 	PASSIVE_HIGHLIGHT_RENDERER,
@@ -406,6 +407,12 @@ export type PdfPageLayoutSlice = {
 	selectionTextExclusionsByPage?: ReadonlyMap<number, readonly Rect[]>;
 	/** Post-merge elements, every kind, largest first. Empty when analysis is absent. */
 	selectableRegionsByPage: ReadonlyMap<number, PdfLayoutRegion[]>;
+	/** Sidebar visual regions (figures, tables, algorithms, numbered formulas) by page. */
+	figureCopyRegionsByPage?: ReadonlyMap<number, PdfLayoutRegion[]>;
+	/** Map from `PdfLayoutRegion.id` to a copyable Markdown image link. */
+	layoutMarkdownByRegionId?: ReadonlyMap<string, string>;
+	/** Ensure derived layout PNG crops exist on disk after copying. */
+	onEnsureLayoutImages?: () => void;
 	rawRegionsByPage: ReadonlyMap<number, PdfLayoutRegion[]>;
 	layoutOverlayVisible: boolean;
 	layoutTranslateItemsByPage: ReadonlyMap<
@@ -762,6 +769,14 @@ export const PdfPageLayers = memo(function PdfPageLayers({
 	const selectableOnPage = elementSelecting
 		? (layout.selectableRegionsByPage.get(pageIndex) ?? EMPTY_LAYOUT_REGIONS)
 		: undefined;
+	const copyableOnPage =
+		!elementSelecting &&
+		!immersiveReading &&
+		!mode.plainViewer &&
+		!mode.translationOnly &&
+		layout.layoutMarkdownByRegionId?.size
+			? layout.figureCopyRegionsByPage?.get(pageIndex)
+			: undefined;
 	const activeAskOnPage =
 		marks.activeAskAnchor?.page === pageNumber ? marks.activeAskAnchor : null;
 	const activeTranslateOnPage =
@@ -1611,6 +1626,14 @@ export const PdfPageLayers = memo(function PdfPageLayers({
 						pageIndex={pageIndex}
 						regions={selectableOnPage}
 						sentenceHover={mode.sentenceHover}
+						markdownByRegionId={layout.layoutMarkdownByRegionId}
+						onEnsureImages={layout.onEnsureLayoutImages}
+					/>
+				) : copyableOnPage?.length && layout.layoutMarkdownByRegionId ? (
+					<PdfFigureCopyLayer
+						regions={copyableOnPage}
+						markdownByRegionId={layout.layoutMarkdownByRegionId}
+						onEnsureImages={layout.onEnsureLayoutImages}
 					/>
 				) : null}
 				{/*

@@ -47,6 +47,8 @@ export type PdfLayoutSidecar = {
 	schemaVersion: number;
 	source: {
 		mode: LayoutSidecarMode;
+		/** Optional model / tier id reported by the provider. */
+		model?: string;
 		generatedAt: string;
 		/**
 		 * The PDF text layer was walked for this parse. Boxes that stayed

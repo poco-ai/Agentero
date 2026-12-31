@@ -25,6 +25,7 @@ import {
 	TooltipProvider,
 	TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { FigureCopyButton } from "@/components/viewer/figure-copy-button";
 import type { PromptImage } from "@/lib/agent";
 import { sameRelPaperPath } from "@/lib/core/path";
 import { cn } from "@/lib/core/utils";
@@ -62,6 +63,10 @@ type FiguresPanelProps = {
 	onJump: (region: PdfLayoutRegion) => void;
 	/** Crop a region for sidebar thumbnails (null when viewer unavailable). */
 	onRenderThumb?: (region: PdfLayoutRegion) => Promise<PromptImage | null>;
+	/** Map from `PdfLayoutRegion.id` to a copyable Markdown image link. */
+	markdownByRegionId?: ReadonlyMap<string, string>;
+	/** Ensure derived layout PNG crops exist on disk after copying. */
+	onEnsureImages?: () => void;
 	className?: string;
 	/** Hide the pane header for use inside a floating PDF panel. */
 	compact?: boolean;
@@ -82,12 +87,16 @@ function FigureCard({
 	index,
 	selected,
 	thumb,
+	markdown,
+	onEnsureImages,
 	onJump,
 }: {
 	region: PdfLayoutRegion;
 	index: number;
 	selected: boolean;
 	thumb: PromptImage | null | undefined;
+	markdown?: string;
+	onEnsureImages?: () => void;
 	onJump: (region: PdfLayoutRegion) => void;
 }) {
 	const { t } = useTranslation("viewer");
@@ -113,63 +122,79 @@ function FigureCard({
 	const isFormula = kind === "formula";
 
 	return (
-		<button
-			type="button"
+		<div
 			data-layout-region={region.id}
 			className={cn(
-				"group flex w-full flex-col overflow-hidden rounded-md border border-border/80 bg-background text-left transition-colors",
+				"group relative w-full overflow-hidden rounded-md border border-border/80 bg-background transition-colors",
 				"hover:bg-muted/30",
 				selected && "border-foreground/40 ring-1 ring-foreground/20",
 			)}
-			onClick={() => onJump(region)}
 		>
-			<div
-				className={cn(
-					"relative flex w-full items-center justify-center overflow-hidden bg-muted/20",
-					// Formulas: short strip (~3:1), not figure-style 4:3.
-					isFormula ? "aspect-[3/1] max-h-20" : "aspect-[4/3]",
-				)}
+			{markdown ? (
+				<FigureCopyButton
+					markdown={markdown}
+					variant="panel"
+					compact={isFormula}
+					onEnsureImages={onEnsureImages}
+					className={cn(
+						"absolute z-10",
+						isFormula ? "top-1 left-1" : "top-1.5 left-1.5",
+					)}
+				/>
+			) : null}
+			<button
+				type="button"
+				className="flex w-full flex-col text-left focus-visible:outline-1 focus-visible:outline-ring focus-visible:outline-offset-[-1px]"
+				onClick={() => onJump(region)}
 			>
-				<span
+				<div
 					className={cn(
-						"absolute z-10 rounded bg-background/80 px-1.5 py-0.5 text-caption tabular-nums text-muted-foreground backdrop-blur-sm",
-						isFormula ? "top-1 right-1" : "top-1.5 right-1.5",
+						"relative flex w-full items-center justify-center overflow-hidden bg-muted/20",
+						// Formulas: short strip (~3:1), not figure-style 4:3.
+						isFormula ? "aspect-[3/1] max-h-20" : "aspect-[4/3]",
 					)}
 				>
-					{t("figures.page", { page })}
-				</span>
-				{thumb ? (
-					<img
-						src={`data:${thumb.mimeType};base64,${thumb.data}`}
-						alt=""
+					<span
 						className={cn(
-							"max-h-full max-w-full object-contain",
-							isFormula && "w-full object-left",
+							"absolute z-10 rounded bg-background/80 px-1.5 py-0.5 text-caption tabular-nums text-muted-foreground backdrop-blur-sm",
+							isFormula ? "top-1 right-1" : "top-1.5 right-1.5",
 						)}
-						draggable={false}
-					/>
-				) : (
-					<div className="flex flex-col items-center gap-1 text-muted-foreground">
-						<ImageIcon
-							className={cn("opacity-60", isFormula ? "size-4" : "size-6")}
-							aria-hidden
+					>
+						{t("figures.page", { page })}
+					</span>
+					{thumb ? (
+						<img
+							src={`data:${thumb.mimeType};base64,${thumb.data}`}
+							alt=""
+							className={cn(
+								"max-h-full max-w-full object-contain",
+								isFormula && "w-full object-left",
+							)}
+							draggable={false}
 						/>
-						<span className="text-caption">{t("figures.thumbPending")}</span>
-					</div>
-				)}
-			</div>
-			<div className={cn("px-2", isFormula ? "py-1" : "py-1.5")}>
-				<p
-					className={cn(
-						"font-medium text-sm",
-						caption ? "line-clamp-2" : "truncate",
+					) : (
+						<div className="flex flex-col items-center gap-1 text-muted-foreground">
+							<ImageIcon
+								className={cn("opacity-60", isFormula ? "size-4" : "size-6")}
+								aria-hidden
+							/>
+							<span className="text-caption">{t("figures.thumbPending")}</span>
+						</div>
 					)}
-					title={title}
-				>
-					{title}
-				</p>
-			</div>
-		</button>
+				</div>
+				<div className={cn("px-2", isFormula ? "py-1" : "py-1.5")}>
+					<p
+						className={cn(
+							"font-medium text-sm",
+							caption ? "line-clamp-2" : "truncate",
+						)}
+						title={title}
+					>
+						{title}
+					</p>
+				</div>
+			</button>
+		</div>
 	);
 }
 
@@ -306,6 +331,8 @@ export function FiguresPanel({
 	onAnalyze,
 	onJump,
 	onRenderThumb,
+	markdownByRegionId,
+	onEnsureImages,
 	className,
 	compact,
 }: FiguresPanelProps) {
@@ -658,6 +685,8 @@ export function FiguresPanel({
 									index={i + 1}
 									selected={focusedId === region.id}
 									thumb={thumbs[region.id]}
+									markdown={markdownByRegionId?.get(region.id)}
+									onEnsureImages={onEnsureImages}
 									onJump={handleJump}
 								/>
 							))}
@@ -670,6 +699,8 @@ export function FiguresPanel({
 									index={i + 1}
 									selected={focusedId === region.id}
 									thumb={thumbs[region.id]}
+									markdown={markdownByRegionId?.get(region.id)}
+									onEnsureImages={onEnsureImages}
 									onJump={handleJump}
 								/>
 							))}
@@ -685,6 +716,8 @@ export function FiguresPanel({
 									index={i + 1}
 									selected={focusedId === region.id}
 									thumb={thumbs[region.id]}
+									markdown={markdownByRegionId?.get(region.id)}
+									onEnsureImages={onEnsureImages}
 									onJump={handleJump}
 								/>
 							))}
@@ -701,6 +734,8 @@ export function FiguresPanel({
 									index={i + 1}
 									selected={focusedId === region.id}
 									thumb={thumbs[region.id]}
+									markdown={markdownByRegionId?.get(region.id)}
+									onEnsureImages={onEnsureImages}
 									onJump={handleJump}
 								/>
 							))}

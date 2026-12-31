@@ -22,6 +22,8 @@
 //!   not bump `papers.updated_at` and reorder the library)
 //! - v15: merge the duplicate finished flag into `papers.is_read`, leaving
 //!   only PDF page statistics in `paper_reading_progress`
+//! - v16: `paper_layout_status` side table — records queued/running/failed
+//!   layout analysis states and last error per paper without touching `papers`
 
 use crate::error::AppError;
 use crate::sqlite::MigrationStep;
@@ -32,7 +34,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 
 /// Current catalog schema version written to `schema_meta`.
-pub const SCHEMA_VERSION: i32 = 15;
+pub const SCHEMA_VERSION: i32 = 16;
 // Raise only when older clients can no longer safely read AND write.
 const MIN_COMPATIBLE_VERSION: i32 = 15;
 
@@ -154,6 +156,18 @@ CREATE TABLE IF NOT EXISTS paper_reading_progress (
     page_count    INTEGER NOT NULL DEFAULT 0,
     finished      INTEGER NOT NULL DEFAULT 0,
     updated_at    TEXT NOT NULL
+);
+"#;
+
+/// Schema v16: per-paper layout analysis runtime state and last error.
+const MIGRATE_V15_TO_V16: &str = r#"
+CREATE TABLE IF NOT EXISTS paper_layout_status (
+    path       TEXT PRIMARY KEY NOT NULL,
+    status     TEXT NOT NULL,
+    provider   TEXT,
+    model      TEXT,
+    error      TEXT,
+    updated_at TEXT NOT NULL
 );
 "#;
 
@@ -353,6 +367,7 @@ const MIGRATION_STEPS: [MigrationStep; SCHEMA_VERSION as usize] = [
     MigrationStep::script_tolerant(13, MIGRATE_V12_TO_V13),
     MigrationStep::script(14, MIGRATE_V13_TO_V14),
     MigrationStep::custom(15, migrate_v15),
+    MigrationStep::script(16, MIGRATE_V15_TO_V16),
 ];
 
 fn migrate(conn: &Connection) -> Result<(), AppError> {

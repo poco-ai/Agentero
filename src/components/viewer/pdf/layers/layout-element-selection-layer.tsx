@@ -14,6 +14,7 @@ import {
 	useRef,
 } from "react";
 import { useTranslation } from "react-i18next";
+import { FigureCopyButton } from "@/components/viewer/figure-copy-button";
 import { selectionBoundsOnScreen } from "@/components/viewer/pdf/coords";
 import { PDF_VISUAL_REGION_FRAME_CLASS } from "@/components/viewer/pdf/layers/visual-region-frame";
 import {
@@ -106,6 +107,8 @@ type LayoutElementSelectionLayerProps = {
 	pageIndex: number;
 	regions: readonly PdfLayoutRegion[];
 	sentenceHover?: boolean;
+	markdownByRegionId?: ReadonlyMap<string, string>;
+	onEnsureImages?: () => void;
 };
 
 function screenForElement(
@@ -218,6 +221,8 @@ export const LayoutElementSelectionLayer = memo(
 		pageIndex,
 		regions,
 		sentenceHover = true,
+		markdownByRegionId,
+		onEnsureImages,
 	}: LayoutElementSelectionLayerProps) {
 		const { t } = useTranslation("viewer");
 		const rootRef = useRef<HTMLDivElement>(null);
@@ -494,6 +499,19 @@ export const LayoutElementSelectionLayer = memo(
 				pending = null;
 				if (!event) return;
 				const target = event.target;
+				const copyOwner =
+					target instanceof Element
+						? target
+								.closest("[data-layout-copy-button]")
+								?.closest("[data-layout-element]")
+								?.getAttribute("data-layout-element")
+						: null;
+				if (copyOwner) {
+					lastClient = { x: event.clientX, y: event.clientY };
+					setHoveredBlock(copyOwner);
+					clearLayoutSentenceHover();
+					return;
+				}
 				if (
 					target instanceof Element &&
 					target.closest("[data-pdf-chrome], [data-selection-menu]")
@@ -749,6 +767,7 @@ export const LayoutElementSelectionLayer = memo(
 									preview,
 								})
 							: t("figures.selectElementAria", { kind: kindLabel });
+						const copyMarkdown = markdownByRegionId?.get(region.id);
 						return (
 							<div
 								key={region.id}
@@ -795,6 +814,29 @@ export const LayoutElementSelectionLayer = memo(
 										</span>
 									) : null}
 								</button>
+								{copyMarkdown ? (
+									<div
+										className="pdf-layout-element-copy-anchor"
+										style={{
+											left: `${region.bbox.x * 100}%`,
+											top: `${region.bbox.y * 100}%`,
+											width: `${region.bbox.w * 100}%`,
+											height: `${region.bbox.h * 100}%`,
+										}}
+									>
+										<FigureCopyButton
+											markdown={copyMarkdown}
+											variant="pdf"
+											compact={region.kind === "formula"}
+											onEnsureImages={onEnsureImages}
+											className={
+												region.kind === "formula"
+													? "top-1 right-1"
+													: "top-1.5 right-1.5"
+											}
+										/>
+									</div>
+								) : null}
 							</div>
 						);
 					})}

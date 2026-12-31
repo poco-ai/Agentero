@@ -1,4 +1,9 @@
-import { ChevronDown, Maximize2, PanelBottom, PanelRight } from "lucide-react";
+import {
+	ChevronDown,
+	MessageCircle,
+	PanelBottom,
+	PanelRight,
+} from "lucide-react";
 import type {
 	KeyboardEvent as ReactKeyboardEvent,
 	PointerEvent as ReactPointerEvent,
@@ -10,14 +15,18 @@ import {
 	isAskUserSurfaceActive,
 } from "@/components/agent/agent-ask-user-surface";
 import { AgentComposer } from "@/components/agent/agent-composer";
-import { AgentConfigBar } from "@/components/agent/agent-config-bar";
+import {
+	AgentConfigBar,
+	ComposerContextMeter,
+	useDockAddMenuSections,
+} from "@/components/agent/agent-config-bar";
 import { SidebarHistoryTrailing } from "@/components/agent/agent-history";
 import { AgentPermissionDialog } from "@/components/agent/agent-permission-dialog";
 import { AgentRelatedSessions } from "@/components/agent/agent-related-sessions";
 import { AgentSessionHeader } from "@/components/agent/agent-session-header";
 import { AgentSwitcher } from "@/components/agent/agent-switcher";
 import {
-	BottomChatPreview,
+	BottomChatSessionBar,
 	ChatAction,
 	useBottomChat,
 } from "@/components/agent/bottom-chat";
@@ -41,6 +50,11 @@ import {
 } from "@/components/agent/work-status/work-status-prefs";
 import { ZenWelcome } from "@/components/agent/zen/zen-welcome";
 import { PaneHeader } from "@/components/shell/pane-header";
+import {
+	Tooltip,
+	TooltipContent,
+	TooltipTrigger,
+} from "@/components/ui/tooltip";
 import {
 	useActiveChatLines,
 	useAgentSessionStore,
@@ -578,6 +592,7 @@ export const AgentPanel = memo(function AgentPanel({
 				key={activeTabId}
 				sessionId={activeTabId}
 				compact={!workspace}
+				menuSide={bottomDock ? "left" : "bottom"}
 				agentId={selectedAgentId}
 				agentName={selected?.name ?? t("defaultName")}
 				agentTemplate={selected?.template ?? null}
@@ -597,7 +612,12 @@ export const AgentPanel = memo(function AgentPanel({
 				}
 			/>
 		);
-	const bottom = useBottomChat(bottomDock, bodyRef);
+	const bottom = useBottomChat(
+		bottomDock,
+		bodyRef,
+		activeTabIsRunning,
+		activeTabId,
+	);
 	const expanded =
 		bottomDock &&
 		(bottom.mode === "conversation" || askUserActive || selectionModeActive);
@@ -607,7 +627,6 @@ export const AgentPanel = memo(function AgentPanel({
 			? "conversation"
 			: bottom.mode
 		: undefined;
-	const preview = floating && (bottom.showPreview || activeTabIsRunning);
 	const positionButton = onToggleDock ? (
 		<ChatAction
 			label={t(bottomDock ? "dock.toSide" : "dock.toBottom")}
@@ -620,45 +639,94 @@ export const AgentPanel = memo(function AgentPanel({
 			)}
 		</ChatAction>
 	) : null;
-	const expandButton =
-		floating && !preview ? (
-			<ChatAction label={t("dock.expand")} onClick={bottom.expand}>
-				<Maximize2 className="size-4" />
-			</ChatAction>
+	const dockMenuSections = useDockAddMenuSections({
+		models,
+		groupedModels,
+		modelId,
+		selectedModelName,
+		favoriteIds,
+		warming,
+		onPickModel: handlePickModel,
+		onToggleFavorite: toggleFavorite,
+		effortOptions,
+		reasoningEffort,
+		onReasoningEffortChange: pickReasoningEffort,
+		fastAvailable,
+		fastEnabled,
+		onFastEnabledToggle: toggleFastEnabled,
+		onToggleDock: floating ? onToggleDock : undefined,
+	});
+	const dockRightControls =
+		bottomDock && activeUsage && activeUsage.size > 0 ? (
+			<ComposerContextMeter usage={activeUsage} />
 		) : null;
+	if (bottomDock && bottomMode === "minimized") {
+		return (
+			<section
+				ref={workStatusSectionRef}
+				data-agent-panel
+				data-bottom-chat="minimized"
+				aria-label={title}
+				className="flex items-center justify-center"
+			>
+				<Tooltip>
+					<TooltipTrigger asChild>
+						<button
+							type="button"
+							aria-label={t("dock.expand")}
+							onClick={bottom.activate}
+							className="apple-press group flex size-9 items-center justify-center rounded-full bg-card p-[3px] text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/45"
+						>
+							<span className="flex size-full items-center justify-center rounded-full bg-transparent transition-colors duration-(--motion-duration-fast) ease-(--motion-ease-out) group-hover:bg-muted/85 group-hover:text-foreground dark:group-hover:bg-muted">
+								<MessageCircle className="size-4" aria-hidden />
+							</span>
+						</button>
+					</TooltipTrigger>
+					<TooltipContent side="left">{t("dock.expand")}</TooltipContent>
+				</Tooltip>
+			</section>
+		);
+	}
 	return (
 		<section
 			ref={workStatusSectionRef}
 			data-agent-panel
 			data-bottom-chat={bottomMode}
+			onPointerEnter={floating ? bottom.onDockPointerEnter : undefined}
+			onPointerLeave={floating ? bottom.onDockPointerLeave : undefined}
 			className={cn(
-				"relative flex h-full min-h-0 min-w-0 select-none flex-col bg-background",
+				"relative flex min-h-0 min-w-0 select-none flex-col bg-background",
+				bottomDock ? "h-auto" : "h-full",
 				workspace && "agent-workspace-panel",
 				className,
 				bottomDock && "bg-card",
-				expanded && "h-[min(620px,78dvh)]",
-				floating && "h-auto",
+				expanded && "max-h-[min(620px,78dvh)]",
 			)}
 			aria-label={title}
 		>
 			<div
 				className={cn(
-					"min-h-0 min-w-0 flex-1",
+					"min-h-0 min-w-0",
+					bottomDock ? "flex flex-col" : "flex-1",
 					workspace ? "agent-workspace-layout" : "flex justify-center gap-2",
 				)}
 			>
 				<div
 					className={cn(
-						"@container/chat relative flex h-full min-h-0 w-full min-w-0 flex-col",
+						"@container/chat relative flex min-h-0 w-full min-w-0 flex-col",
+						!bottomDock && "h-full",
 						workspace && "agent-workspace-chat",
 					)}
 				>
-					{preview && (
-						<BottomChatPreview
-							running={activeTabIsRunning}
-							phase={activePhase}
-							onExpand={bottom.expand}
-							onDismiss={bottom.dismiss}
+					{bottom.showHoverBar && (
+						<BottomChatSessionBar
+							activeTabId={activeTabId}
+							agentId={selectedAgentId}
+							menuOpen={bottom.sessionMenuOpen}
+							onMenuOpenChange={bottom.onSessionMenuOpenChange}
+							onNewConversation={newConversation}
+							onOpenSession={openHistorySession}
+							onMinimize={bottom.minimize}
 						/>
 					)}
 					{workspace ? (
@@ -697,7 +765,7 @@ export const AgentPanel = memo(function AgentPanel({
 									{expanded && !askUserActive && !selectionModeActive && (
 										<ChatAction
 											label={t("dock.collapse")}
-											onClick={bottom.collapse}
+											onClick={bottom.minimize}
 										>
 											<ChevronDown className="size-4" />
 										</ChatAction>
@@ -712,6 +780,7 @@ export const AgentPanel = memo(function AgentPanel({
 								disabled={agentSwitchDisabled}
 								onSelect={handleSelectAgent}
 								onOpenAgentSettings={onOpenAgentSettings}
+								side={bottomDock ? "right" : "bottom"}
 							/>
 						</PaneHeader>
 					)}
@@ -719,7 +788,8 @@ export const AgentPanel = memo(function AgentPanel({
 					<div
 						ref={bodyRef}
 						className={cn(
-							"flex min-h-0 flex-1 flex-col",
+							"flex min-h-0 flex-col",
+							!bottomDock && "flex-1",
 							workspace && "agent-workspace-body",
 						)}
 					>
@@ -823,9 +893,11 @@ export const AgentPanel = memo(function AgentPanel({
 									autoFocus={autoFocus}
 									heightPx={composerHeightPx}
 									bottomMode={bottomMode}
-									onEdit={bottomMode === "compact" ? bottom.edit : undefined}
-									dockActions={expandButton}
-									dockToggle={floating ? positionButton : null}
+									onEdit={
+										bottomMode === "compact" ? bottom.activate : undefined
+									}
+									dockRightControls={dockRightControls}
+									dockMenuSections={dockMenuSections}
 									activeTabIsRunning={activeTabIsRunning}
 									switching={switching}
 									submitting={submitting}

@@ -38,6 +38,33 @@ impl McpHost for DesktopMcpHost {
         plan: &agentero_core::features::paper::import::PreparationPlan,
     ) {
         crate::features::host_hooks::enqueue_preparation_plan(&self.app, vault, plan);
+        let dir = vault.join(&plan.vault_rel);
+        if agentero_core::features::paper::capabilities::probe_paper_caps(&dir)
+            .pdf_path
+            .is_some()
+        {
+            let settings = self
+                .app
+                .try_state::<crate::features::system::settings::AppSettingsStore>();
+            let provider = settings.as_ref().map(|s| s.layout_backend());
+            let model = settings
+                .as_ref()
+                .zip(provider.as_deref())
+                .and_then(|(s, p)| s.layout_model(p));
+            let _ = agentero_core::features::paper::catalog::layout_status::set_layout_status(
+                vault,
+                &plan.vault_rel,
+                "queued",
+                provider.as_deref(),
+                model.as_deref(),
+                None,
+            );
+            crate::features::paper::import::job_runners::spawn_layout_after_import(
+                Some(&self.app),
+                vault,
+                &plan.vault_rel,
+            );
+        }
     }
 
     fn open_wiki_index(
@@ -62,6 +89,26 @@ impl McpHost for DesktopMcpHost {
 
     fn on_status(&self, status: &McpStatus) {
         let _ = emit_global(&self.app, &McpStatusEvent(status.clone()));
+    }
+
+    #[cfg(not(any(target_os = "ios", target_os = "android")))]
+    async fn analyze_layout(
+        &self,
+        args: agentero_core::features::pdf::layout_analyze::AnalyzeLayoutArgs,
+    ) -> Result<
+        agentero_core::features::pdf::layout_analyze::AnalyzeLayoutOutcome,
+        agentero_core::error::AppError,
+    > {
+        if args.provider.is_some() || args.pages.is_some() {
+            return agentero_core::features::pdf::layout_analyze::analyze_paper_layout(args).await;
+        }
+        crate::app::workspace_cli::run_desktop_layout_analyze(
+            &self.app,
+            &args.vault,
+            &args.paper_path,
+            args.force,
+        )
+        .await
     }
 }
 

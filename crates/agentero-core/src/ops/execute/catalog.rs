@@ -5,7 +5,6 @@ use crate::features::paper::{
         papers::{self, PaperMetaPatch, PaperRecord},
         properties::{self, PropertyOption},
     },
-    discovery::{discover, embeddings::EmbeddingConfig},
     import::{self, LookupImportArgs, NoteShellMode},
 };
 use crate::features::pdf::layout_index;
@@ -607,6 +606,11 @@ pub(super) async fn network(
         )
         .await?;
         host.after_import(vault, &r.preparation);
+        let layout_status =
+            crate::features::pdf::layout_region::inspect_layout_status(vault, &r.path)["status"]
+                .as_str()
+                .unwrap_or("missing")
+                .to_owned();
         let outcome = match r.status {
             Some(
                 import::paper_import::CommitStatus::Deduped
@@ -615,7 +619,7 @@ pub(super) async fn network(
             _ => "created",
         };
         return Ok(
-            json!({"items":[{"id":r.id,"path":r.path,"outcome":outcome,"message":r.asset_messages.join("\n")}]}),
+            json!({"items":[{"id":r.id,"path":r.path,"outcome":outcome,"message":r.asset_messages.join("\n"),"layout_status":layout_status}]}),
         );
     }
     if name == "paper_search" {
@@ -632,53 +636,196 @@ pub(super) async fn network(
             .collect::<Vec<_>>();
         return Ok(json!({"items":items}));
     }
-    let query = discover::DiscoverQuery {
-        keywords: strings(a, "keyword"),
-        keyword_match: serde_json::from_value(a.get("match").cloned().unwrap_or(json!("all")))?,
-        categories: strings(a, "category"),
-        since: a["since"].as_str().map(str::to_owned),
-        until: a["until"].as_str().map(str::to_owned),
-        top: Some(a["limit"].as_u64().unwrap_or(20) as usize),
-        max_candidates: Some(a["candidates"].as_u64().unwrap_or(100) as usize),
-        semantic_weight: a["semantic_weight"].as_f64().map(|w| w as f32),
-    };
-    if query.top > query.max_candidates
-        || query
-            .since
-            .as_ref()
-            .zip(query.until.as_ref())
-            .is_some_and(|(s, u)| s > u)
-    {
-        return Err(usage("Check the date range and candidate limits"));
+    Err(AppError::domain("unknown_tool", "Unknown network tool"))
+}
+
+/// Shared `paper_analyze` executor for CLI and MCP.
+///
+/// Mirrors desktop `settings.json` for both body parsing (`layout.parserBackend`)
+/// and layout analysis (`layout.backend`). When `target` is `all`, one side
+/// failing still returns the other side's result with `partial: true`; when
+/// every requested target fails, returns an `Err`.
+#[cfg(not(any(target_os = "ios", target_os = "android")))]
+pub(super) async fn analyze(host: &dyn OperationHost, vault: &Path, a: &Value) -> Result<Value> {
+    use crate::features::paper::analyze::{body_engines, parse as pdf_parse};
+    use crate::features::pdf::layout_analyze::AnalyzeLayoutArgs;
+    let r = paper::resolve_paper(vault, text(a, "paper")?)?;
+    let root = vault.canonicalize()?;
+    let dir = root.join(&r.path);
+    if !dir.canonicalize()?.starts_with(&root) {
+        return Err(AppError::domain(
+            "permission_denied",
+            "Paper path outside vault",
+        ));
     }
-    let embeddings = if a["rank"] == "hybrid" {
-        let profiles: Value = serde_json::from_reader(
-            fs::File::open(crate::paths::agentero_config_dir().join("embedding-profiles.json"))
-                .map_err(|_| {
-                    AppError::domain(
-                        "profile_not_found",
-                        "Configure embedding-profiles.json in the Agentero config directory",
-                    )
-                })?,
-        )?;
-        let profile = &profiles[text(a, "embedding_profile")?];
-        Some(EmbeddingConfig {
-            base_url: text(profile, "base_url")?.into(),
-            model: text(profile, "model")?.into(),
-            api_key: profile["api_key"].as_str().map(str::to_owned),
-        })
-    } else {
-        None
-    };
-    let excluded = if flag(a, "include_known") || vault.as_os_str().is_empty() {
-        Default::default()
-    } else {
-        discover::known_arxiv_ids(vault)?
-    };
-    let result = discover::discover_arxiv(&query, &excluded, embeddings.as_ref()).await?;
-    Ok(
-        json!({"items":result.items.into_iter().map(|i|json!({"identifier":i.arxiv_id,"title":i.title,"authors":i.authors,"abstract":i.abstract_text,"url":i.url,"score":i.score})).collect::<Vec<_>>()}),
-    )
+    let target = a["target"].as_str().unwrap_or("all");
+    let wants_body = matches!(target, "all" | "body");
+    let wants_layout = matches!(target, "all" | "layout");
+    let refresh = flag(a, "refresh");
+
+    // Sync body-parse engine configuration from the desktop settings.json
+    // so CLI/MCP pick the exact same backend and credentials as the app.
+    if wants_body {
+        let store = crate::features::settings::AppSettingsStore::load();
+        body_engines::refresh_parser_config(&store);
+    }
+
+    let mut assets = Vec::new();
+    let mut body_ok = false;
+    let mut body_failed = false;
+    let mut body_err: Option<AppError> = None;
+
+    if wants_body {
+        if crate::features::paper::capabilities::has_local_tex(&dir) {
+            if target == "body" {
+                return Err(AppError::message(
+                    "paper has TeX source; PAPER.md is optional — not forcing liteparse",
+                ));
+            }
+            assets.push(json!({
+                "id": "body",
+                "outcome": "skipped",
+                "message": "paper has TeX source; PAPER.md is optional"
+            }));
+        } else if !crate::features::paper::capabilities::has_local_pdf(&dir) {
+            let err = AppError::domain(
+                "asset_missing",
+                "no local PDF to parse; run paper download first",
+            );
+            body_failed = true;
+            assets.push(json!({
+                "id": "body",
+                "outcome": "failed",
+                "message": err.to_string(),
+            }));
+            body_err = Some(err);
+        } else if refresh && dir.join("PAPER.md").is_file() {
+            let generated = fs::read_to_string(dir.join("source/.paper-md-revision")).ok();
+            let current = evidence::content_revision(&fs::read(dir.join("PAPER.md"))?);
+            if generated.as_deref() != Some(current.as_str()) {
+                let err = AppError::domain(
+                    "revision_conflict",
+                    "PAPER.md contains untracked edits; preserve it before extracting a new body",
+                );
+                body_failed = true;
+                assets.push(json!({
+                    "id": "body",
+                    "outcome": "failed",
+                    "message": err.to_string(),
+                }));
+                body_err = Some(err);
+            }
+        }
+        if !body_failed && !crate::features::paper::capabilities::has_local_tex(&dir) {
+            let result = pdf_parse::parse_paper_body(
+                pdf_parse::PaperParseBodyArgs {
+                    vault_path: vault.to_string_lossy().into_owned(),
+                    path: r.path.clone(),
+                    force: refresh,
+                    task_id: None,
+                },
+                None,
+            )
+            .await;
+            match result {
+                Ok(parsed) => {
+                    if let Some(message) = parsed.error {
+                        body_failed = true;
+                        assets.push(json!({
+                            "id": "body",
+                            "outcome": "failed",
+                            "message": message,
+                        }));
+                        body_err = Some(AppError::message(message));
+                    } else if !dir.join("PAPER.md").is_file() {
+                        let msg = parsed.messages.join("\n");
+                        body_failed = true;
+                        assets.push(json!({
+                            "id": "body",
+                            "outcome": "failed",
+                            "message": msg,
+                        }));
+                        body_err = Some(AppError::message(msg));
+                    } else {
+                        body_ok = true;
+                        assets.push(json!({
+                            "id": "body",
+                            "path": format!("{}/PAPER.md", r.path),
+                            "outcome": "available",
+                        }));
+                    }
+                }
+                Err(err) => {
+                    body_failed = true;
+                    assets.push(json!({
+                        "id": "body",
+                        "outcome": "failed",
+                        "message": err.to_string(),
+                    }));
+                    body_err = Some(err);
+                }
+            }
+        }
+    }
+
+    let mut layout_ok = false;
+    let mut layout_failed = false;
+    let mut layout_err: Option<AppError> = None;
+
+    if wants_layout {
+        let mut options = AnalyzeLayoutArgs::new(vault.to_path_buf(), r.path.clone());
+        options.provider = a["provider"].as_str().map(str::to_owned);
+        options.force = refresh;
+        options.pages = a["pages"].as_array().map(|items| {
+            items
+                .iter()
+                .filter_map(Value::as_u64)
+                .map(|n| n.saturating_sub(1) as u32)
+                .collect()
+        });
+        match host.analyze_layout(options).await {
+            Ok(outcome) => {
+                layout_ok = true;
+                assets.push(json!({
+                    "id": "layout",
+                    "path": outcome.sidecar_path,
+                    "outcome": "available",
+                }));
+                assets.push(json!({
+                    "id": "regions",
+                    "path": outcome.index_path,
+                    "outcome": "available",
+                }));
+            }
+            Err(err) => {
+                layout_failed = true;
+                assets.push(json!({
+                    "id": "layout",
+                    "outcome": "failed",
+                    "message": err.to_string(),
+                }));
+                layout_err = Some(err);
+            }
+        }
+    }
+
+    let any_ok = body_ok || layout_ok;
+    let any_failed = body_failed || layout_failed;
+    if !any_ok && any_failed {
+        return Err(layout_err
+            .or(body_err)
+            .unwrap_or_else(|| AppError::message("analysis failed")));
+    }
+    let layout_status = crate::features::pdf::layout_region::inspect_layout_status(vault, &r.path);
+    let mut out = json!({
+        "paper": r.path,
+        "assets": assets,
+        "layout": layout_status,
+    });
+    if any_failed {
+        out["partial"] = json!(true);
+    }
+    Ok(out)
 }
 
 /// Map the `paper search --scope` value onto the source set. Pure so the

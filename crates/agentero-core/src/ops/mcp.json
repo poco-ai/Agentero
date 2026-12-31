@@ -881,6 +881,50 @@
 						},
 						"required": ["folder"],
 						"additionalProperties": false
+					},
+					"layout": {
+						"type": "object",
+						"properties": {
+							"status": {
+								"type": "string",
+								"enum": [
+									"no_pdf",
+									"missing",
+									"queued",
+									"running",
+									"ready",
+									"warning",
+									"incomplete",
+									"failed"
+								]
+							},
+							"path": {
+								"type": "string"
+							},
+							"provider": {
+								"type": "string"
+							},
+							"model": {
+								"type": "string"
+							},
+							"mode": {
+								"type": "string"
+							},
+							"generated_at": {
+								"type": "string"
+							},
+							"warning_pages": {
+								"type": "array",
+								"items": {
+									"type": "integer"
+								}
+							},
+							"error": {
+								"type": "string"
+							}
+						},
+						"required": ["status"],
+						"additionalProperties": false
 					}
 				},
 				"required": [
@@ -1104,6 +1148,50 @@
 						"required": ["folder"],
 						"additionalProperties": false
 					},
+					"layout": {
+						"type": "object",
+						"properties": {
+							"status": {
+								"type": "string",
+								"enum": [
+									"no_pdf",
+									"missing",
+									"queued",
+									"running",
+									"ready",
+									"warning",
+									"incomplete",
+									"failed"
+								]
+							},
+							"path": {
+								"type": "string"
+							},
+							"provider": {
+								"type": "string"
+							},
+							"model": {
+								"type": "string"
+							},
+							"mode": {
+								"type": "string"
+							},
+							"generated_at": {
+								"type": "string"
+							},
+							"warning_pages": {
+								"type": "array",
+								"items": {
+									"type": "integer"
+								}
+							},
+							"error": {
+								"type": "string"
+							}
+						},
+						"required": ["status"],
+						"additionalProperties": false
+					},
 					"preview": {
 						"type": "boolean"
 					}
@@ -1135,7 +1223,7 @@
 		{
 			"name": "paper_search",
 			"title": "Search papers",
-			"description": "Search papers by title or keyword across Semantic Scholar, Crossref, OpenAlex, arXiv and PubMed concurrently (scope narrows the source set). Results are deduplicated, fused and ranked; each candidate carries an importable identifier (arXiv id preferred over DOI). Search only: import the chosen identifier with paper_import.",
+			"description": "Search papers by title or keyword across Semantic Scholar, Crossref, OpenAlex, arXiv, PubMed and alphaXiv concurrently (scope narrows the source set). Results are deduplicated, fused and ranked; each candidate carries an importable identifier (arXiv id preferred over DOI). Search only: import the chosen identifier with paper_import.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
@@ -1221,164 +1309,6 @@
 			}
 		},
 		{
-			"name": "paper_discover",
-			"title": "Discover papers",
-			"description": "Find arXiv candidates by keyword or category. Limit must fit within the candidate count. Hybrid ranking requires a configured embedding profile. When a Vault is selected, known papers are excluded by default.",
-			"inputSchema": {
-				"type": "object",
-				"properties": {
-					"keyword": {
-						"type": "array",
-						"items": {
-							"type": "string",
-							"minLength": 1,
-							"description": "Nonempty text."
-						},
-						"minItems": 1
-					},
-					"category": {
-						"type": "array",
-						"items": {
-							"type": "string",
-							"minLength": 1,
-							"description": "Nonempty text."
-						},
-						"minItems": 1
-					},
-					"match": {
-						"type": "string",
-						"enum": ["all", "any"],
-						"default": "all"
-					},
-					"since": {
-						"type": "string",
-						"minLength": 1,
-						"format": "date",
-						"description": "YYYY-MM-DD"
-					},
-					"until": {
-						"type": "string",
-						"minLength": 1,
-						"format": "date",
-						"description": "YYYY-MM-DD"
-					},
-					"limit": {
-						"type": "integer",
-						"minimum": 1,
-						"maximum": 200,
-						"default": 20
-					},
-					"candidates": {
-						"type": "integer",
-						"minimum": 1,
-						"maximum": 2000,
-						"default": 100
-					},
-					"include_known": {
-						"type": "boolean",
-						"default": false
-					},
-					"rank": {
-						"type": "string",
-						"enum": ["lexical", "hybrid"],
-						"default": "lexical"
-					},
-					"embedding_profile": {
-						"type": "string",
-						"minLength": 1,
-						"description": "Identifier returned by a previous operation."
-					},
-					"semantic_weight": {
-						"type": "number",
-						"minimum": 0,
-						"maximum": 10,
-						"default": 1
-					},
-					"vault": {
-						"type": "string",
-						"description": "Authorized Vault ID. Omit to use the default Vault."
-					}
-				},
-				"required": [],
-				"additionalProperties": false,
-				"allOf": [
-					{
-						"anyOf": [
-							{
-								"required": ["keyword"]
-							},
-							{
-								"required": ["category"]
-							}
-						]
-					},
-					{
-						"if": {
-							"properties": {
-								"rank": {
-									"const": "hybrid"
-								}
-							},
-							"required": ["rank"]
-						},
-						"then": {
-							"required": ["embedding_profile"]
-						}
-					}
-				]
-			},
-			"outputSchema": {
-				"type": "object",
-				"properties": {
-					"items": {
-						"type": "array",
-						"items": {
-							"type": "object",
-							"properties": {
-								"identifier": {
-									"type": "string"
-								},
-								"title": {
-									"type": "string"
-								},
-								"authors": {
-									"type": "array",
-									"items": {
-										"type": "string"
-									}
-								},
-								"abstract": {
-									"type": "string"
-								},
-								"url": {
-									"type": "string"
-								},
-								"score": {
-									"type": "number"
-								}
-							},
-							"required": [
-								"identifier",
-								"title",
-								"authors",
-								"abstract",
-								"url",
-								"score"
-							],
-							"additionalProperties": false
-						}
-					}
-				},
-				"required": ["items"],
-				"additionalProperties": false
-			},
-			"annotations": {
-				"readOnlyHint": true,
-				"destructiveHint": false,
-				"openWorldHint": true
-			}
-		},
-		{
 			"name": "paper_import",
 			"title": "Import a paper",
 			"description": "Import a DOI, arXiv identifier or supported paper URL. Existing records are deduplicated by identifier. Results distinguish newly created and existing records and report asset status.",
@@ -1423,6 +1353,9 @@
 								},
 								"message": {
 									"type": "string"
+								},
+								"layout_status": {
+									"type": "string"
 								}
 							},
 							"required": ["outcome"],
@@ -1431,6 +1364,132 @@
 					}
 				},
 				"required": ["items"],
+				"additionalProperties": false
+			},
+			"annotations": {
+				"readOnlyHint": false,
+				"destructiveHint": false,
+				"openWorldHint": true
+			}
+		},
+		{
+			"name": "paper_analyze",
+			"title": "Analyze a paper PDF",
+			"description": "Parse a paper's Markdown body (PAPER.md) and/or PDF layout index (source/layout.json and source/layout-index.json) using desktop settings.json. Local ONNX layout runs on the desktop host; remote providers run directly.",
+			"inputSchema": {
+				"type": "object",
+				"properties": {
+					"paper": {
+						"type": "string",
+						"minLength": 1,
+						"description": "Unique paper ID or Vault-relative paper directory."
+					},
+					"target": {
+						"type": "string",
+						"enum": ["all", "body", "layout"],
+						"default": "all"
+					},
+					"provider": {
+						"type": "string",
+						"enum": ["paddle", "mineru", "llamaparse"]
+					},
+					"pages": {
+						"type": "array",
+						"items": {
+							"type": "integer",
+							"minimum": 1
+						},
+						"minItems": 1
+					},
+					"refresh": {
+						"type": "boolean",
+						"default": false
+					},
+					"vault": {
+						"type": "string",
+						"description": "Authorized Vault ID. Omit to use the default Vault."
+					}
+				},
+				"required": ["paper"],
+				"additionalProperties": false
+			},
+			"outputSchema": {
+				"type": "object",
+				"properties": {
+					"paper": {
+						"type": "string"
+					},
+					"assets": {
+						"type": "array",
+						"items": {
+							"type": "object",
+							"properties": {
+								"id": {
+									"type": "string"
+								},
+								"path": {
+									"type": "string"
+								},
+								"outcome": {
+									"type": "string"
+								},
+								"message": {
+									"type": "string"
+								}
+							},
+							"required": ["id", "outcome"],
+							"additionalProperties": false
+						}
+					},
+					"partial": {
+						"type": "boolean"
+					},
+					"layout": {
+						"type": "object",
+						"properties": {
+							"status": {
+								"type": "string",
+								"enum": [
+									"no_pdf",
+									"missing",
+									"queued",
+									"running",
+									"ready",
+									"warning",
+									"incomplete",
+									"failed"
+								]
+							},
+							"path": {
+								"type": "string"
+							},
+							"provider": {
+								"type": "string"
+							},
+							"model": {
+								"type": "string"
+							},
+							"mode": {
+								"type": "string"
+							},
+							"generated_at": {
+								"type": "string"
+							},
+							"warning_pages": {
+								"type": "array",
+								"items": {
+									"type": "integer"
+								}
+							},
+							"error": {
+								"type": "string"
+							}
+						},
+						"required": ["status"],
+						"additionalProperties": false
+					}
+				},
+				"required": ["paper", "assets"],
 				"additionalProperties": false
 			},
 			"annotations": {
@@ -2131,6 +2190,50 @@
 						},
 						"required": ["folder"],
 						"additionalProperties": false
+					},
+					"layout": {
+						"type": "object",
+						"properties": {
+							"status": {
+								"type": "string",
+								"enum": [
+									"no_pdf",
+									"missing",
+									"queued",
+									"running",
+									"ready",
+									"warning",
+									"incomplete",
+									"failed"
+								]
+							},
+							"path": {
+								"type": "string"
+							},
+							"provider": {
+								"type": "string"
+							},
+							"model": {
+								"type": "string"
+							},
+							"mode": {
+								"type": "string"
+							},
+							"generated_at": {
+								"type": "string"
+							},
+							"warning_pages": {
+								"type": "array",
+								"items": {
+									"type": "integer"
+								}
+							},
+							"error": {
+								"type": "string"
+							}
+						},
+						"required": ["status"],
+						"additionalProperties": false
 					}
 				},
 				"required": [
@@ -2267,6 +2370,50 @@
 							}
 						},
 						"required": ["folder"],
+						"additionalProperties": false
+					},
+					"layout": {
+						"type": "object",
+						"properties": {
+							"status": {
+								"type": "string",
+								"enum": [
+									"no_pdf",
+									"missing",
+									"queued",
+									"running",
+									"ready",
+									"warning",
+									"incomplete",
+									"failed"
+								]
+							},
+							"path": {
+								"type": "string"
+							},
+							"provider": {
+								"type": "string"
+							},
+							"model": {
+								"type": "string"
+							},
+							"mode": {
+								"type": "string"
+							},
+							"generated_at": {
+								"type": "string"
+							},
+							"warning_pages": {
+								"type": "array",
+								"items": {
+									"type": "integer"
+								}
+							},
+							"error": {
+								"type": "string"
+							}
+						},
+						"required": ["status"],
 						"additionalProperties": false
 					}
 				},
@@ -2438,6 +2585,50 @@
 							}
 						},
 						"required": ["folder"],
+						"additionalProperties": false
+					},
+					"layout": {
+						"type": "object",
+						"properties": {
+							"status": {
+								"type": "string",
+								"enum": [
+									"no_pdf",
+									"missing",
+									"queued",
+									"running",
+									"ready",
+									"warning",
+									"incomplete",
+									"failed"
+								]
+							},
+							"path": {
+								"type": "string"
+							},
+							"provider": {
+								"type": "string"
+							},
+							"model": {
+								"type": "string"
+							},
+							"mode": {
+								"type": "string"
+							},
+							"generated_at": {
+								"type": "string"
+							},
+							"warning_pages": {
+								"type": "array",
+								"items": {
+									"type": "integer"
+								}
+							},
+							"error": {
+								"type": "string"
+							}
+						},
+						"required": ["status"],
 						"additionalProperties": false
 					}
 				},

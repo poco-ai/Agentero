@@ -32,16 +32,24 @@
 const PROTECTED =
 	/```[\s\S]*?```|`[^`\n]*`|\$\$[\s\S]*?\$\$|\$(?:\\\$|[^$\n])+\$/g;
 
-/** `\(…\)` inline and `\[…\]` display (non-greedy, allows nested `\cmd`). */
-const TEX_DISPLAY = /\\\[([\s\S]*?)\\\]/g;
-const TEX_INLINE = /\\\(([\s\S]*?)\\\)/g;
-
-/** `\begin{env}...\end{env}` block environments (web articles). */
+/**
+ * Display `\[…\]`, inline `\(…\)`, and bare `\begin{env}...\end{env}` block
+ * environments (web articles), matched in a single left-to-right pass so an
+ * inner environment inside `\[…\]` or `\(…\)` is never stashed twice.
+ */
 const TEX_ENV =
 	/\\begin\{(equation\*?|multline\*?|flalign\*?|align\*?|alignat\*?|gather\*?|aligned|eqnarray\*?)\}([\s\S]*?)\\end\{\1\}/g;
+const TEX_MATH_CONSTRUCT =
+	/\\\[([\s\S]*?)\\\]|\\\(([\s\S]*?)\\\)|\\begin\{(equation\*?|multline\*?|flalign\*?|align\*?|alignat\*?|gather\*?|aligned|eqnarray\*?)\}([\s\S]*?)\\end\{\3\}/g;
 
 /** Environments whose wrappers KaTeX cannot render (inner math is kept). */
 const ENV_STRIP_WRAPPERS = /^(equation|multline|flalign)/;
+
+function unwrapUnsupportedEnv(body: string): string {
+	return body.replace(TEX_ENV, (match, env: string, inner: string) =>
+		ENV_STRIP_WRAPPERS.test(env) ? inner.trim() : match,
+	);
+}
 
 /**
  * Bare command with at least one subscript/superscript, e.g. `\pi_\theta`,
@@ -77,12 +85,28 @@ function transformMathRegion(text: string): string {
 		return `${stash.length - 1}`;
 	};
 
-	let out = text.replace(TEX_ENV, (match, env: string, body: string) =>
-		keep(ENV_STRIP_WRAPPERS.test(env) ? `$$${body.trim()}$$` : `$$${match}$$`),
+	let out = text.replace(
+		TEX_MATH_CONSTRUCT,
+		(
+			match,
+			displayBody: string | undefined,
+			inlineBody: string | undefined,
+			env: string | undefined,
+			envBody: string | undefined,
+		) => {
+			if (displayBody !== undefined) {
+				return keep(`$$${unwrapUnsupportedEnv(displayBody)}$$`);
+			}
+			if (inlineBody !== undefined) {
+				return keep(`$${unwrapUnsupportedEnv(inlineBody)}$`);
+			}
+			return keep(
+				ENV_STRIP_WRAPPERS.test(env ?? "")
+					? `$$${(envBody ?? "").trim()}$$`
+					: `$$${match}$$`,
+			);
+		},
 	);
-	out = out
-		.replace(TEX_DISPLAY, (_m, body: string) => keep(`$$${body}$$`))
-		.replace(TEX_INLINE, (_m, body: string) => keep(`$${body}$`));
 
 	out = out.replace(BARE_SCRIPTED, (match) => keep(`$${match}$`));
 	out = out.replace(BARE_BRACED, (match) => keep(`$${match}$`));

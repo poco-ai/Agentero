@@ -44,6 +44,7 @@ export function usePdfLinkPreviews(options: PreviewOptions) {
 	const {
 		citationLinks,
 		pageOrigins,
+		getPageCitationDestPoints,
 		citationPreview,
 		citationImport,
 		markCitationHoverEnter,
@@ -165,6 +166,7 @@ export function usePdfLinkPreviews(options: PreviewOptions) {
 	return {
 		citationLinks,
 		pageOrigins,
+		getPageCitationDestPoints,
 		handleCitationLinkActivate,
 		handleLinkHover,
 		handleLinkUrlHover,

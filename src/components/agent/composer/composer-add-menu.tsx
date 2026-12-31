@@ -384,6 +384,18 @@ export function ComposerAddSectionPopover({
 	);
 }
 
+export type ComposerAddExtraSection = {
+	id: string;
+	panelClassName?: string;
+	trigger: (props: {
+		active: boolean;
+		onHover: () => void;
+		onSelect: () => void;
+		close: () => void;
+	}) => React.ReactNode;
+	panel?: (props: { close: () => void }) => React.ReactNode;
+};
+
 export function ComposerAddMenu({
 	disabled,
 	data,
@@ -396,6 +408,7 @@ export function ComposerAddMenu({
 	onAttachCommand,
 	onRunQuickAction,
 	onOpenCustomize,
+	extraSections,
 }: {
 	disabled?: boolean;
 	data: ComposerAddMenuData;
@@ -408,6 +421,8 @@ export function ComposerAddMenu({
 	onAttachCommand: (command: AcpCommand) => void;
 	onRunQuickAction: (action: ComposerCustomQuickAction) => void;
 	onOpenCustomize: (tab: "quickActions" | "addMenu") => void;
+	/** Optional footer sections (e.g. bottom dock model & permission selectors) sharing the right-side panel. */
+	extraSections?: readonly ComposerAddExtraSection[];
 }) {
 	const { t } = useTranslation("agent");
 	const addMenuOrder = useComposerQuickActions((s) => s.addMenuOrder);
@@ -420,10 +435,15 @@ export function ComposerAddMenu({
 	const [level, setLevel] = useState<"root" | "sub">("root");
 	const [rootIndex, setRootIndex] = useState(0);
 	const [section, setSection] = useState<AddMenuSubSection | null>(null);
+	const [activeExtraId, setActiveExtraId] = useState<string | null>(null);
 	const menuRef = useRef<HTMLDivElement>(null);
 	const searchRef = useRef<HTMLInputElement>(null);
 	const pickedRef = useRef(false);
 	const { attachImages, picking } = useComposerImageAttach(disabled);
+	const activeExtra = useMemo(
+		() => extraSections?.find((entry) => entry.id === activeExtraId) ?? null,
+		[extraSections, activeExtraId],
+	);
 
 	const visibleBuiltins = useMemo(
 		() => getVisibleAddMenuBuiltins({ addMenuOrder, hiddenAddMenuIds }),
@@ -482,6 +502,7 @@ export function ComposerAddMenu({
 	 */
 	const close = (picked = false) => {
 		pickedRef.current = picked;
+		setActiveExtraId(null);
 		setLayout(null);
 	};
 
@@ -494,6 +515,7 @@ export function ComposerAddMenu({
 	};
 
 	const enterSection = (next: AddMenuSubSection, index: number) => {
+		setActiveExtraId(null);
 		setRootIndex(index);
 		setSection(next);
 		setLevel("sub");
@@ -505,7 +527,8 @@ export function ComposerAddMenu({
 	const backToRoot = () => {
 		setLevel("root");
 		setSection(null);
-		focusRoot(safeRootIndex);
+		setActiveExtraId(null);
+		focusRoot(Math.max(safeRootIndex, 0));
 	};
 
 	const activateImage = () => {
@@ -524,6 +547,7 @@ export function ComposerAddMenu({
 	};
 
 	const previewRoot = (index: number) => {
+		setActiveExtraId(null);
 		setRootIndex(index);
 		const item = rootItems[index];
 		if (!item) return;
@@ -538,7 +562,13 @@ export function ComposerAddMenu({
 	const moveRoot = (delta: number) => {
 		const count = rootItems.length;
 		if (count === 0) return;
-		const next = (safeRootIndex + delta + count) % count;
+		const next =
+			safeRootIndex < 0
+				? delta > 0
+					? 0
+					: count - 1
+				: (safeRootIndex + delta + count) % count;
+		setActiveExtraId(null);
 		setRootIndex(next);
 		// Up/down only move the first-level selection; right/enter opens it.
 		setSection(null);
@@ -593,6 +623,7 @@ export function ComposerAddMenu({
 			modal={false}
 			onOpenChange={(next) => {
 				if (!next) {
+					setActiveExtraId(null);
 					setLayout(null);
 					return;
 				}
@@ -606,6 +637,7 @@ export function ComposerAddMenu({
 				setLevel("root");
 				setRootIndex(0);
 				setSection(null);
+				setActiveExtraId(null);
 			}}
 		>
 			<PopoverTrigger asChild>
@@ -647,7 +679,8 @@ export function ComposerAddMenu({
 						<div
 							onFocusCapture={() => setLevel("root")}
 							className={cn(
-								"pointer-events-auto max-h-(--radix-popover-content-available-height) w-44 shrink-0 overflow-y-auto overscroll-contain rounded-lg bg-popover p-1 text-popover-foreground shadow-overlay ring-1 ring-foreground/10",
+								"pointer-events-auto max-h-(--radix-popover-content-available-height) shrink-0 overflow-y-auto overscroll-contain rounded-lg bg-popover p-1 text-popover-foreground shadow-overlay ring-1 ring-foreground/10",
+								extraSections?.length ? "w-52" : "w-44",
 								level === "sub" &&
 									(layout === "single" ? "hidden" : "max-[31rem]:hidden"),
 							)}
@@ -664,7 +697,8 @@ export function ComposerAddMenu({
 								const sub = rootItemSubSection(item);
 								const pinned =
 									builtinId !== null && pinnedBuiltins.has(builtinId);
-								const active = safeRootIndex === index;
+								const active =
+									activeExtraId === null && safeRootIndex === index;
 								const rowDisabled =
 									builtinId === "image"
 										? disabled || picking
@@ -694,7 +728,10 @@ export function ComposerAddMenu({
 												data-add-root-index={index}
 												data-add-active={active || undefined}
 												disabled={rowDisabled}
-												onFocus={() => setRootIndex(index)}
+												onFocus={() => {
+													setActiveExtraId(null);
+													setRootIndex(index);
+												}}
 												onClick={() => activateRoot(index)}
 												className="flex w-full min-w-0 items-center gap-2 py-1.5 pr-1.5 pl-2 text-left outline-none disabled:pointer-events-none disabled:opacity-50"
 											>
@@ -748,6 +785,30 @@ export function ComposerAddMenu({
 									</div>
 								);
 							})}
+							{extraSections?.length ? (
+								<>
+									<Separator className="my-1 bg-border/60" />
+									{extraSections.map((entry) => (
+										<div key={entry.id}>
+											{entry.trigger({
+												active: activeExtraId === entry.id,
+												onHover: () => {
+													setSection(null);
+													setRootIndex(-1);
+													setActiveExtraId(entry.id);
+												},
+												onSelect: () => {
+													setSection(null);
+													setRootIndex(-1);
+													setActiveExtraId(entry.id);
+													if (entry.panel) setLevel("sub");
+												},
+												close: () => close(),
+											})}
+										</div>
+									))}
+								</>
+							) : null}
 						</div>
 						{section && (layout === "split" || level === "sub") && (
 							<div
@@ -778,6 +839,26 @@ export function ComposerAddMenu({
 								</div>
 							</div>
 						)}
+						{!section &&
+							activeExtra?.panel &&
+							(layout === "split" || level === "sub") && (
+								<div
+									className={cn(
+										"pointer-events-auto",
+										layout === "split" && "min-[31rem]:pl-1.5",
+										level === "root" && "max-[31rem]:hidden",
+									)}
+								>
+									<div
+										className={cn(
+											"flex max-h-[min(22rem,var(--radix-popover-content-available-height))] max-w-[calc(100vw-1rem)] flex-col rounded-lg bg-popover text-popover-foreground shadow-overlay ring-1 ring-foreground/10",
+											activeExtra.panelClassName,
+										)}
+									>
+										{activeExtra.panel({ close: () => close(true) })}
+									</div>
+								</div>
+							)}
 					</div>
 				</PopoverContent>
 			) : null}

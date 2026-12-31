@@ -1,6 +1,6 @@
 ---
 name: agentero-cli
-version: 33
+version: 34
 description: 在 Agentero 按章节、页码、原句或引用核验研究证据，处理 CLI 报错，或管理论文、标注与笔记。
 ---
 
@@ -22,11 +22,12 @@ search "robustness" --in "<paper>/attachments/Online Appendix.pdf"
 read "<paper>/attachments/Online Appendix.pdf" --page 1-3
 paper regions "<paper>" --kind figure
 paper relations "<paper>" --direction cited-by
-paper get "<paper>" --json --fields path,state,revision
+paper get "<paper>" --json --fields path,state,revision,layout
 ```
 
 - Use the default text for reading. Inspect available assets and sections before claiming full coverage (`paper get` and `read "<paper>"` list attachment PDFs when present; standalone PDFs are searched with `--in "<file>.pdf"` and read by `--page`). A heading page locates the heading only. For structured results use `--json --fields text,truncated,next_cursor` on reads or `--json --fields region,page,title,image` on regions.
-- For precise local matches use `search "batch size" --in "<paper>" --kind body --limit 5`. Verify a returned reference with `read hit:1` in the same turn. For durable citations request JSON and keep the full `agentero://cite/` URI. For an expired reference repeat the lookup. For pagination, keep the original options and replace or add `--cursor`. Use `paper search` for online literature.
+- For precise local matches use `search "batch size" --in "<paper>" --kind body --limit 5`. Verify a returned reference with `read hit:1` in the same turn. For durable citations request JSON and keep the full `agentero://cite/` URI. For an expired reference repeat the lookup. For pagination, keep the original options and replace or add `--cursor`. Use `paper search` for online literature (no vault required; `paper discover` was removed).
+- Check `paper get` `layout.status` (`no_pdf`, `missing`, `queued`, `running`, `ready`, `warning`, `incomplete`, `failed`) before assuming layout regions exist. To build or refresh body Markdown and layout data, use `paper analyze "<paper>"` (`--target all|body|layout`, optional `--provider paddle|mineru|llamaparse`, `--page 1-3`, `--refresh`); it follows desktop `settings.json`, delegating default `local` ONNX layout to a running desktop app with the vault open (returning `partial: true` on `--target all` if desktop layout is unavailable, and `revision_conflict` if `--refresh` hits untracked edits in `PAPER.md`).
 - Use the image path from `paper regions` directly. Layout analysis is required and missing PNGs may be generated. For a full caption request `--json --fields region,page,caption,image`. If a new crop is needed, run `paper render "<paper>" --region figure-1 --output notes/assets/figure-1.png` with the actual region ID and a new destination. Without a layout use `--page 3 --box 0.08,0.12,0.84,0.36` in place of `--region`. Avoid inline Base64 in chat.
 - Link images relative to the Markdown file. For cross-paper notes copy selected images into the note's assets folder and keep the paper, figure number and page. For LaTeX keep original vectors from `source/`.
 
@@ -42,7 +43,9 @@ Before writing Markdown notes, follow [the Vault note syntax reference](note-syn
 
 ```sh
 agentero paper import id 1706.03762 --json
-agentero paper get papers/atlas --json --fields path,state,revision
+agentero paper analyze papers/atlas --target layout --json
+agentero paper copy papers/atlas --into papers/reading --link --json
+agentero paper get papers/atlas --json --fields path,state,revision,layout
 agentero read papers/atlas --part notes --json --fields source,revision
 agentero paper note append papers/atlas --content "- Key takeaway" --request-id note-atlas-1 --json
 agentero file remove drafts/obsolete.md --dry-run --json
@@ -50,4 +53,4 @@ agentero file remove drafts/obsolete.md --dry-run --json
 
 Write commands accept either `--input FILE` (`-` for stdin) or inline `--content TEXT` / `--json-input JSON`. Use `--dry-run` to preview destructive changes before applying. For `paper update` previews include `preview` when selecting fields. For a replacement, pass `--if-revision` from the prior read. Keep the same `--request-id` when retrying an append after a lost response. Result JSON goes to stdout, diagnostics to stderr. Check the exit status before using a result.
 
-External MCP clients can discover their available operations via `tools/list`; the local CLI works independently.
+External MCP clients can discover their available operations via `tools/list` (including `paper_analyze` when writes are allowed, and vault-free `paper_search` when online access is allowed); the local CLI works independently. `paper copy --link` replaces the removed `paper link` command; cross-vault copies use `--to-vault` without `--link`.
