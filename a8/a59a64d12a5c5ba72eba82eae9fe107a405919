@@ -1,0 +1,23 @@
+cli/tests/cli_mvp.rs
+  s_dcde790fdeca05::t_1e99de5e001945 362-363,377-384
+  s_dcde790fdeca05::t_31415251022fe8 360-361
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "a8a59a64d12a5c5ba72eba82eae9fe107a405919",
+  "prompts": {},
+  "sessions": {
+    "s_dcde790fdeca05": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2cc97-161b-79e2-a4f3-98ecf23c870a",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_1e99de5e001945": 3
+  }
+}
