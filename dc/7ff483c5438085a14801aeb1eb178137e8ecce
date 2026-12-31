@@ -1,0 +1,39 @@
+src/lib/writing/method-figure/ledger.ts
+  s_7b6b3257ebbeb3::t_a26c11ddfe9553 66-67
+src/components/writing/tex-project-view.tsx
+  s_7b6b3257ebbeb3::t_1273780670e452 206,577,617
+  s_7b6b3257ebbeb3::t_a26c11ddfe9553 503-508,516-520,522-572,583-587,590-602,618-625,636,1081,1083-1091
+  s_7b6b3257ebbeb3::t_6ede19fa01836a 407
+  s_7b6b3257ebbeb3::t_89a197053a129d 1092-1093
+src/i18n/locales/en/latexBuild.json
+  s_7b6b3257ebbeb3::t_1273780670e452 80
+  s_7b6b3257ebbeb3::t_a26c11ddfe9553 76-79,81
+src/lib/writing/method-figure/studio.ts
+  s_7b6b3257ebbeb3::t_a26c11ddfe9553 112,114,116-117,124-125,127-134,359,728-760,894
+  s_7b6b3257ebbeb3::t_6ede19fa01836a 122-123
+  s_7b6b3257ebbeb3::t_1273780670e452 103,113,118-121,126,721-726,850-851,855-856,865-867
+  s_7b6b3257ebbeb3::t_9e74b148ae2b95 727
+src/hooks/use-method-figure.ts
+  s_7b6b3257ebbeb3::t_1273780670e452 76
+docs/content/docs/usage/writing/method-figure.mdx
+  s_7b6b3257ebbeb3::t_c98a0f46a4c59a 50-52
+src/i18n/locales/zh-CN/latexBuild.json
+  s_7b6b3257ebbeb3::t_1273780670e452 79
+  s_7b6b3257ebbeb3::t_a26c11ddfe9553 75-78,80
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "dc7ff483c5438085a14801aeb1eb178137e8ecce",
+  "prompts": {},
+  "sessions": {
+    "s_7b6b3257ebbeb3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2cc98-c908-7561-80b7-3c7b3506a259",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  }
+}
