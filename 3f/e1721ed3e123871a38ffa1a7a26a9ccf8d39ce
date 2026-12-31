@@ -1,0 +1,19 @@
+templates/vault/.agents/skills/paper-review/SKILL.md
+  s_dcde790fdeca05::t_4134fb58197b0a 3,32,40,45
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "3fe1721ed3e123871a38ffa1a7a26a9ccf8d39ce",
+  "prompts": {},
+  "sessions": {
+    "s_dcde790fdeca05": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2cc97-161b-79e2-a4f3-98ecf23c870a",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  }
+}
