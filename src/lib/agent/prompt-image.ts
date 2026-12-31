@@ -56,6 +56,8 @@ export async function pickComposerImageFiles(opts?: {
 	title?: string;
 	/** Filter group label shown in the native dialog. */
 	filterName?: string;
+	/** Narrow the picker when a consumer can only decode specific formats. */
+	extensions?: readonly (typeof COMPOSER_IMAGE_EXTENSIONS)[number][];
 }): Promise<File[] | null> {
 	if (!isTauri()) return null;
 
@@ -67,12 +69,12 @@ export async function pickComposerImageFiles(opts?: {
 
 	const { open } = await import("@tauri-apps/plugin-dialog");
 	const selected = await open({
-		multiple: true,
+		multiple: remaining > 1,
 		title: opts?.title,
 		filters: [
 			{
 				name: opts?.filterName || "Images",
-				extensions: [...COMPOSER_IMAGE_EXTENSIONS],
+				extensions: [...(opts?.extensions ?? COMPOSER_IMAGE_EXTENSIONS)],
 			},
 		],
 	});

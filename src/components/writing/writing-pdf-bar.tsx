@@ -303,7 +303,7 @@ export function WritingPdfBar({
 	}
 
 	return (
-		<div className="flex h-full min-w-0 flex-1 items-center gap-1 overflow-hidden pr-2 pl-1">
+		<div className="flex h-full min-w-0 flex-1 items-center gap-1 overflow-hidden pr-2 pl-1 @max-[228px]:overflow-x-auto @max-[228px]:[scrollbar-width:none]">
 			<div
 				className="inline-flex items-stretch"
 				data-compile-state={display}
@@ -484,7 +484,7 @@ export function WritingPdfBar({
 					title={t("latexBuild:figure.title")}
 					aria-label={t("latexBuild:figure.title")}
 					className={cn(
-						"shrink-0 px-2",
+						"shrink-0 px-2 @max-[200px]:-order-1",
 						!figureOpen && "text-muted-foreground",
 					)}
 					onClick={onToggleFigure}

@@ -1,8 +1,13 @@
 import { createStore } from "zustand/vanilla";
+import type {
+	WritingImageCredential,
+	WritingImageModel,
+} from "@/generated/bindings";
 import i18n from "@/i18n";
 import { type PermissionRequest, respondPermission } from "@/lib/agent/api";
+import { pickComposerImageFiles } from "@/lib/agent/prompt-image";
 import { errorText } from "@/lib/core/error";
-import { matchesVault } from "@/lib/core/path";
+import { basenameOf, dirnameOf, matchesVault } from "@/lib/core/path";
 import { mapLimit } from "@/lib/core/utils";
 import { createLinkedAbortController } from "@/lib/lifecycle/scope";
 import { notifyError } from "@/lib/platform/notify";
@@ -10,7 +15,17 @@ import {
 	subscribeTexBuffers,
 	subscribeTexProjectChanges,
 } from "@/lib/tex/project-index";
+import { readVaultBytes } from "@/lib/vault/fs";
+import { joinVaultPath } from "@/lib/vault/path";
 import { currentVaultSession } from "@/lib/vault/store";
+import { safeProjectRel } from "@/lib/writing/history";
+import {
+	directBrief,
+	drawBitmap,
+	imageCredential,
+	importBitmap,
+	siliconFlow,
+} from "./bitmap";
 import { openFigureHistory } from "./history";
 import {
 	type FigureFormat,
@@ -18,6 +33,7 @@ import {
 	type Ledger,
 	localFormat,
 	passesReview,
+	type Region,
 	recordVersion,
 	withRequest,
 } from "./ledger";
@@ -35,10 +51,26 @@ import {
 	referencePreview,
 	styleReference,
 } from "./references";
-import { type FigureStage, figureAgents, runFigureTurn } from "./swarm";
+import { regionRequest } from "./selection";
+import {
+	type FigureStage,
+	figureAgents,
+	planBitmap,
+	renderExternalImage,
+	reviewBitmap,
+	runFigureTurn,
+} from "./swarm";
 
-type Stage = FigureStage | "loading" | "saving" | "inserting";
+type Stage = FigureStage | "waiting" | "loading" | "saving" | "inserting";
 type State = {
+	model: WritingImageModel | "external";
+	credential: WritingImageCredential;
+	autoReview: boolean;
+	plan: boolean;
+	fresh: boolean;
+	regions: Region[];
+	reviewError?: string;
+
 	ledger?: Ledger;
 	manuscript?: Manuscript;
 	target?: string;
@@ -57,6 +89,11 @@ type State = {
 	permissions: PermissionRequest[];
 };
 
+function editModel(version?: FigureVersion) {
+	if (version?.model === "external" || version?.format === "external")
+		return "external";
+	return version?.model === "qwenEdit" ? "qwenEdit" : "senseNova";
+}
 export function figureSelection(s: State) {
 	const version = s.ledger?.versions.find((v) => v.id === s.view);
 	const base = s.ledger?.versions.find((v) => v.id === s.ledger?.base);
@@ -68,19 +105,28 @@ export function figureSelection(s: State) {
 		method: s.method ?? s.manuscript?.method ?? "",
 		caption: target?.caption ?? s.caption,
 	};
-	const stale = !!version && version.context !== contextKey(context);
-	return { version, base, target, context, stale };
+	const canAddCaption =
+		!target &&
+		version?.format === "image" &&
+		version.context === contextKey({ ...context, caption: "" });
+	const stale =
+		!!(s.target && !target) ||
+		(!!version && !canAddCaption && version.context !== contextKey(context));
+	return { version, base, target, context, stale, canAddCaption };
 }
 
-export function createFigureStudio(
-	vault: string,
-	root: string,
-	activePath: string,
-) {
+export function createFigureStudio(vault: string, root: string) {
+	let activePath = root;
 	const store = createStore<State>(() => ({
 		caption: "",
 		request: "",
-		format: "pipeline",
+		format: "image",
+		model: "senseNova",
+		credential: "missing",
+		autoReview: true,
+		plan: true,
+		fresh: false,
+		regions: [],
 		refs: [],
 		selected: [],
 		previews: {},
@@ -92,10 +138,11 @@ export function createFigureStudio(
 	let cancel: AbortController | undefined;
 	let revision = 0;
 	let poolRevision = 0;
+	let prepared: { key: string; brief: string } | undefined;
 	function report(error: unknown) {
 		const message = errorText(error);
 		set({ error: message });
-		notifyError(message);
+		notifyError(message, { description: basenameOf(dirnameOf(root)) });
 	}
 	async function sync(signal: AbortSignal) {
 		const current = ++revision;
@@ -116,7 +163,7 @@ export function createFigureStudio(
 					await referencePreview(vault, r, signal).catch(() => null),
 				] as const,
 		);
-		if (signal.aborted) return;
+		signal.throwIfAborted();
 		const next = Object.fromEntries(
 			Object.entries(previews).filter(([id]) => keys.includes(id)),
 		);
@@ -126,15 +173,17 @@ export function createFigureStudio(
 	async function initialize(signal: AbortSignal) {
 		set({ stage: "loading", error: undefined });
 		try {
-			const [session, agents] = await Promise.all([
+			const [session, agents, credential] = await Promise.all([
 				openFigureHistory(vault, root),
 				figureAgents(vault).catch(() => undefined),
+				imageCredential().catch(() => "missing" as const),
 				sync(signal),
 			]);
 			if (signal.aborted) return;
 			history = session;
 			const ledger = session.initial;
 			const view = ledger.base ?? undefined;
+			const shown = ledger.versions.find((v) => v.id === view);
 			set({
 				ledger,
 				view,
@@ -143,7 +192,13 @@ export function createFigureStudio(
 				caption: ledger.caption ?? "",
 				target: ledger.target,
 				format:
-					ledger.versions.find((v) => v.id === view)?.format ?? "pipeline",
+					shown?.format === "external" ? "image" : (shown?.format ?? "image"),
+				model: editModel(shown),
+				regions: view === get().view ? get().regions : [],
+				credential,
+				autoReview: !!agents,
+				plan: !!agents,
+				fresh: false,
 			});
 			const poolId = ++poolRevision;
 			const pool = await findReferences(
@@ -161,13 +216,7 @@ export function createFigureStudio(
 					if (!signal.aborted && poolId === poolRevision) set({ refs: full });
 				})
 				.catch(() => undefined);
-			const defaults = refs
-				.filter((r) => r.venue && r.score >= 16)
-				.slice(0, 2)
-				.map((r) => r.key);
-			await selectRefs(ledger.references ?? defaults, signal);
-			if (!signal.aborted && ledger.references === null)
-				set({ selected: defaults.filter((id) => get().previews[id]) });
+			await selectRefs(ledger.references ?? [], signal);
 		} catch (error) {
 			if (!signal.aborted) report(error);
 		} finally {
@@ -219,10 +268,10 @@ export function createFigureStudio(
 		} catch (error) {
 			if (!linked.signal.aborted) report(error);
 		} finally {
-			if (!lifetime.aborted)
+			if (!lifetime.aborted && cancel === linked.controller)
 				set({ stage: undefined, permissions: [], preview: undefined });
 			linked.dispose();
-			cancel = undefined;
+			if (cancel === linked.controller) cancel = undefined;
 		}
 	}
 
@@ -232,14 +281,162 @@ export function createFigureStudio(
 		if (!lifetime.aborted) set({ ledger });
 	}
 
+	async function review(
+		ledger: Ledger,
+		version: FigureVersion,
+		preview: string,
+		signal: AbortSignal,
+	) {
+		const { context, stale } = figureSelection(get());
+		if (stale) throw new Error(i18n.t("latexBuild:figure.targetChanged"));
+		set({ stage: "reviewing", reviewError: undefined });
+		const agents = await figureAgents(vault);
+		signal.throwIfAborted();
+		const checked = await reviewBitmap(
+			{ vault, ledger, context, signal },
+			version,
+			preview,
+			agents,
+		);
+		signal.throwIfAborted();
+		if (contextKey(figureSelection(get()).context) !== contextKey(context))
+			throw new Error(i18n.t("latexBuild:figure.targetChanged"));
+		checked.context = contextKey(context);
+		checked.requirements = ledger.requirements
+			.filter((r) => r.active)
+			.map((r) => r.id);
+		const versions = ledger.versions.map((v) =>
+			v.id === checked.id ? checked : v,
+		);
+		const promote = passesReview(checked);
+		await save(
+			{
+				...ledger,
+				versions,
+				...(promote ? { best: version.id, base: version.id } : {}),
+			},
+			signal,
+		);
+	}
+
+	async function saveImage(
+		ledger: Ledger,
+		signal: AbortSignal,
+		preview: string,
+		request: string,
+		generated: boolean,
+		s: State,
+		brief?: string,
+	) {
+		const { context, version: parent, target } = figureSelection(s);
+		const version: FigureVersion = {
+			id: crypto.randomUUID(),
+			parent: generated ? (parent?.id ?? null) : null,
+			format: "image",
+			model: generated ? s.model : undefined,
+			brief,
+			regions: generated ? s.regions : [],
+			source: request || context.caption || i18n.t("latexBuild:figure.draft"),
+			request: generated ? s.request.trim() : request,
+			context: contextKey(context),
+			requirements: ledger.requirements
+				.filter((r) => r.active)
+				.map((r) => r.id),
+			references:
+				generated &&
+				(!parent || s.fresh) &&
+				(s.model !== "moss" || (s.plan && s.agents))
+					? s.selected
+					: [],
+			forgotten: [],
+			missing: [],
+			review: null,
+			drift: false,
+		};
+		const current = {
+			...recordVersion(ledger, version),
+			base: version.id,
+			target: target?.key ?? s.target,
+			caption: s.caption,
+			method: s.method,
+		};
+		await save(current, signal, preview);
+		if (lifetime.aborted) return;
+		set({
+			view: version.id,
+			fresh: false,
+			format: "image",
+			model: s.model === "moss" ? "senseNova" : s.model,
+			request: generated ? "" : s.request,
+			regions: [],
+			reviewError: undefined,
+		});
+		if (generated && s.autoReview && !signal.aborted) {
+			try {
+				await review(current, version, preview, signal);
+			} catch (error) {
+				if (!signal.aborted) set({ reviewError: errorText(error) });
+			}
+		}
+	}
+
+	async function loadImage(
+		ledger: Ledger,
+		signal: AbortSignal,
+		from: File | "project" | "picker",
+	) {
+		const s = get();
+		const { target } = figureSelection(s);
+		let file: Blob | undefined;
+		if (from === "project") {
+			const rel = target?.graphic?.path.replace(/^\.\//, "");
+			if (
+				!rel ||
+				safeProjectRel(rel) !== rel ||
+				/[:\\]/.test(rel) ||
+				!/[.](?:png|jpe?g|webp)$/i.test(rel)
+			)
+				throw new Error(i18n.t("latexBuild:figure.invalidRender"));
+			const data = await readVaultBytes(joinVaultPath(dirnameOf(root), rel));
+			file = new Blob([data], {
+				type: /[.]png$/i.test(rel)
+					? "image/png"
+					: /[.]webp$/i.test(rel)
+						? "image/webp"
+						: "image/jpeg",
+			});
+		} else
+			file =
+				from === "picker"
+					? (
+							await pickComposerImageFiles({
+								remainingSlots: 1,
+								extensions: ["png", "jpg", "jpeg", "webp"],
+								title: i18n.t("latexBuild:figure.upload"),
+							})
+						)?.[0]
+					: from;
+		if (!file) return;
+		const preview = await importBitmap(file);
+		signal.throwIfAborted();
+		await saveImage(
+			ledger,
+			signal,
+			preview,
+			i18n.t("latexBuild:figure.original"),
+			false,
+			s,
+		);
+	}
 	async function generate(
 		ledger: Ledger,
 		signal: AbortSignal,
 		labels?: string[],
 	) {
 		await sync(signal);
+		signal.throwIfAborted();
 		const s = get();
-		const { context, base, target, version, stale } = figureSelection(s);
+		const { context, target, version, stale } = figureSelection(s);
 		const proof =
 			labels && version?.plan
 				? pipelineLabels(version.plan, labels)
@@ -247,19 +444,34 @@ export function createFigureStudio(
 		if (labels && stale)
 			throw new Error(i18n.t("latexBuild:figure.targetChanged"));
 		if (labels && !proof?.changes.length) return;
-		const request = proof ? proof.changes.join("\n") : s.request.trim();
+		const image = !proof && s.format === "image";
+		const request = proof
+			? proof.changes.join("\n")
+			: image
+				? regionRequest(s.regions, s.request)
+				: s.request.trim();
 		if (
-			!context.method.trim() ||
-			!context.caption.trim() ||
-			(s.target && !target)
+			(s.target && !target) ||
+			(!image && (!context.method.trim() || !context.caption.trim()))
 		)
 			throw new Error(i18n.t("latexBuild:figure.targetChanged"));
-		const urls = proof ? [] : s.selected.map((key) => s.previews[key]);
+		if (
+			image &&
+			((!!version && !s.fresh && !request.trim()) ||
+				((!version || s.fresh) && !context.method.trim() && !request.trim()) ||
+				s.regions.some((r) => !r.note.trim() && !s.request.trim()))
+		)
+			return;
+		const urls =
+			proof ||
+			(image &&
+				((version && !s.fresh) ||
+					(s.model === "moss" && !(s.plan && s.agents))))
+				? []
+				: s.selected.map((key) => s.previews[key]);
 		if (urls.some((url) => !url))
 			throw new Error(i18n.t("latexBuild:figure.missingRef"));
 		const anchors = await Promise.all(urls.map(styleReference));
-		const agents = await figureAgents(vault);
-		set({ agents });
 		let current = withRequest(
 			{
 				...ledger,
@@ -270,10 +482,91 @@ export function createFigureStudio(
 			},
 			proof ? "" : request,
 		);
-		await save(current, signal);
-		let parent = proof ? version : base;
+		let parent = version;
 		let previous =
-			parent && !proof ? await history?.preview(parent) : undefined;
+			parent && !proof && !(image && s.fresh)
+				? await history?.preview(parent)
+				: undefined;
+		const onPermission = (event: PermissionRequest) =>
+			set((state) => ({ permissions: [...state.permissions, event] }));
+		if (image) {
+			if ((parent && !previous && !s.fresh) || (s.regions.length && !previous))
+				throw new Error(i18n.t("latexBuild:figure.conflict"));
+			// The host has one typed result channel. Queue across editor windows
+			// before planning to avoid paying for an unusable second plan.
+			const draw = async () => {
+				signal.throwIfAborted();
+				let brief: string | undefined;
+				if (!previous) {
+					if (s.plan && s.agents) {
+						const key = JSON.stringify([
+							contextKey(context),
+							current.requirements,
+							s.selected,
+							s.request,
+							s.agents.artist.id,
+							s.agents.artist.modelId,
+						]);
+						if (prepared?.key === key) brief = prepared.brief;
+						else {
+							set({ stage: "planning" });
+							brief = await planBitmap(
+								{
+									vault,
+									signal,
+									context,
+									ledger: current,
+									request: s.request.trim(),
+									anchors,
+								},
+								s.agents,
+							);
+							prepared = { key, brief };
+						}
+					} else brief = directBrief(context, current);
+					signal.throwIfAborted();
+				}
+				set({ stage: "drawing" });
+				const preview = await drawBitmap(
+					{
+						brief,
+						previous,
+						context,
+						anchors: s.plan && s.agents ? [] : anchors,
+						ledger: current,
+						request: s.request.trim(),
+						regions: s.regions,
+						signal,
+					},
+					async (input) =>
+						s.model === "external"
+							? renderExternalImage(
+									{ vault, signal, onPermission },
+									input,
+									await figureAgents(vault),
+								)
+							: siliconFlow(vault, { ...input, model: s.model }, signal),
+				);
+
+				prepared = undefined;
+				return { preview, brief };
+			};
+			set({ stage: "waiting" });
+			const { preview, brief } =
+				navigator.locks && s.model !== "external"
+					? await navigator.locks.request(
+							"agentero:writing-image",
+							{ signal },
+							draw,
+						)
+					: await draw();
+			signal.throwIfAborted();
+			await saveImage(current, signal, preview, request, true, s, brief);
+			return;
+		}
+		const agents = await figureAgents(vault);
+		set({ agents });
+		await save(current, signal);
 		let repair: string | undefined;
 		for (let attempt = 0; attempt < 2; attempt++) {
 			signal.throwIfAborted();
@@ -291,8 +584,7 @@ export function createFigureStudio(
 					signal,
 					repair,
 					onStage: (stage) => set({ stage }),
-					onPermission: (event) =>
-						set((state) => ({ permissions: [...state.permissions, event] })),
+					onPermission,
 					onPreview: (preview) => set({ preview }),
 				},
 				agents,
@@ -311,6 +603,7 @@ export function createFigureStudio(
 			await save(current, signal, preview);
 			set({
 				view: version.id,
+				regions: [],
 				preview: undefined,
 				request: proof ? s.request : "",
 			});
@@ -332,7 +625,43 @@ export function createFigureStudio(
 	return {
 		store,
 		connect,
+		// Opening a different section in this project must not dispose a paid turn.
+		follow(path: string) {
+			if (activePath === path) return;
+			activePath = path;
+			if (lifetime && !lifetime.aborted)
+				void sync(lifetime).catch((error) => {
+					if (!lifetime.aborted) report(error);
+				});
+		},
 		generate: () => perform("drawing", generate),
+		review: () =>
+			perform("reviewing", async (ledger, signal) => {
+				const { version } = figureSelection(get());
+				if (version && history)
+					await review(ledger, version, await history.preview(version), signal);
+			}),
+		loadImage: (from: File | "project" | "picker") =>
+			perform("saving", (ledger, signal) => loadImage(ledger, signal, from)),
+		async connected() {
+			// Another project may have connected after this panel was opened.
+			const credential = await imageCredential().catch(
+				() => "missing" as const,
+			);
+			if (lifetime.aborted) return false;
+			set({ credential });
+			return credential !== "missing";
+		},
+		async credential(key: string, remember: boolean) {
+			try {
+				const credential = await imageCredential(key, remember);
+				set({ credential, error: undefined });
+				return true;
+			} catch (error) {
+				report(error);
+				return false;
+			}
+		},
 		proofread: (labels: string[]) =>
 			perform("rendering", (ledger, signal) =>
 				generate(ledger, signal, labels),
@@ -369,7 +698,37 @@ export function createFigureStudio(
 					},
 					signal,
 				);
-				set({ view: id, format: version.format });
+				set({
+					view: id,
+					fresh: false,
+					format: version.format === "external" ? "image" : version.format,
+					model: editModel(version),
+					regions: get().view === id ? get().regions : [],
+					reviewError: undefined,
+				});
+			}),
+		retry: () =>
+			perform("saving", async (ledger, signal) => {
+				const { version } = figureSelection(get());
+				if (
+					!version?.parent ||
+					!version.regions?.length ||
+					get().regions.length
+				)
+					return;
+				const parent = ledger.versions.find((v) => v.id === version.parent);
+				if (!parent) return;
+				await save({ ...ledger, base: parent.id }, signal);
+				signal.throwIfAborted();
+				set({
+					view: parent.id,
+					format: "image",
+					fresh: false,
+					regions: version.regions,
+					request: version.request,
+					model: editModel(version),
+					reviewError: undefined,
+				});
 			}),
 		async respond(option: string | null) {
 			const permission = get().permissions[0];
@@ -387,6 +746,7 @@ export function createFigureStudio(
 		},
 		insert: (
 			apply: (changes: TexChange[], signal: AbortSignal) => Promise<void>,
+			confirmedId?: string,
 		) =>
 			perform("inserting", async (_, signal) => {
 				const s = get();
@@ -394,10 +754,13 @@ export function createFigureStudio(
 				if (
 					!history ||
 					!version ||
-					(!passesReview(version) && version.id !== s.ledger?.best)
+					(!passesReview(version) &&
+						version.id !== s.ledger?.best &&
+						version.id !== confirmedId)
 				)
 					return;
 				const { index, manuscript } = await loadManuscript(root, activePath);
+				signal.throwIfAborted();
 				const current = figureSelection({ ...s, manuscript });
 				if (
 					current.stale ||
@@ -418,8 +781,36 @@ export function createFigureStudio(
 				);
 				if (inserted) {
 					set({ target: inserted.key });
-					if (s.ledger && inserted.key !== s.ledger.target)
-						await save({ ...s.ledger, target: inserted.key }, signal);
+					if (
+						s.ledger &&
+						(inserted.key !== s.ledger.target || s.ledger.caption !== s.caption)
+					) {
+						// The author can add the initial caption after creating the bitmap.
+						// Bind the inserted revision to the escaped caption actually in TeX.
+						const bind = !target && version.format === "image";
+						const versions = bind
+							? s.ledger.versions.map((v) =>
+									v.id === version.id
+										? {
+												...v,
+												context: contextKey({
+													...context,
+													caption: inserted.caption,
+												}),
+											}
+										: v,
+								)
+							: s.ledger.versions;
+						await save(
+							{
+								...s.ledger,
+								target: inserted.key,
+								caption: s.caption,
+								versions,
+							},
+							signal,
+						);
+					}
 				}
 			}),
 	};

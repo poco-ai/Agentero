@@ -86,6 +86,7 @@ export async function openFigureHistory(vault: string, root: string) {
 			const png = `${file}.png`;
 			const bytes = await readVaultBytes(previewPath(version.id));
 			if (
+				version.format !== "image" &&
 				!(await createVaultFile(source, version.source)) &&
 				(await readVaultFile(source)) !== version.source
 			)

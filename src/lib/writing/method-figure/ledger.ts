@@ -2,6 +2,7 @@ import { z } from "zod";
 import i18n from "@/i18n";
 
 export const formats = {
+	image: "png",
 	pipeline: "svg",
 	svg: "svg",
 	mermaid: "mmd",
@@ -26,10 +27,25 @@ const reviewSchema = z.object({
 	issues: z.array(z.string().trim().min(1).max(1000)).max(20),
 });
 export type Review = z.infer<typeof reviewSchema>;
+const fraction = z.number().min(0).max(1);
+const mark = z.object({
+	id: z.uuid(),
+	kind: z.enum(["box", "lasso"]),
+	points: z
+		.array(z.object({ x: fraction, y: fraction }))
+		.min(2)
+		.max(1024),
+	note: z.string().max(2000),
+});
+export type Region = z.infer<typeof mark>;
 const versionSchema = z.object({
+	brief: z.string().max(3000).optional(),
+	model: z.enum(["senseNova", "moss", "qwenEdit", "external"]).optional(),
+	regions: z.array(mark).max(8).optional(),
 	id: z.uuid(),
 	parent: z.uuid().nullable(),
 	format: z.enum([
+		"image",
 		"pipeline",
 		"svg",
 		"mermaid",
@@ -70,6 +86,12 @@ export const ledgerSchema = z.object({
 	references: z.array(z.string()).max(3).nullable(),
 });
 export type Ledger = z.infer<typeof ledgerSchema>;
+
+export function versionDescription(version: FigureVersion) {
+	if (!version.regions?.length) return version.request;
+	const notes = version.regions.map((r) => r.note.trim()).filter(Boolean);
+	return [...new Set([version.request, ...notes].filter(Boolean))].join(" · ");
+}
 
 export function withRequest(ledger: Ledger, request: string): Ledger {
 	const requirements = [...ledger.requirements];
