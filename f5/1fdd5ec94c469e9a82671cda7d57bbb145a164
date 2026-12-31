@@ -1,0 +1,83 @@
+src/generated/bindings.ts
+  s_7b6b3257ebbeb3::t_92daa410e1a1fa 8511,8525,8722-8723,8741-8742,8786-8810
+  s_7b6b3257ebbeb3::t_aba6bc594a07fa 8811
+crates/agentero-agent/src/swarm/manager.rs
+  s_7b6b3257ebbeb3::t_4da68b7c9b6b28 71,90-92,246,374,484,486,517,533,841-850,852,927,1129-1136,1243-1245,1259,1263,1265,1274,1339-1346,1351,1846,1946-1954,2358-2362,2561,2581,2605,2610-2611
+  s_7b6b3257ebbeb3::t_92daa410e1a1fa 672-675,838-840,851,2658-2664
+  s_7b6b3257ebbeb3::t_9d5b749ab0e0a6 21,70,72,671,925-926,2606-2609,2666,2720,2751
+crates/agentero-agent/src/swarm/types.rs
+  s_7b6b3257ebbeb3::t_4da68b7c9b6b28 135
+  s_7b6b3257ebbeb3::t_e8ce205374ed91 6,133-134,136-144,149-151,193-194
+src/lib/agent/swarm-api.ts
+  s_7b6b3257ebbeb3::t_cc1e967d2f978d 13,38-46
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "f51fdd5ec94c469e9a82671cda7d57bbb145a164",
+  "prompts": {},
+  "sessions": {
+    "s_7b6b3257ebbeb3": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2cc98-c908-7561-80b7-3c7b3506a259",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  },
+  "trace_turns": {
+    "t_01eec4d8d5ef3c": 3,
+    "t_0a35e1cf8af016": 3,
+    "t_0a3f61d22286ef": 2,
+    "t_0c1671085dcfc9": 2,
+    "t_0fb59dffbb63e2": 2,
+    "t_1030aed2cfdfb2": 2,
+    "t_10a70e600fb6bb": 2,
+    "t_10a830f9c97bf3": 3,
+    "t_12d68d2af4a7c4": 3,
+    "t_1529ed454c1e8e": 2,
+    "t_1a0f3350cda445": 2,
+    "t_21cedd9b394ef1": 3,
+    "t_2365a7eca673e9": 3,
+    "t_242d83c03ed77c": 2,
+    "t_2c903d0b00147f": 2,
+    "t_3286b03308a351": 3,
+    "t_35eef889b6ffa2": 3,
+    "t_37fd1450088b50": 3,
+    "t_406e34e29cf5c7": 2,
+    "t_45e714a083c640": 3,
+    "t_4c60c44f724d11": 3,
+    "t_4da68b7c9b6b28": 2,
+    "t_539befcbdb13a4": 2,
+    "t_5553bc3ecda6c2": 2,
+    "t_581926818ea4bc": 2,
+    "t_59c19551bbed81": 2,
+    "t_5bdc302fff2ba0": 3,
+    "t_635abaac84cc84": 3,
+    "t_7a795eb9bc46ff": 3,
+    "t_7f7fa1ee414529": 3,
+    "t_92daa410e1a1fa": 2,
+    "t_956acab834759c": 2,
+    "t_995c3093cde0ae": 2,
+    "t_a3a386f1c7489f": 3,
+    "t_a4353451c45cde": 3,
+    "t_ae93f04c7e7222": 2,
+    "t_b18f754617fe4d": 2,
+    "t_b9cfcfefb0172a": 3,
+    "t_c324ee61af0a52": 3,
+    "t_c57d3643598c76": 3,
+    "t_cbcbaebb7c51d0": 3,
+    "t_d6b834d8d702ee": 3,
+    "t_ddb91a4dba540f": 2,
+    "t_e5b4a05b93bb1a": 2,
+    "t_f12a37d227cef3": 3,
+    "t_f21a4c4ede3b80": 2,
+    "t_f302a60931effa": 3,
+    "t_f436805634ef49": 2,
+    "t_f6cf2af32f41be": 2,
+    "t_f6e16f6c44e39f": 3,
+    "t_f77d19f3fe8e54": 2,
+    "t_fed36796775a09": 2
+  }
+}
