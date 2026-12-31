@@ -31,7 +31,12 @@ import {
 	REVIEW_FIELDS,
 	shortOpenReviewScore,
 } from "@/lib/paper/openreview";
-import { paperForum, summarizeForum } from "@/lib/paper/openreview-discovery";
+import {
+	paperForum,
+	type ReviewProblem,
+	type ReviewSummary,
+	summarizeForum,
+} from "@/lib/paper/openreview-discovery";
 import { publishPaperReviews } from "@/lib/paper/openreview-index";
 import { reviewFailure } from "@/lib/paper/openreview-lookup";
 import {
@@ -48,12 +53,7 @@ type ReviewState = { url: string; paperKey: string } & (
 	| { status: "loading" }
 	| {
 			verificationAtStart: number;
-			status:
-				| "verification"
-				| "accessRequired"
-				| "notPublic"
-				| "rateLimited"
-				| "failed";
+			status: ReviewProblem;
 	  }
 	| ({
 			status: "ready";
@@ -63,11 +63,18 @@ type ReviewState = { url: string; paperKey: string } & (
 	  } & OpenReviewResult)
 );
 
+export type ReviewListener = (
+	summary?: ReviewSummary,
+	snapshot?: OpenReviewResult,
+	problem?: ReviewProblem,
+) => void;
+
 export function useOpenReview(
 	url: string | null,
 	vaultPath: string | null,
 	meta: PaperMetadata | null,
 	preview?: OpenReviewResult,
+	onResult?: ReviewListener,
 ) {
 	// Two papers can share a forum, including across vaults. Never use a
 	// logical paper ID as a filesystem path.
@@ -114,30 +121,24 @@ export function useOpenReview(
 	}, [url, paperKey]);
 
 	const indexResult = useEffectEvent((result: ReviewState | null) => {
-		if (
-			!vaultPath ||
-			!meta ||
-			!result ||
-			isRemoteVaultHandle(vaultPath) ||
-			paperForum(meta) !== result.url
-		)
+		if (!result || result.status === "loading") return;
+		const libraryPaper =
+			vaultPath &&
+			meta &&
+			!isRemoteVaultHandle(vaultPath) &&
+			paperForum(meta) === result.url;
+		if (result.status !== "ready") {
+			if (libraryPaper)
+				publishPaperReviews(vaultPath, meta, { problem: result.status });
+			onResult?.(undefined, undefined, result.status);
 			return;
-		if (
-			result.status === "ready" &&
-			!result.refreshing &&
-			!result.refreshError
-		) {
-			publishPaperReviews(vaultPath, meta, {
-				summary: summarizeForum(result.forum),
-				persisted: !!result.cachePath,
-			});
-		} else if (
-			result.status === "notPublic" ||
-			result.status === "accessRequired" ||
-			result.status === "verification"
-		) {
-			publishPaperReviews(vaultPath, meta, {});
 		}
+		if (result.refreshing) return;
+		const { forum, cached, cachePath } = result;
+		const summary = summarizeForum(forum);
+		if (libraryPaper && !result.refreshError)
+			publishPaperReviews(vaultPath, meta, { summary, persisted: !!cachePath });
+		onResult?.(summary, { forum, cached, cachePath: cachePath ?? null });
 	});
 	const reportFailure = useEffectEvent((state: ReviewState | null) => {
 		if (state?.status === "failed") notifyError(t("failed"));

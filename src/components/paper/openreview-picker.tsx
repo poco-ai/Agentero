@@ -23,10 +23,13 @@ import {
 	searchOpenReview,
 } from "@/lib/paper/openreview-lookup";
 
+import { notifyError } from "@/lib/platform/notify";
+
 export function useReviewSearch(
 	hints?: ReviewHints,
 	initial?: ReviewCandidate[],
 ) {
+	const { t } = useTranslation("sidebar", { keyPrefix: "openReviewDiscovery" });
 	const [query, setQuery] = useState<ReviewQuery>({
 		term: hints?.title ?? "",
 		byAuthor: false,
@@ -90,13 +93,14 @@ export function useReviewSearch(
 		} catch (e) {
 			if (id !== generation.current) return;
 			const reason = reviewFailure(e);
-			setError(
+			const message =
 				reason === "rateLimited"
 					? "batchRateLimited"
 					: reason === "accessRequired" || reason === "verification"
 						? "batchAccess"
-						: "searchFailed",
-			);
+						: "searchFailed";
+			setError(message);
+			notifyError(t(message));
 		} finally {
 			if (id === generation.current) setBusy(false);
 		}

@@ -1,6 +1,8 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { commands, type OpenReviewResult } from "@/generated/bindings";
+import i18n from "@/i18n";
 import {
+	type ReviewProblem,
 	type ReviewSummary,
 	summarizeForum,
 } from "@/lib/paper/openreview-discovery";
@@ -8,10 +10,11 @@ import { publishPaperReviews } from "@/lib/paper/openreview-index";
 import { reviewFailure } from "@/lib/paper/openreview-lookup";
 import type { PaperMetadata } from "@/lib/paper/types";
 import { callCommand } from "@/lib/platform/ipc";
+import { notifyError } from "@/lib/platform/notify";
 import { currentVaultSession } from "@/lib/vault/store";
 
 export const REVIEW_PAGE_SIZE = 8;
-type CheckError = { url: string; reason: ReturnType<typeof reviewFailure> };
+type CheckError = { url: string; reason: ReviewProblem };
 
 /** Only the most recent page stays available for an immediate preview.
  * Unowned discussions never create a directory in the library. */
@@ -31,6 +34,7 @@ export function useOpenReviewResults(
 		url: string,
 		summary?: ReviewSummary,
 		result?: OpenReviewResult,
+		problem?: ReviewProblem,
 	) {
 		previews.current.delete(url);
 		if (result && !result.cachePath) {
@@ -42,10 +46,16 @@ export function useOpenReviewResults(
 		setSummaries((prev) => {
 			const next = new Map(prev);
 			if (summary) next.set(url, { ...summary, title: result?.forum.title });
+			else if (problem === "notPublic") next.set(url, null);
 			else next.delete(url);
 			return next;
 		});
-		if (summary) setError((prev) => (prev?.url === url ? null : prev));
+		if (problem && problem !== "notPublic") {
+			setError({ url, reason: problem });
+			setPaused(true);
+		} else {
+			setError((prev) => (prev?.url === url ? null : prev));
+		}
 	}
 	const checked = useEffectEvent((url: string) => summaries.has(url));
 	const owner = useEffectEvent((url: string) => owners.get(url));
@@ -81,19 +91,12 @@ export function useOpenReviewResults(
 				} catch (e) {
 					if (stale()) return;
 					const reason = reviewFailure(e);
-					if (
-						vaultPath &&
-						paper &&
-						reason !== "failed" &&
-						reason !== "rateLimited"
-					)
-						publishPaperReviews(vaultPath, paper, {});
-					if (reason === "notPublic") {
-						setSummaries((prev) => new Map(prev).set(url, null));
-						continue;
-					}
-					setError({ url, reason });
-					setPaused(true);
+					if (vaultPath && paper)
+						publishPaperReviews(vaultPath, paper, { problem: reason });
+					record(url, undefined, undefined, reason);
+					if (reason === "notPublic") continue;
+					if (reason === "failed")
+						notifyError(i18n.t("sidebar:openReviewDiscovery.checkFailed"));
 					break;
 				}
 			}

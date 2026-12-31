@@ -109,8 +109,15 @@ function Results({
 				item.title === item.url && summary?.title
 					? { ...item, title: summary.title, venue: summary.venue }
 					: item,
-			listing: reviewListing(item.url, summary ?? undefined, item.venue),
-			unavailable: summary === null,
+			listing: {
+				...reviewListing(item.url, summary ?? undefined, item.venue),
+				problem:
+					summary === null
+						? ("notPublic" as const)
+						: checks.error?.url === item.url
+							? checks.error.reason
+							: undefined,
+			},
 		};
 	});
 	const shown = rows.filter((row) => matchesReviewFilter(row.listing, filter));
@@ -186,7 +193,7 @@ function Results({
 			)}
 			<div className="agentero-scroll min-h-0 flex-1 overflow-y-auto px-4 py-3">
 				<div className="mx-auto grid max-w-5xl gap-3">
-					{shown.map(({ item, listing, unavailable }) => (
+					{shown.map(({ item, listing }) => (
 						<article
 							key={item.url}
 							className="flex min-w-0 flex-col gap-2 rounded-(--radius-card) border bg-card p-4"
@@ -198,14 +205,10 @@ function Results({
 								{checks.pending === item.url && (
 									<Loader2 className="size-3.5 animate-spin" aria-hidden />
 								)}
-								{unavailable ? (
-									<span>{t("noPublic")}</span>
-								) : (
-									<OpenReviewBadge
-										listing={listing}
-										onClick={() => preview(item)}
-									/>
-								)}
+								<OpenReviewBadge
+									listing={listing}
+									onClick={() => preview(item)}
+								/>
 							</div>
 							<h2>
 								<button
@@ -231,7 +234,7 @@ function Results({
 								>
 									{t("preview")}
 								</Button>
-								{renderImport(item, owners.has(item.url))}
+								{listing.summary && renderImport(item, owners.has(item.url))}
 							</div>
 						</article>
 					))}

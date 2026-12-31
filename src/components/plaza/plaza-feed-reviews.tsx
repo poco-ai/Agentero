@@ -15,6 +15,7 @@ import { useOpenReviewIndex } from "@/hooks/use-openreview-index";
 import {
 	matchesReviewFilter,
 	NO_REVIEW_FILTER,
+	type ReviewProblem,
 	type ReviewSummary,
 	reviewListing,
 } from "@/lib/paper/openreview-discovery";
@@ -29,7 +30,11 @@ type Card = {
 	publishedAt?: string | null;
 	publishedDate?: string | null;
 };
-type Selection = { url: string; summary?: ReviewSummary };
+type Selection = {
+	url: string;
+	summary?: ReviewSummary;
+	problem?: ReviewProblem;
+};
 type Preview = { id: string; target: ReviewTarget; ambiguous: boolean };
 
 export function usePlazaFeedReviews<T extends Card>(
@@ -82,14 +87,15 @@ export function usePlazaFeedReviews<T extends Card>(
 					const year =
 						Number((item.publishedAt ?? item.publishedDate)?.slice(0, 4)) ||
 						null;
-					const listing =
-						(paper && index.get(paper.path)) ||
-						reviewListing(
+					const listing = (paper && index.get(paper.path)) || {
+						...reviewListing(
 							transient?.url ?? null,
 							transient?.summary,
 							null,
 							year,
-						);
+						),
+						problem: transient?.problem,
+					};
 					return [id, { listing, paper, year }];
 				}),
 			),
@@ -169,11 +175,11 @@ export function usePlazaFeedReviews<T extends Card>(
 				target={preview.target}
 				vaultPath={local}
 				onClose={() => setPreview(null)}
-				onSummary={(url, summary) => {
+				onSummary={(url, summary, _, problem) => {
 					setCurrent(summary);
 					if (preview.target.url === url && !preview.target.paper)
 						setSelected((prev) =>
-							new Map(prev).set(preview.id, { url, summary }),
+							new Map(prev).set(preview.id, { url, summary, problem }),
 						);
 				}}
 				renderImport={(item) => (

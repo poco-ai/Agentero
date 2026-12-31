@@ -7,6 +7,7 @@ import { OpenReviewPicker } from "@/components/paper/openreview-picker";
 import { PaperTitle } from "@/components/paper/paper-title";
 import {
 	OpenReviewPanel,
+	type ReviewListener,
 	useOpenReview,
 } from "@/components/sidebar/openreview-panel";
 import { Button } from "@/components/ui/button";
@@ -25,12 +26,11 @@ import {
 	type ReviewCandidate,
 	type ReviewHints,
 	type ReviewSummary,
-	summarizeForum,
 } from "@/lib/paper/openreview-discovery";
 import { publishPaperReviews } from "@/lib/paper/openreview-index";
 import type { PaperMetadata } from "@/lib/paper/types";
 import type { ApiError } from "@/lib/platform/ipc";
-import { notifySuccess } from "@/lib/platform/notify";
+import { notifyError, notifySuccess } from "@/lib/platform/notify";
 import { linkPaperToOpenReview } from "@/lib/workspace/papers/actions";
 
 export type ReviewTarget = {
@@ -45,11 +45,7 @@ type Props = {
 	target: ReviewTarget;
 	vaultPath: string | null;
 	onClose: () => void;
-	onSummary?: (
-		url: string,
-		summary?: ReviewSummary,
-		snapshot?: OpenReviewResult,
-	) => void;
+	onSummary?: (url: string, ...result: Parameters<ReviewListener>) => void;
 	renderImport?: (candidate: ReviewCandidate) => ReactNode;
 };
 
@@ -66,29 +62,36 @@ export function OpenReviewDialog({
 	const url = target.url ?? choice?.url;
 	const [saving, setSaving] = useState(false);
 	const [error, setError] = useState<"paperChanged" | "linkError" | null>(null);
-	const latest = useRef<ReviewSummary | undefined>(undefined);
+	const [verified, setVerified] = useState<ReviewSummary>();
 	const close = () => {
 		if (!saving) onClose();
 	};
 	useOverlayRegistration("openreview-discovery", true, close);
 
 	async function confirm() {
-		if (!paper || !vaultPath || !choice || saving) return;
+		if (
+			!paper ||
+			!vaultPath ||
+			!choice ||
+			saving ||
+			verified?.url !== choice.url
+		)
+			return;
 		setSaving(true);
 		setError(null);
 		try {
 			const updated = await linkPaperToOpenReview(vaultPath, paper, choice.url);
 			if (!updated) return;
-			if (latest.current?.url === choice.url)
-				publishPaperReviews(vaultPath, updated, { summary: latest.current });
+			publishPaperReviews(vaultPath, updated, { summary: verified });
 			notifySuccess(t("linkedSuccess"));
 			onClose();
 		} catch (e) {
-			setError(
+			const problem =
 				(e as ApiError)?.code === "openreview_paper_changed"
 					? "paperChanged"
-					: "linkError",
-			);
+					: "linkError";
+			setError(problem);
+			notifyError(t(problem));
 		} finally {
 			setSaving(false);
 		}
@@ -133,7 +136,7 @@ export function OpenReviewDialog({
 							hints={hints}
 							initial={target.candidates}
 							onSelect={(item) => {
-								latest.current = undefined;
+								setVerified(undefined);
 								setChoice(item);
 							}}
 						/>
@@ -148,9 +151,9 @@ export function OpenReviewDialog({
 							vaultPath={fromLibrary ? vaultPath : null}
 							choice={choice}
 							preview={target.preview}
-							onResult={(summary, snapshot) => {
-								latest.current = summary;
-								onSummary?.(url, summary, snapshot);
+							onResult={(summary, snapshot, problem) => {
+								setVerified(summary);
+								onSummary?.(url, summary, snapshot, problem);
 							}}
 						/>
 					</div>
@@ -182,7 +185,7 @@ export function OpenReviewDialog({
 							<Button
 								type="button"
 								size="sm"
-								disabled={saving}
+								disabled={saving || verified?.url !== choice.url}
 								onClick={() => void confirm()}
 							>
 								<Link2 aria-hidden />
@@ -190,6 +193,7 @@ export function OpenReviewDialog({
 							</Button>
 						)}
 						{!paper &&
+							verified?.url === url &&
 							renderImport?.(
 								choice ?? {
 									url,
@@ -218,38 +222,25 @@ function ReviewPreview({
 	paper: PaperMetadata | null;
 	choice: ReviewCandidate | null;
 	preview?: OpenReviewResult;
-	onResult: (summary?: ReviewSummary, snapshot?: OpenReviewResult) => void;
+	onResult: ReviewListener;
 }) {
 	const { t } = useTranslation("sidebar", { keyPrefix: "openReviewDiscovery" });
-	const { current, load } = useOpenReview(url, vaultPath, paper, preview);
+	const { current, load } = useOpenReview(
+		url,
+		vaultPath,
+		paper,
+		preview,
+		onResult,
+	);
 	const started = useRef(false);
 	const start = useEffectEvent(() => {
 		if (!current) void load();
 	});
-	const report = useEffectEvent(onResult);
 	useEffect(() => {
 		if (started.current) return;
 		started.current = true;
 		start();
 	}, []);
-	useEffect(() => {
-		if (
-			current?.status === "ready" &&
-			!current.refreshing &&
-			!current.refreshError
-		)
-			report(summarizeForum(current.forum), {
-				forum: current.forum,
-				cached: current.cached,
-				cachePath: current.cachePath ?? null,
-			});
-		else if (
-			current?.status === "notPublic" ||
-			current?.status === "verification" ||
-			current?.status === "accessRequired"
-		)
-			report(undefined);
-	}, [current]);
 	const forum = current?.status === "ready" ? current.forum : null;
 	return (
 		<>
