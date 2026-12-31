@@ -254,6 +254,39 @@ export function reviewLedger(swarm: SwarmSnapshot): ReviewLedger | null {
 	return ledger;
 }
 
+/** Selection stays stable when an asynchronous verdict arrives. Continue
+ * first visits unanswered findings, then unfinished revisions, in paper order. */
+export function reviewQueue(
+	items: ReviewFinding[],
+	locations: Record<string, { stale: boolean } | null>,
+	selected?: string | null,
+) {
+	const verified = (f: ReviewFinding) =>
+		f.status === "resolved" && locations[f.id]?.stale === false;
+	const remaining = items.filter(
+		(f) => f.status !== "declined" && f.status !== "deferred" && !verified(f),
+	);
+	const index = items.findIndex((f) => f.id === selected);
+	const candidates = [
+		...items.slice(index + 1),
+		...items.slice(0, Math.max(0, index)),
+	].filter(
+		(f) =>
+			remaining.includes(f) &&
+			!(f.status === "resolved" && locations[f.id] === undefined),
+	);
+	const next =
+		candidates.find((f) => f.status === "pending") ??
+		candidates.find((f) => f.status !== "reviewing") ??
+		candidates[0];
+	return {
+		remaining,
+		next,
+		decidedCount: items.filter((f) => f.status !== "pending").length,
+		verifiedCount: items.filter(verified).length,
+	};
+}
+
 /** Whitespace folding handles PDF line wraps. Require uniqueness even for
  * overlapping matches. A write additionally requires a literal match. */
 export function locateReviewQuote(doc: string, quote: string) {

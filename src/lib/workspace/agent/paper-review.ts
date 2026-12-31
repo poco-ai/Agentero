@@ -189,7 +189,12 @@ export async function launchPaperReview(form: FormData) {
 		if (!launch || launch.coordinator.id !== agentId)
 			throw new Error(i18n.t("agent:swarm.errors.noAgent"));
 		const { options, coordinator } = launch;
-		const focus = String(form.get("focus") ?? "").trim();
+		const focus = [
+			...form.getAll("focusArea"),
+			String(form.get("focus") ?? "").trim(),
+		]
+			.filter(Boolean)
+			.join(" · ");
 		const input = String(form.get("input") ?? source.input).trim();
 		validateReviewInput(input);
 		controller.signal.throwIfAborted();
@@ -334,6 +339,32 @@ export async function recheckReview(
 		.sendMessage(current.swarmId, request, "coordinator");
 }
 
+/** The list, detail and exported ledger must agree about stale verdicts. */
+export function reviewStatus(
+	finding: ReviewFinding,
+	location: ReviewLocation | null | undefined,
+	running: boolean,
+) {
+	const t = i18n.getFixedT(null, "agent");
+	const { status } = finding;
+	if (status === "resolved") {
+		if (location === undefined) return t("paperReview.locating");
+		if (!location || location.stale) return t("paperReview.outdated");
+	}
+	if (status === "reviewing" && !running) return t("paperReview.checkFailed");
+	if (status === "accepted") return t("paperReview.toEdit");
+	return t(`paperReview.${status}`);
+}
+
+export function reviewPosition(loc: ReviewLocation | null | undefined) {
+	const t = i18n.getFixedT(null, "agent");
+	if (loc === undefined) return t("paperReview.locating");
+	if (!loc) return t("paperReview.unknown");
+	return loc.page
+		? t("paperReview.page", { page: loc.page })
+		: t("paperReview.line", { line: loc.line });
+}
+
 export function reviewLedgerText(
 	swarm: SwarmSnapshot,
 	ledger: ReviewLedger,
@@ -342,30 +373,27 @@ export function reviewLedgerText(
 	const t = i18n.getFixedT(null, "agent");
 	const findings = ledger.findings.map((f) => {
 		const loc = locations[f.id];
-		const status =
-			!loc || loc.stale
-				? t("paperReview.unknown")
-				: t(`paperReview.${f.status}`);
+		const status = reviewStatus(f, loc, swarm.status === "running");
 		const path =
 			swarm.sourcePaths?.[
 				f.source.startsWith("P") ? 0 : Number(f.source.slice(1)) - 1
 			];
-		const where = loc?.page
-			? t("paperReview.page", { page: loc.page })
-			: loc
-				? t("paperReview.line", { line: loc.line })
-				: f.source;
+		const where = reviewPosition(loc);
 		return [
 			`## ${f.id} · ${t(`paperReview.${f.severity}`)} · ${status}`,
 			`${path ?? f.source} · ${where}`,
-			`> ${f.quote}`,
-			...(reviewQuote(f) !== f.quote ? [`> ${reviewQuote(f)}`] : []),
+			`**${t("paperReview.original")}**\n> ${f.quote.replaceAll("\n", "\n> ")}`,
+			...(reviewQuote(f) !== f.quote
+				? [
+						`**${t("paperReview.revision")}**\n> ${reviewQuote(f).replaceAll("\n", "\n> ")}`,
+					]
+				: []),
 			f.issue,
 			f.impact,
 			`${t("paperReview.action")} · ${f.action}`,
 			`${t("paperReview.check")} · ${f.check}`,
-			f.note,
-			f.reason,
+			f.note && `${t("paperReview.note")} · ${f.note}`,
+			loc && !loc.stale && f.reason && `${status} · ${f.reason}`,
 		]
 			.filter(Boolean)
 			.join("\n\n");
