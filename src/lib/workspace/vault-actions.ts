@@ -6,6 +6,7 @@ import { removeSidebarViewForTransfer } from "@/lib/workspace/sidebar-tabs";
  * (open tabs, wiki links, library rows) flow through the domain stores.
  */
 
+import { commands } from "@/generated/bindings";
 import i18n from "@/i18n";
 import { clearSelections } from "@/lib/agent/selection-store";
 import { clearVisualDrafts } from "@/lib/agent/visual-context-store";
@@ -39,6 +40,7 @@ import {
 } from "@/lib/paper/library-store";
 import { forgetPaperReflowCache } from "@/lib/pdf/reflow/cache-manage";
 import { pdfSha256 } from "@/lib/pdf/reflow/cache-utils";
+import { callCommand } from "@/lib/platform/ipc";
 import {
 	notifyAction,
 	notifyError,
@@ -786,6 +788,33 @@ function findTreeNode(tree: FileNode[], target: string): FileNode | undefined {
 	return found;
 }
 
+const TREE_CLIPBOARD_TOAST = "file-tree-clipboard";
+
+/** Copy native file references for Finder, Explorer and other desktop apps. */
+export async function copySelectedFiles(paths: string[]): Promise<void> {
+	const session = currentVaultSession();
+	const { vaultPath } = session;
+	if (!vaultPath || isRemoteVaultHandle(vaultPath) || !paths.length) return;
+	const { cutPaths } = vaultStore.getState();
+	try {
+		await callCommand(() => commands.vaultCopyFiles(vaultPath, paths));
+	} catch {
+		if (session.isActive()) notifyError(i18n.t("sidebar:fileTree.copyFailed"));
+		return;
+	}
+	// A successful copy supersedes a pending cut, but never a newer one.
+	if (!session.isActive() || vaultStore.getState().cutPaths !== cutPaths)
+		return;
+	if (cutPaths.length) clearCutPaths();
+	notifySuccess(
+		i18n.t("sidebar:fileTree.copiedItems", { count: paths.length }),
+		{
+			id: TREE_CLIPBOARD_TOAST,
+			duration: 2000,
+		},
+	);
+}
+
 /** Stage non-virtual vault paths for a subsequent paste (Cut). */
 export function cutSelectedPaths(rawPaths: string[]): void {
 	const vaultPath = getVaultPath();
@@ -817,7 +846,7 @@ export function cutSelectedPaths(rawPaths: string[]): void {
 	}
 	setCutPaths(valid);
 	notifyAction(i18n.t("sidebar:fileTree.cutItems", { count: valid.length }), {
-		id: "file-tree-cut",
+		id: TREE_CLIPBOARD_TOAST,
 		duration: 6000,
 		actionLabel: i18n.t("sidebar:fileTree.clearCut"),
 		onAction: () => clearCutPaths(),

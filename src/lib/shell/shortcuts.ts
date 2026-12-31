@@ -46,6 +46,7 @@ export type ShortcutId =
 	| "revealInFinder"
 	| "openInTerminal"
 	| "deleteTreeItem"
+	| "copyTreeItem"
 	| "cutTreeItem"
 	| "pasteTreeItem"
 	/** ⌘← — collapse selected file-tree folder (or its parent) */
@@ -209,6 +210,13 @@ export const SHORTCUTS: ShortcutDef[] = [
 		group: "Vault",
 		// ⌘⌫ — delete selected file tree item (with confirm)
 		key: "Backspace",
+		meta: true,
+		whenSettingsClosed: true,
+	},
+	{
+		id: "copyTreeItem",
+		group: "Vault",
+		key: "c",
 		meta: true,
 		whenSettingsClosed: true,
 	},
@@ -514,6 +522,7 @@ export function shortcutBelongsToTextField(
 		id !== "deleteTreeItem" &&
 		id !== "collapseTreeCurrent" &&
 		id !== "collapseTreeDefault" &&
+		id !== "copyTreeItem" &&
 		id !== "cutTreeItem" &&
 		id !== "pasteTreeItem" &&
 		id !== "layoutTranslate" &&
@@ -848,6 +857,7 @@ export function validateShortcutBinding(
 			: ["a", "c", "x", "v", "z", "f", "g", "s", "b", "i", "u", "q", "h", "m"];
 		if (reserved.includes(key)) {
 			return (
+				(key === "c" && id === "copyTreeItem") ||
 				(key === "x" && id === "cutTreeItem") ||
 				(key === "v" && id === "pasteTreeItem")
 			);

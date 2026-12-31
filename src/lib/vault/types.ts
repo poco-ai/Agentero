@@ -10,6 +10,8 @@ export type FileNode = {
 	name: string;
 	path: string;
 	kind: "file" | "directory";
+	/** Sidebar entry for a directory that has not been created on disk yet. */
+	placeholder?: boolean;
 	children?: FileNode[];
 	/**
 	 * Directory whose children have not been listed yet (lazy tree).

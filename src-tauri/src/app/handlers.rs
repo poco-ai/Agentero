@@ -263,6 +263,7 @@ macro_rules! desktop_commands {
             crate::app::open_with::commands::path_open_with_apps,
             crate::app::open_with::commands::path_open_with,
             crate::app::open_with::commands::path_open_default,
+            crate::features::vault::file_clipboard::vault_copy_files,
             crate::app::window::commands::window_new,
             crate::app::window::commands::settings_window_open,
             crate::app::window::commands::feature_window_open,

@@ -7,6 +7,8 @@ pub use agentero_core::features::vault::*;
 
 /// Tauri command shells for this feature.
 pub mod commands;
+#[cfg(desktop)]
+pub mod file_clipboard;
 pub mod rename;
 pub mod review;
 pub mod trash;

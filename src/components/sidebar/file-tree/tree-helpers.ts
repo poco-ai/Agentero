@@ -91,6 +91,20 @@ export function isVirtualTreePath(path: string): boolean {
 	);
 }
 
+/** A native file list requires a real node for every selected row. */
+export function canCopyTreePaths(
+	paths: readonly string[],
+	byPath: ReadonlyMap<string, FileNode>,
+): boolean {
+	return (
+		paths.length > 0 &&
+		paths.every((path) => {
+			const node = byPath.get(path);
+			return node && !node.placeholder && !isVirtualTreePath(path);
+		})
+	);
+}
+
 /**
  * Keep only top-level semantic targets from a tree selection.
  *

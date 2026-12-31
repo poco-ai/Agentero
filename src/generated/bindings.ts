@@ -707,6 +707,8 @@ export const commands = {
 	pathOpenWith: (appId: string, path: string, options?: InvokeOptions) => typedError<null, ErrorBody_Serialize>(__TAURI_INVOKE("path_open_with", { appId, path }, options)),
 	/** Open a local file with the system default application. */
 	pathOpenDefault: (path: string, options?: InvokeOptions) => typedError<null, ErrorBody_Serialize>(__TAURI_INVOKE("path_open_default", { path }, options)),
+	/** Copy local files and folders to the system clipboard as a file list. */
+	vaultCopyFiles: (vaultPath: string, paths: string[], options?: InvokeOptions) => typedError<null, ErrorBody_Serialize>(__TAURI_INVOKE("vault_copy_files", { vaultPath, paths }, options)),
 	/**
 	 * Open a fresh Agentero window without restoring the last vault (`?fresh=1`).
 	 *

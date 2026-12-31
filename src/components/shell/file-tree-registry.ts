@@ -1,5 +1,5 @@
 /**
- * File-tree imperative handle registry (collapse / cut / paste commands from
+ * File-tree imperative handle registry (collapse / copy / cut / paste commands from
  * the palette / shortcuts without threading the ref through the command layer).
  */
 

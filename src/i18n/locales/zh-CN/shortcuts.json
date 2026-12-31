@@ -23,6 +23,7 @@
 		"revealInFinder": "在 Finder 中显示",
 		"openInTerminal": "在终端中打开",
 		"deleteTreeItem": "删除选中项",
+		"copyTreeItem": "复制选中的文件或文件夹",
 		"cutTreeItem": "剪切选中项",
 		"pasteTreeItem": "粘贴剪切项",
 		"collapseTreeCurrent": "折叠选中文件夹",
