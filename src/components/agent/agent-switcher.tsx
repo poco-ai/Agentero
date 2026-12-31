@@ -22,6 +22,7 @@ export function AgentSwitcher({
 	onOpenAgentSettings,
 	trigger,
 	align = "start",
+	side = "bottom",
 }: {
 	options: AgentOption[];
 	selected: AgentOption | null | undefined;
@@ -37,6 +38,8 @@ export function AgentSwitcher({
 	trigger?: ReactNode;
 	/** Menu edge that lines up with the trigger's. */
 	align?: "start" | "center" | "end";
+	/** Preferred side relative to the trigger. */
+	side?: "top" | "right" | "bottom" | "left";
 }) {
 	const { t } = useTranslation("agent");
 
@@ -60,47 +63,55 @@ export function AgentSwitcher({
 					</Button>
 				)}
 			</DropdownMenuTrigger>
-			<DropdownMenuContent align={align} className="min-w-[200px]">
-				<DropdownMenuLabel className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
+			<DropdownMenuContent
+				side={side}
+				align={align}
+				sideOffset={side === "right" ? 8 : 4}
+				collisionPadding={8}
+				className="flex max-h-[min(22rem,var(--radix-dropdown-menu-content-available-height))] min-w-[200px] flex-col overflow-hidden"
+			>
+				<DropdownMenuLabel className="flex shrink-0 items-center justify-between gap-3 text-xs text-muted-foreground">
 					{t("agentMenu.title")}
 					{options.length > 1 && (
 						<span className="font-normal">{t("roles.shortcutHint")}</span>
 					)}
 				</DropdownMenuLabel>
-				{options.length === 0 ? (
-					<div className="px-2 py-1.5 text-muted-foreground text-xs">
-						{t("agentMenu.empty")}
-					</div>
-				) : (
-					options.map((opt) => {
-						const isActive =
-							selected?.key === opt.key ||
-							(opt.id !== null && opt.id === selectedAgentId);
-						return (
-							<DropdownMenuItem
-								key={opt.key}
-								className="flex items-center justify-between gap-2"
-								onSelect={() => onSelect(opt)}
-							>
-								<span className="flex min-w-0 items-center gap-2">
-									<AgentLogo template={opt.template} />
-									<span className="min-w-0 truncate">{opt.name}</span>
-								</span>
-								{isActive ? (
-									<Check className="size-3.5 shrink-0 opacity-80" />
-								) : null}
-							</DropdownMenuItem>
-						);
-					})
-				)}
+				<div className="agentero-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain">
+					{options.length === 0 ? (
+						<div className="px-2 py-1.5 text-muted-foreground text-xs">
+							{t("agentMenu.empty")}
+						</div>
+					) : (
+						options.map((opt) => {
+							const isActive =
+								selected?.key === opt.key ||
+								(opt.id !== null && opt.id === selectedAgentId);
+							return (
+								<DropdownMenuItem
+									key={opt.key}
+									className="flex items-center justify-between gap-2"
+									onSelect={() => onSelect(opt)}
+								>
+									<span className="flex min-w-0 items-center gap-2">
+										<AgentLogo template={opt.template} />
+										<span className="min-w-0 truncate">{opt.name}</span>
+									</span>
+									{isActive ? (
+										<Check className="size-3.5 shrink-0 opacity-80" />
+									) : null}
+								</DropdownMenuItem>
+							);
+						})
+					)}
+				</div>
 				{onOpenAgentSettings && (
-					<>
+					<div className="shrink-0">
 						<DropdownMenuSeparator />
 						<DropdownMenuItem onSelect={onOpenAgentSettings}>
 							<Settings />
 							{t("agentMenu.openSettings")}
 						</DropdownMenuItem>
-					</>
+					</div>
 				)}
 			</DropdownMenuContent>
 		</DropdownMenu>

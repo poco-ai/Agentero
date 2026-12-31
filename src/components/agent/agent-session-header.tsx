@@ -65,6 +65,8 @@ type AgentSessionHeaderProps = {
 	onReturnToParent: (parentSessionId: string) => void;
 	workStatusHidden: boolean;
 	onToggleWorkStatus?: () => void;
+	/** Preferred side for the session actions dropdown menu. */
+	menuSide?: "top" | "right" | "bottom" | "left";
 };
 
 /** Subscribes independently so streaming updates do not invalidate the composer. */
@@ -86,6 +88,7 @@ export const AgentSessionHeader = memo(function AgentSessionHeader({
 	onReturnToParent,
 	workStatusHidden,
 	onToggleWorkStatus,
+	menuSide = "bottom",
 }: AgentSessionHeaderProps) {
 	const { t } = useTranslation("agent");
 	const lines = useActiveChatLines();
@@ -117,7 +120,10 @@ export const AgentSessionHeader = memo(function AgentSessionHeader({
 					</QuietIconButton>
 				</DropdownMenuTrigger>
 				<DropdownMenuContent
-					align="end"
+					side={menuSide}
+					align={menuSide === "left" || menuSide === "right" ? "start" : "end"}
+					sideOffset={menuSide === "left" || menuSide === "right" ? 8 : 4}
+					collisionPadding={8}
 					className="w-52"
 					onCloseAutoFocus={(event) => {
 						if (dialog) event.preventDefault();
