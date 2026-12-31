@@ -1,6 +1,6 @@
 /**
  * In-text citation / internal PDF link behaviour for the EmbedPDF viewer:
- * activating a link (GoTo destination → scroll, URI → system browser) and the
+ * activating a link (GoTo destination → scroll, URI → preferred browser) and the
  * hover reference card.
  *
  * The card shows the reference a citation points at. Resolution order:
@@ -80,7 +80,7 @@ import {
 	referenceRectsOverlap,
 } from "@/lib/pdf/text-references";
 import { notifyError } from "@/lib/platform/notify";
-import { openExternalUrl } from "@/lib/platform/open-external";
+import { type LinkModifiers, openWebLink } from "@/lib/workspace/open-web-link";
 
 type AnnotationCapabilityProvides = ReturnType<
 	typeof useAnnotationCapability
@@ -153,7 +153,10 @@ export type PdfCitations = {
 	markCitationHoverEnter: () => void;
 	/** Drop the preview immediately (overlay exclusivity / suppress). */
 	clearCitationPreview: () => void;
-	handleCitationLinkActivate: (link: PdfLinkAnnoObject) => void;
+	handleCitationLinkActivate: (
+		link: PdfLinkAnnoObject,
+		event?: LinkModifiers,
+	) => void;
 	handleCitationLinkHover: (
 		link: PdfLinkAnnoObject | null,
 		clientPoint?: ScreenPoint | null,
@@ -524,7 +527,7 @@ export function usePdfCitations({
 
 	/** GoTo/destination → smooth scroll (annotation plugin); URI → browser. */
 	const handleCitationLinkActivate = useCallback(
-		(link: PdfLinkAnnoObject) => {
+		(link: PdfLinkAnnoObject, event?: LinkModifiers) => {
 			const reference = textReferenceForLink(link);
 			if (reference && !link.target) {
 				// Text-only links have no author-provided destination. Resolve the actual
@@ -584,7 +587,7 @@ export function usePdfCitations({
 				.toPromise()
 				.then((result) => {
 					if (result.outcome === "uri") {
-						openExternalUrl(result.uri);
+						openWebLink(result.uri, event);
 						return;
 					}
 					if (result.outcome === "navigated") {

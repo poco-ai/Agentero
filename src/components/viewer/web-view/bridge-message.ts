@@ -9,6 +9,7 @@
 
 import type { SelectionDraftScreen } from "@/lib/agent/selection-chat-store";
 import type { SelectionSide } from "@/lib/agent/selection-side";
+import type { LinkModifiers } from "@/lib/workspace/open-web-link";
 
 /** Keyboard state forwarded for authoritative matching against live settings. */
 export type WebBridgeKeyEvent = Pick<
@@ -43,7 +44,7 @@ export type WebBridgeMessage =
 	  }
 	| { type: "escape" }
 	| { type: "shortcut"; event: WebBridgeKeyEvent }
-	| { type: "external"; url: string };
+	| { type: "external"; url: string; modifiers?: LinkModifiers };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === "object" && value !== null;
@@ -110,10 +111,16 @@ export function parseWebBridgeMessage(data: unknown): WebBridgeMessage | null {
 				event: { key, code, metaKey, ctrlKey, altKey, shiftKey },
 			};
 		}
-		case "external":
-			return typeof data.url === "string"
-				? { type: "external", url: data.url }
-				: null;
+		case "external": {
+			if (typeof data.url !== "string" || !/^https?:\/\//i.test(data.url))
+				return null;
+			const { metaKey, ctrlKey } = data;
+			const modifiers =
+				typeof metaKey === "boolean" && typeof ctrlKey === "boolean"
+					? { metaKey, ctrlKey }
+					: undefined;
+			return { type: "external", url: data.url, modifiers };
+		}
 		default:
 			return null;
 	}

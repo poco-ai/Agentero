@@ -258,6 +258,7 @@ export type AppSettings = {
 	paperTreeSortMode: PaperTreeSortMode;
 	/** Default `ask`: external local renames are previewed before Markdown writes. */
 	autoUpdateInternalLinks: AutoUpdateInternalLinks;
+	browserLinkTarget: "external" | "sidebar";
 	/**
 	 * Preferred terminal for "Open in Terminal". Empty = system default.
 	 * Unknown or uninstalled ids fall back at launch time.

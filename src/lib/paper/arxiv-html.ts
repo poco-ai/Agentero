@@ -28,8 +28,22 @@ const CACHE_LIMIT = 8;
 const READER_STYLE =
 	"<style>.desktop_header,nav.ltx_TOC,.btn.btn-primary.hover-rp-button,#footer,.ltx_page_footer{display:none !important}</style>";
 
-const EXTERNAL_LINK_SCRIPT =
-	'<script>document.addEventListener("click",function(event){var node=event.target;if(!node||!node.closest)return;var link=node.closest("a");if(!link)return;var href=link.getAttribute("href")||"";if(!href||href.charAt(0)==="#")return;link.setAttribute("target","_blank");link.setAttribute("rel","noopener noreferrer")},true);</script>';
+const EXTERNAL_LINK_SCRIPT = `<script>
+document.addEventListener("click", function(event) {
+  const link = event.target.closest?.("a[href]");
+  const href = link?.getAttribute("href");
+  if (!href || href.startsWith("#")) return;
+  if ((link.protocol !== "http:" && link.protocol !== "https:") || link.hasAttribute("download")) {
+    link.setAttribute("target", "_blank");
+    link.setAttribute("rel", "noopener noreferrer");
+    return;
+  }
+  event.preventDefault();
+  event.stopPropagation();
+  parent.postMessage({ source: "agentero-web", type: "external", url: link.href,
+    metaKey: event.metaKey, ctrlKey: event.ctrlKey }, "*");
+}, true);
+</script>`;
 
 export type ArxivHtmlPage = {
 	pageUrl: string;

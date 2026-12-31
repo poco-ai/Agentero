@@ -46,6 +46,7 @@ import {
 	type PdfPaperTone,
 } from "@/lib/pdf/page-theme";
 import type { PlacedUnit } from "@/lib/pdf/reflow/types";
+import type { LinkModifiers } from "@/lib/workspace/open-web-link";
 
 type GlyphFrame = { left: number; top: number; width: number; height: number };
 
@@ -187,7 +188,10 @@ export const ReflowPageOverlay = memo(function ReflowPageOverlay({
 	links?: readonly TranslateLinkBox[];
 	glyphRuns?: readonly GlyphRun[];
 	tone?: PdfPaperTone;
-	onOpenLink?: (assignment: PreservedLinkAssignment) => void;
+	onOpenLink?: (
+		assignment: PreservedLinkAssignment,
+		event: LinkModifiers,
+	) => void;
 	onHoverLink?: (
 		assignment: PreservedLinkAssignment | null,
 		point: { x: number; y: number; top: number; bottom: number } | null,
@@ -587,7 +591,7 @@ export const ReflowPageOverlay = memo(function ReflowPageOverlay({
 														onClick={(event) => {
 															if (assignment.previewLink) return;
 															activateTranslatedLinkClick(event, () => {
-																onOpenLink?.(assignment);
+																onOpenLink?.(assignment, event);
 															});
 														}}
 														onPointerEnter={(event) => {

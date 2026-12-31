@@ -27,6 +27,7 @@ import {
 	linkPreviewDragActive,
 } from "@/lib/pdf/link-preview-drag";
 import { linkTargetUrl } from "@/lib/pdf/link-target";
+import type { LinkModifiers } from "@/lib/workspace/open-web-link";
 
 export { linkTargetUrl };
 
@@ -142,8 +143,8 @@ export const CitationLinkLayer = memo(function CitationLinkLayer({
 	pageHeightPt: number;
 	/** Accessible name for link hit targets. */
 	label: string;
-	onActivate: (link: PdfLinkAnnoObject) => void;
-	onTextActivate: (url: string) => void;
+	onActivate: (link: PdfLinkAnnoObject, event: LinkModifiers) => void;
+	onTextActivate: (url: string, event: LinkModifiers) => void;
 	onHover: (
 		link: PdfLinkAnnoObject | null,
 		clientPoint?: ScreenPoint | null,
@@ -166,6 +167,7 @@ export const CitationLinkLayer = memo(function CitationLinkLayer({
 					type="button"
 					tabIndex={-1}
 					aria-label={label}
+					data-url={linkAnnotationUri(link) ?? undefined}
 					className="pdf-link-hit absolute z-[2] cursor-pointer rounded-[2px] p-0"
 					style={{
 						left: `${(link.rect.origin.x / pageWidthPt) * 100}%`,
@@ -175,7 +177,7 @@ export const CitationLinkLayer = memo(function CitationLinkLayer({
 					}}
 					onClick={(e) => {
 						e.stopPropagation();
-						onActivate(link);
+						onActivate(link, e);
 					}}
 					// Match floating preview cards (pointerenter/leave) so hide
 					// timers do not race mouse-only leave on trackpads.
@@ -217,7 +219,7 @@ export const CitationLinkLayer = memo(function CitationLinkLayer({
 					}}
 					onClick={(e) => {
 						e.stopPropagation();
-						onTextActivate(link.url);
+						onTextActivate(link.url, e);
 					}}
 					onPointerEnter={(e) => {
 						if (linkHoverSuppressed(e.buttons)) return;

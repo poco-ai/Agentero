@@ -36,7 +36,6 @@ import {
 } from "@/lib/pdf/pending-pdf-page";
 import { callCommandResult } from "@/lib/platform/ipc";
 import { notifyError } from "@/lib/platform/notify";
-import { openExternalUrl } from "@/lib/platform/open-external";
 import { isTauri } from "@/lib/platform/tauri";
 import { joinVaultPath, vaultPathExists, vaultRelativePath } from "@/lib/vault";
 import { isPdfPath } from "@/lib/vault/path-kinds";
@@ -48,6 +47,7 @@ import {
 import { normalizeVaultRel } from "@/lib/wiki";
 import { resolveAgentReference } from "@/lib/workspace/agent-reference";
 import { openPaper, openPath, openTab } from "@/lib/workspace/navigation";
+import { openWebLink } from "@/lib/workspace/open-web-link";
 import { currentWindowLabel, getTabs } from "@/lib/workspace/store";
 import { findCanonicalTab } from "@/lib/workspace/tabs";
 import { tryOpenWritingSource } from "@/lib/workspace/tex/editor-navigation";
@@ -435,7 +435,7 @@ export function openCitation(source: string): void {
 		return;
 	}
 	if (reference.kind === "web") {
-		openExternalUrl(reference.href);
+		openWebLink(reference.href);
 		return;
 	}
 	const path = reference.vaultRelPath;

@@ -83,6 +83,7 @@ import {
 	PDF_PAPER_BLOCK_CLASS,
 	type PdfPaperTone,
 } from "@/lib/pdf/page-theme";
+import type { LinkModifiers } from "@/lib/workspace/open-web-link";
 import {
 	LayoutSourcePeekCard,
 	type LayoutSourcePeekState,
@@ -134,7 +135,10 @@ type LayoutTranslateOverlayProps = {
 	 */
 	onRetryTranslation?: (pageIndex: number) => void;
 	/** Opens a preserved link the user clicked. */
-	onOpenLink?: (assignment: PreservedLinkAssignment) => void;
+	onOpenLink?: (
+		assignment: PreservedLinkAssignment,
+		event: LinkModifiers,
+	) => void;
 	/** Preserved-link hover lifecycle; `point` is the anchor's viewport box, null on leave. */
 	onHoverLink?: (
 		assignment: PreservedLinkAssignment | null,
@@ -555,7 +559,10 @@ type ExactFitParagraphProps = {
 	/** Sentence indexes whose translation should show the highlight color. */
 	tintedSentences?: ReadonlyMap<number, TranslateSentenceTint>;
 	linkAssignments?: readonly PreservedLinkAssignment[];
-	onOpenLink?: (assignment: PreservedLinkAssignment) => void;
+	onOpenLink?: (
+		assignment: PreservedLinkAssignment,
+		event: LinkModifiers,
+	) => void;
 	onHoverLink?: LayoutTranslateOverlayProps["onHoverLink"];
 };
 
@@ -654,7 +661,10 @@ function LinkifiedText({
 	text: string;
 	assignments: readonly PreservedLinkAssignment[] | undefined;
 	tone: PdfPaperTone;
-	onOpenLink?: (assignment: PreservedLinkAssignment) => void;
+	onOpenLink?: (
+		assignment: PreservedLinkAssignment,
+		event: LinkModifiers,
+	) => void;
 	onHoverLink?: LayoutTranslateOverlayProps["onHoverLink"];
 }) {
 	if (!assignments?.length) return text;
@@ -708,7 +718,7 @@ function LinkifiedText({
 				onClick={(event) => {
 					if (part.assignment.previewLink) return;
 					activateTranslatedLinkClick(event, () => {
-						onOpenLink?.(part.assignment);
+						onOpenLink?.(part.assignment, event);
 					});
 				}}
 				onPointerEnter={(event) => {

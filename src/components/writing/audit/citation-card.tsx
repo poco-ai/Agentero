@@ -40,7 +40,7 @@ import { cn } from "@/lib/core/utils";
 import type { Citation } from "@/lib/paper/refs";
 import { copyTextToClipboard } from "@/lib/platform/clipboard";
 import { notifyError } from "@/lib/platform/notify";
-import { openExternalUrl } from "@/lib/platform/open-external";
+import { openWebLink } from "@/lib/workspace/open-web-link";
 import {
 	type BibEntrySite,
 	type CitationCheckEntry,
@@ -346,7 +346,7 @@ function CardIconActions({
 					<TooltipTrigger asChild>
 						<QuietIconButton
 							aria-label={t("openLink")}
-							onClick={() => openExternalUrl(link)}
+							onClick={(event) => openWebLink(link, event)}
 						>
 							<ArrowUpRight className="size-3.5" />
 						</QuietIconButton>
@@ -691,7 +691,7 @@ export function CitationCard({
 									"inline-flex h-6 items-center gap-1 rounded-md px-1.5 text-micro font-medium text-muted-foreground transition-colors duration-(--motion-duration-micro) hover:bg-muted hover:text-foreground",
 								)}
 								title={matchedRecord?.title}
-								onClick={() => openExternalUrl(recordLink)}
+								onClick={(event) => openWebLink(recordLink, event)}
 							>
 								<ExternalLink className="size-3" aria-hidden />
 								{t("checkOpenRecord")}

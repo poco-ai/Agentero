@@ -32,9 +32,9 @@ import {
 	citationImportIdentifier,
 } from "@/lib/paper/refs";
 import type { PaperMetadata } from "@/lib/paper/types";
-import { openExternalUrl } from "@/lib/platform/open-external";
 import { joinVaultPath } from "@/lib/vault/path";
 import { openPaper } from "@/lib/workspace/actions";
+import { openWebLink } from "@/lib/workspace/open-web-link";
 
 const CARD_WIDTH = 300;
 const CARD_ESTIMATED_HEIGHT = 110;
@@ -212,7 +212,7 @@ function CitationPreviewRow({
 							aria-label={t("references.openLink")}
 							onClick={(e) => {
 								e.stopPropagation();
-								openExternalUrl(link);
+								openWebLink(link, e);
 							}}
 						>
 							<ArrowUpRight className="size-3.5" aria-hidden />
@@ -314,7 +314,9 @@ function CitationPreviewRow({
 							<button
 								type="button"
 								className="block break-all text-left text-primary hover:underline"
-								onClick={() => openExternalUrl(`https://doi.org/${m.doi}`)}
+								onClick={(event) =>
+									openWebLink(`https://doi.org/${m.doi}`, event)
+								}
 							>
 								DOI: {m.doi}
 							</button>
@@ -323,8 +325,8 @@ function CitationPreviewRow({
 							<button
 								type="button"
 								className="block break-all text-left text-primary hover:underline"
-								onClick={() =>
-									openExternalUrl(`https://arxiv.org/abs/${m.arxivId}`)
+								onClick={(event) =>
+									openWebLink(`https://arxiv.org/abs/${m.arxivId}`, event)
 								}
 							>
 								arXiv: {m.arxivId}

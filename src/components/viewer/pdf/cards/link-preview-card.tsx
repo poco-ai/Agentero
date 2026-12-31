@@ -29,8 +29,8 @@ import {
 } from "@/lib/pdf/link-preview";
 import { PDF_PAPER_SHELL_CLASS } from "@/lib/pdf/page-theme";
 import { callCommand } from "@/lib/platform/ipc";
-import { openExternalUrl } from "@/lib/platform/open-external";
 import { webViewProxyOrigins, webViewProxyUrl } from "@/lib/web-view/proxy-url";
+import { openWebLink } from "@/lib/workspace/open-web-link";
 
 /** Same width for the URL tip and both previews: replacing one with the other
  * must not move the card sideways under the pointer. */
@@ -81,7 +81,7 @@ type PreviewPhase = "idle" | "loading" | "ready" | "failed";
  * error toast.
  *
  * The framed page is interactive for reading (wheel scroll, in-page links);
- * external links are relayed to the system browser and the corner button opens
+ * external links are relayed to the host and the corner button opens
  * the original URL. No popups / forms / top navigation are granted.
  */
 export function PdfLinkPreviewCard({
@@ -220,7 +220,7 @@ export function PdfLinkPreviewCard({
 				return;
 			const message = parseWebBridgeMessage(event.data);
 			if (message?.type === "external") {
-				openExternalUrl(message.url);
+				openWebLink(message.url, message.modifiers);
 				return;
 			}
 			if (message?.type !== "ready") return;
@@ -278,7 +278,7 @@ export function PdfLinkPreviewCard({
 		pointerDownRef.current = { x: event.clientX, y: event.clientY };
 	};
 
-	// A click opens the system browser. Presses that travelled (text selection /
+	// A click opens the link. Presses that travelled (text selection /
 	// scrollbar drag) are ignored, as is a click that ends an in-card selection.
 	const handleOpen = (event: ReactMouseEvent<HTMLButtonElement>) => {
 		const start = pointerDownRef.current;
@@ -295,7 +295,7 @@ export function PdfLinkPreviewCard({
 			const node = selection.anchorNode;
 			if (node && rootRef.current?.contains(node)) return;
 		}
-		openExternalUrl(url);
+		openWebLink(url, event);
 	};
 
 	return (
@@ -325,8 +325,8 @@ export function PdfLinkPreviewCard({
 					frameSrc={frameSrc}
 					iframeRef={iframeRef}
 					onFrameLoad={handleFrameLoad}
-					onOpenLink={() => {
-						if (httpUrl(url)) openExternalUrl(url);
+					onOpenLink={(event) => {
+						if (httpUrl(url)) openWebLink(url, event);
 					}}
 				/>
 			) : null}
@@ -374,7 +374,7 @@ function PagePreview({
 	frameSrc: string | null;
 	iframeRef: React.RefObject<HTMLIFrameElement | null>;
 	onFrameLoad: () => void;
-	onOpenLink: () => void;
+	onOpenLink: (event: ReactMouseEvent<HTMLButtonElement>) => void;
 }) {
 	const { t } = useTranslation("viewer");
 	return (
@@ -392,7 +392,7 @@ function PagePreview({
 					tabIndex={-1}
 					// Interactive preview: scroll and page links work, but no popups
 					// / forms / top navigation. External links are relayed by the
-					// injected bridge to the system browser. `allow-same-origin`
+					// injected bridge to the host. `allow-same-origin`
 					// keeps the proxy origin so the bridge messages validate; the
 					// proxy itself only serves allowlisted public hosts.
 					sandbox="allow-scripts allow-same-origin"

@@ -553,6 +553,12 @@ function normalizePartial(
 	) {
 		merged.autoUpdateInternalLinks = DEFAULT_SETTINGS.autoUpdateInternalLinks;
 	}
+	if (
+		merged.browserLinkTarget !== "external" &&
+		merged.browserLinkTarget !== "sidebar"
+	) {
+		merged.browserLinkTarget = DEFAULT_SETTINGS.browserLinkTarget;
+	}
 	if (typeof parsed.terminalApp !== "string") {
 		merged.terminalApp = DEFAULT_SETTINGS.terminalApp;
 	} else {

@@ -151,6 +151,7 @@ import type { SelectionPin } from "@/lib/pdf/selection";
 import { citationLinksForTranslation } from "@/lib/pdf/text-reference-link";
 import type { PdfCommentDisplay } from "@/lib/settings";
 import { lookupChineseTerms } from "@/lib/translate/lexicon";
+import type { LinkModifiers } from "@/lib/workspace/open-web-link";
 import { PageBookmarkButton } from "../chrome/page-bookmark-button";
 
 /**
@@ -461,8 +462,8 @@ export type PdfPageHandlers = {
 	onOpenPin: (pin: SelectionPin, preview?: boolean) => void;
 	onCardHoverEnter: () => void;
 	onCardHoverLeave: () => void;
-	onCitationActivate: (link: PdfLinkAnnoObject) => void;
-	onTextLinkActivate: (url: string) => void;
+	onCitationActivate: (link: PdfLinkAnnoObject, event: LinkModifiers) => void;
+	onTextLinkActivate: (url: string, event: LinkModifiers) => void;
 	onCitationHover: (
 		link: PdfLinkAnnoObject | null,
 		clientPoint?: ScreenPoint | null,
@@ -1182,17 +1183,17 @@ export const PdfPageLayers = memo(function PdfPageLayers({
 		onLinkUrlHover,
 	} = handlers;
 	const openTranslatedLink = useCallback(
-		(assignment: PreservedLinkAssignment) => {
+		(assignment: PreservedLinkAssignment, event: LinkModifiers) => {
 			if (assignment.key) {
 				const link = citationById.get(assignment.key);
 				if (link) {
 					const url = linkAnnotationUri(link);
-					if (url) onTextLinkActivate(url);
-					else onCitationActivate(link);
+					if (url) onTextLinkActivate(url, event);
+					else onCitationActivate(link, event);
 					return;
 				}
 			}
-			if (assignment.url) onTextLinkActivate(assignment.url);
+			if (assignment.url) onTextLinkActivate(assignment.url, event);
 		},
 		[citationById, onTextLinkActivate, onCitationActivate],
 	);

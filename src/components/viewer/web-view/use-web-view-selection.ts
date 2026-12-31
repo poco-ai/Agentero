@@ -11,11 +11,11 @@ import {
 	runSelectionQuickChat,
 } from "@/lib/agent/selection-quick-chat";
 import { copyTextToClipboard } from "@/lib/platform/clipboard";
-import { openExternalUrl } from "@/lib/platform/open-external";
 import { getPlatformOS } from "@/lib/platform/tauri";
 import { settingsStore } from "@/lib/settings/store";
 import { getShortcut, resolveShortcutId } from "@/lib/shell/shortcuts";
 import { webViewProxyOrigins } from "@/lib/web-view/proxy-url";
+import { openWebLink } from "@/lib/workspace/open-web-link";
 import { toggleChat } from "@/lib/workspace/ui-window-actions";
 import { bridgeSelectionScreen, parseWebBridgeMessage } from "./bridge-message";
 
@@ -181,7 +181,7 @@ export function useWebViewSelection({
 							"*",
 						);
 				}
-			} else if (msg.type === "external") openExternalUrl(msg.url);
+			} else if (msg.type === "external") openWebLink(msg.url, msg.modifiers);
 		};
 		window.addEventListener("message", onMessage);
 		return () => {

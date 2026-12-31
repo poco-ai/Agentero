@@ -204,12 +204,12 @@ import {
 } from "@/lib/pdf/translate/highlights";
 import { PDF_ZOOM_MAX, PDF_ZOOM_MIN } from "@/lib/pdf/zoom";
 import { notifyError } from "@/lib/platform/notify";
-import { openExternalUrl } from "@/lib/platform/open-external";
 import { markOnce } from "@/lib/platform/perf";
 import { loadSettings } from "@/lib/settings";
 import { domSelectionSeed } from "@/lib/shell/find-seed";
 import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
 import { wikiTargetForPaper } from "@/lib/wiki/annotation-link";
+import { openWebLink } from "@/lib/workspace/open-web-link";
 
 export type {
 	PdfViewerHandle,
@@ -1989,7 +1989,7 @@ function PdfViewerInner({
 			onCardHoverEnter: markCardHoverEnter,
 			onCardHoverLeave: scheduleHoverHide,
 			onCitationActivate: handleCitationLinkActivate,
-			onTextLinkActivate: openExternalUrl,
+			onTextLinkActivate: openWebLink,
 			onCitationHover: handleLinkHover,
 			onLinkUrlHover: handleLinkUrlHover,
 			onTogglePageLayoutTranslate: handleTogglePageTranslate,

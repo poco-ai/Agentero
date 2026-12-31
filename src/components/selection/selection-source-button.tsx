@@ -28,7 +28,7 @@ export function SelectionSourceButton({
 				className,
 			)}
 			title={t("selection.locateSource")}
-			onClick={() => void navigateToSelection(selection, store)}
+			onClick={(event) => void navigateToSelection(selection, store, event)}
 		>
 			<LocateFixed className="size-3.5 shrink-0" />
 			<span className="truncate">

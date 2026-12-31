@@ -53,7 +53,6 @@ import { errorText } from "@/lib/core/error";
 import { cn } from "@/lib/core/utils";
 import { currentLookupParentDir } from "@/lib/paper/library-actions";
 import { notifyError } from "@/lib/platform/notify";
-import { openExternalUrl } from "@/lib/platform/open-external";
 import {
 	currentUtcIsoWeek,
 	currentUtcMonth,
@@ -77,6 +76,7 @@ import { importPlazaPaper } from "@/lib/plaza/import";
 import { matchingImportedIds } from "@/lib/plaza/imported";
 import { runTranslate } from "@/lib/translate";
 import { openRemoteArxivPaper } from "@/lib/workspace/actions";
+import { openWebLink } from "@/lib/workspace/open-web-link";
 
 type FeedState =
 	| { status: "loading" | "error" }
@@ -645,7 +645,7 @@ function PaperCard({
 							<ActionButton
 								label={t("plaza.huggingfacePage.projectPage")}
 								className={coverIconBtnClass}
-								onClick={() => openExternalUrl(projectPage)}
+								onClick={(event) => openWebLink(projectPage, event)}
 							>
 								<Globe aria-hidden className="size-3.5" />
 							</ActionButton>
@@ -660,7 +660,7 @@ function PaperCard({
 											})
 								}
 								className={coverIconBtnClass}
-								onClick={() => openExternalUrl(githubRepo)}
+								onClick={(event) => openWebLink(githubRepo, event)}
 							>
 								<SiGithub aria-hidden className="size-3.5" />
 							</ActionButton>
@@ -668,7 +668,7 @@ function PaperCard({
 						<ActionButton
 							label={t("plaza.huggingfacePage.openHuggingFace")}
 							className={coverIconBtnClass}
-							onClick={() => openExternalUrl(url)}
+							onClick={(event) => openWebLink(url, event)}
 						>
 							<ExternalLink aria-hidden className="size-3.5" />
 						</ActionButton>

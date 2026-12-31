@@ -88,9 +88,9 @@ import {
 } from "@/lib/pdf/layout/translated-link-source";
 import { scrollToPdfPoint } from "@/lib/pdf/region-navigation";
 import { pickPdfSearchDocumentId } from "@/lib/pdf/search-target";
-import { openExternalUrl } from "@/lib/platform/open-external";
 import { domSelectionSeed } from "@/lib/shell/find-seed";
 import { openSettingsWindow } from "@/lib/shell/settings-window";
+import { openWebLink } from "@/lib/workspace/open-web-link";
 
 const EMPTY_PAGE_MAP = new Map();
 
@@ -577,7 +577,7 @@ export function PdfTranslationViewerInner({
 			onTogglePageLayoutTranslate: togglePageLayoutTranslate,
 			onRetryPageLayoutTranslate: retryPageLayoutTranslate,
 			onCitationActivate: activateCitation,
-			onTextLinkActivate: openExternalUrl,
+			onTextLinkActivate: openWebLink,
 			onCitationHover: handleLinkHover,
 			onLinkUrlHover: handleLinkUrlHover,
 			onCommitSelectionComment: selection.commitNote,

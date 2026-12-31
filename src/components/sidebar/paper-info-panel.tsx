@@ -73,6 +73,7 @@ import { copyTextToClipboard } from "@/lib/platform/clipboard";
 import { type TagColorId, tagSwatchStyle } from "@/lib/ui/tag-colors";
 import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
 import { getVaultPath } from "@/lib/vault/store";
+import { openWebLink } from "@/lib/workspace/open-web-link";
 
 type PaperInfoPanelProps = {
 	meta: PaperMetadata | null;
@@ -147,6 +148,10 @@ function LinkChip({
 	return (
 		<a
 			href={href}
+			onClick={(event) => {
+				event.preventDefault();
+				openWebLink(href, event);
+			}}
 			target="_blank"
 			rel="noreferrer"
 			aria-label={label}
@@ -182,6 +187,10 @@ function ServiceLinkChip({
 	return (
 		<a
 			href={href}
+			onClick={(event) => {
+				event.preventDefault();
+				openWebLink(href, event);
+			}}
 			target="_blank"
 			rel="noreferrer"
 			aria-label={label}

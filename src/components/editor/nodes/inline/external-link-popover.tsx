@@ -30,8 +30,8 @@ import {
 	peekExternalLinkEditId,
 	selectAfterInlineNode,
 } from "@/lib/markdown/external-link-insert";
-import { openExternalUrl } from "@/lib/platform/open-external";
 import { openCitation } from "@/lib/workspace/actions";
+import { openWebLink } from "@/lib/workspace/open-web-link";
 
 type LinkEl = TElement & {
 	url?: string;
@@ -39,14 +39,14 @@ type LinkEl = TElement & {
 	agenteroEditId?: string;
 };
 
-function openIfExternal(url: string) {
+function openIfExternal(url: string, event: MouseEvent | KeyboardEvent) {
 	const trimmed = url.trim();
-	if (trimmed) openExternalUrl(trimmed);
+	if (trimmed) openWebLink(trimmed, event);
 }
 
 /**
  * External Markdown link: plain click opens an edit popover (label + URL);
- * ⌘/Ctrl+click, middle-click, or right-click opens the system browser.
+ * ⌘/Ctrl+click, middle-click, or right-click opens the link directly.
  */
 export function ExternalLinkElement(props: PlateElementProps) {
 	const { t } = useTranslation("editor");
@@ -109,10 +109,10 @@ export function ExternalLinkElement(props: PlateElementProps) {
 		setOpen(next);
 	};
 
-	const openBrowser = (event?: MouseEvent) => {
-		event?.preventDefault();
-		event?.stopPropagation();
-		openIfExternal((linkElement as LinkEl).url ?? url);
+	const openBrowser = (event: MouseEvent) => {
+		event.preventDefault();
+		event.stopPropagation();
+		openIfExternal((linkElement as LinkEl).url ?? url, event);
 	};
 
 	const applyEdits = () => {
@@ -153,7 +153,7 @@ export function ExternalLinkElement(props: PlateElementProps) {
 		event.preventDefault();
 		event.stopPropagation();
 		if (readOnly) {
-			openIfExternal(url);
+			openIfExternal(url, event);
 			return;
 		}
 		setOpen(true);
@@ -200,7 +200,7 @@ export function ExternalLinkElement(props: PlateElementProps) {
 						if (event.key === "Enter" || event.key === " ") {
 							event.preventDefault();
 							event.stopPropagation();
-							if (readOnly) openIfExternal(url);
+							if (readOnly) openIfExternal(url, event);
 							else setOpen(true);
 						}
 					},
@@ -302,7 +302,7 @@ export function ExternalLinkElement(props: PlateElementProps) {
 						variant="outline"
 						size="sm"
 						onMouseDown={(e) => e.stopPropagation()}
-						onClick={() => openIfExternal(draftUrl || url)}
+						onClick={(event) => openIfExternal(draftUrl || url, event)}
 					>
 						<ExternalLink className="size-3.5" aria-hidden />
 						{t("externalLink.open")}

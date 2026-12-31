@@ -71,9 +71,8 @@ const WEB_BRIDGE: &str = concat!(
     } catch (e) {}
 
     // ---- navigation policy --------------------------------------------------
-    // Same-site navigations stay inside the proxy so the bridge survives;
-    // everything else belongs to the system browser, where the user has a
-    // real session.
+    // Keep same-site navigation here. The host routes outbound links using
+    // the user's preference and the original click's modifiers.
     document.addEventListener("click", function (event) {
       var anchor =
         event.target && event.target.closest
@@ -99,7 +98,7 @@ const WEB_BRIDGE: &str = concat!(
         location.assign("/" + host + url.pathname + url.search + url.hash);
         return;
       }
-      post({ type: "external", url: url.href });
+      post({ type: "external", url: url.href, metaKey: event.metaKey, ctrlKey: event.ctrlKey });
     }, true);
 
     // SPA routers push site-root paths; keep the host segment in the URL.

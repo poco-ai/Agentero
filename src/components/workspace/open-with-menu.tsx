@@ -30,7 +30,6 @@ import {
 	paperLinkTargets,
 } from "@/lib/paper/external-links";
 import { notifyError } from "@/lib/platform/notify";
-import { openExternalUrl } from "@/lib/platform/open-external";
 import { getPlatformOS } from "@/lib/platform/tauri";
 import { formatShortcutById } from "@/lib/shell/shortcuts";
 import {
@@ -42,6 +41,7 @@ import {
 	openFilePathInTerminal,
 	revealFilePath,
 } from "@/lib/workspace/file-path-actions";
+import { openWebLink } from "@/lib/workspace/open-web-link";
 
 type OpenWithMenuProps = {
 	/** Paper body path; the Host opens its containing folder. */
@@ -74,7 +74,7 @@ type LinkRow = {
 	id: string;
 	label: string;
 	icon: ReactNode;
-	onSelect: () => void;
+	href: string;
 };
 
 /** Real application icon from the Host (PNG data URL), else a generic glyph. */
@@ -168,7 +168,7 @@ export function OpenWithMenu({ path, meta, htmlUrl }: OpenWithMenuProps) {
 		href: string | null,
 	) => {
 		if (!href) return;
-		links.push({ id, label, icon, onSelect: () => openExternalUrl(href) });
+		links.push({ id, label, icon, href });
 	};
 	// Same chips as Paper Info; HTML comes first because it is a version of the
 	// paper itself rather than an external service page.
@@ -302,7 +302,10 @@ export function OpenWithMenu({ path, meta, htmlUrl }: OpenWithMenuProps) {
 								{t("pathBar.openLinks")}
 							</DropdownMenuLabel>
 							{links.map((link) => (
-								<DropdownMenuItem key={link.id} onSelect={link.onSelect}>
+								<DropdownMenuItem
+									key={link.id}
+									onClick={(event) => openWebLink(link.href, event)}
+								>
 									{link.icon}
 									<span className="min-w-0 flex-1 truncate">{link.label}</span>
 								</DropdownMenuItem>

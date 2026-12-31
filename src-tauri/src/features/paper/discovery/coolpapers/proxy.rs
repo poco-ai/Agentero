@@ -131,6 +131,11 @@ const NAV_BRIDGE: &str = r##"<style>
         // Site pages navigate in place; feeds and third-party sites do not.
         if (url.origin === location.origin && !isFeed(url)) return;
         event.preventDefault();
+        if (url.origin !== location.origin && /^https?:$/.test(url.protocol) && !anchor.hasAttribute("download")) {
+          parent.postMessage({ source: "agentero-web", type: "external", url: url.href,
+            metaKey: event.metaKey, ctrlKey: event.ctrlKey }, "*");
+          return;
+        }
         handoff(url);
       },
       true

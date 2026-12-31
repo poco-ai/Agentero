@@ -51,7 +51,6 @@ import { errorText } from "@/lib/core/error";
 import { cn } from "@/lib/core/utils";
 import { lookupSubmit } from "@/lib/paper/import-actions";
 import { notifyError } from "@/lib/platform/notify";
-import { openExternalUrl } from "@/lib/platform/open-external";
 import { readJsonStorage, writeJsonStorage } from "@/lib/platform/storage";
 import {
 	ARXIV_ALL_CATEGORIES,
@@ -74,6 +73,7 @@ import { openSettingsWindow } from "@/lib/shell/settings-window";
 import { runTranslate } from "@/lib/translate";
 import { getVaultPath } from "@/lib/vault/store";
 import { openRemoteArxivPaper } from "@/lib/workspace/actions";
+import { openWebLink } from "@/lib/workspace/open-web-link";
 
 const CATEGORIES_STORAGE_KEY = "plaza:arxiv-rec:categories";
 
@@ -582,7 +582,7 @@ function RecommendCard({
 								variant="ghost"
 								size="icon-sm"
 								aria-label={t("plaza.paperActions.openOriginal")}
-								onClick={() => openExternalUrl(item.url)}
+								onClick={(event) => openWebLink(item.url, event)}
 							>
 								<ExternalLink aria-hidden />
 							</Button>

@@ -17,6 +17,7 @@ import {
 } from "@/components/ui/trace";
 import { evidenceCitationLabel } from "@/lib/agent/citation-href";
 import { openCitation } from "@/lib/workspace/actions";
+import { openAgentSource } from "@/lib/workspace/agent/open-source";
 
 function sourceLabel(source: string): string {
 	const trimmed = evidenceCitationLabel(source) ?? source.trim();
@@ -76,7 +77,9 @@ export function ContextSourceLinks({
 								className="h-auto max-w-full justify-start whitespace-normal py-1"
 								title={evidenceCitationLabel(source) ?? source}
 								aria-label={sourceLabel(source)}
-								onClick={() => onOpenSource(source)}
+								onClick={(event) =>
+									openAgentSource(source, event, onOpenSource)
+								}
 							>
 								<TraceLine>
 									<TraceIcon>

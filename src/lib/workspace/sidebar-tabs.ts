@@ -11,7 +11,12 @@ import { createStore } from "zustand/vanilla";
 import type { Json } from "@/generated/bindings";
 import { isAgentDockPath } from "@/lib/agent/agent-dock-path";
 import type { AgentSessionRef } from "@/lib/agent/session-ref";
-import { basenameOf, normalizePath, toVaultRelative } from "@/lib/core/path";
+import {
+	basenameOf,
+	matchesVault,
+	normalizePath,
+	toVaultRelative,
+} from "@/lib/core/path";
 import {
 	chromeLayoutStore,
 	deriveEffectiveShell,
@@ -458,7 +463,7 @@ function createSidebarDock(
 	let disposed = false;
 	let ready = false;
 	let savedJson: string | null = null;
-	const current = () => !disposed && getVaultPath() === vaultPath;
+	const current = () => !disposed && matchesVault(getVaultPath(), vaultPath);
 	const panels = () => api.panels;
 	let folders = vaultStore.getState().paperFolders;
 	let papers = libraryStore.getState().paperMetaByRelPath;
@@ -1164,6 +1169,14 @@ export function activeSidebarViewId(): string | undefined {
 	return dock?.activeViewId();
 }
 
+/** Popouts can hold a vault without ever mounting the workspace sidebar. */
+export function canOpenSidebarTab(): boolean {
+	return (
+		matchesVault(getVaultPath(), dock?.vaultPath) &&
+		!uiStore.getState().immersiveReading
+	);
+}
+
 export function cycleSidebarTab(delta: -1 | 1): void {
 	dock?.cycleTab(delta);
 }
@@ -1175,14 +1188,14 @@ export function openOrActivateSidebarTarget(
 	const vaultPath = getVaultPath();
 	const { canOpen = () => true } = options;
 	if (!vaultPath || !canOpen()) return Promise.resolve(undefined);
-	if (dock?.vaultPath === vaultPath && dock.ready) {
+	if (dock?.ready && matchesVault(vaultPath, dock.vaultPath)) {
 		return Promise.resolve(dock.openOrActivate(target, options));
 	}
 	const generation = vaultLoadGeneration();
 	return new Promise((resolve) => {
 		pending.push((next) =>
 			resolve(
-				next.vaultPath === vaultPath &&
+				matchesVault(vaultPath, next.vaultPath) &&
 					vaultLoadGeneration() === generation &&
 					canOpen()
 					? next.openOrActivate(target, options)

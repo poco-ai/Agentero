@@ -14,8 +14,8 @@ import {
 	resolveArxivHtmlPage,
 } from "@/lib/paper/arxiv-html";
 import { callCommand } from "@/lib/platform/ipc";
-import { openExternalUrl } from "@/lib/platform/open-external";
 import { webViewProxyUrl } from "@/lib/web-view/proxy-url";
+import { openWebLink } from "@/lib/workspace/open-web-link";
 
 type HtmlViewerProps = {
 	/** Remote URL only — streamed in a sandboxed iframe (no local download) */
@@ -241,7 +241,7 @@ function ArxivHtmlStatus({
 							type="button"
 							size="sm"
 							variant="outline"
-							onClick={() => openExternalUrl(absUrl)}
+							onClick={(event) => openWebLink(absUrl, event)}
 						>
 							{t("html.openAbstract")}
 						</Button>
