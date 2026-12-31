@@ -10,7 +10,7 @@ const order: Record<OpenReviewKind, number> = {
 	comment: 3,
 };
 
-type ReviewThread = {
+export type ReviewThread = {
 	note: OpenReviewNote;
 	replies: OpenReviewNote[];
 	reviewNumber?: number;

@@ -836,6 +836,8 @@
 			"author": "Author",
 			"reviewer": "Reviewer {{number}}",
 			"reviewerComment": "Reviewer",
+			"respondsTo": "to {{target}}",
+			"jumpToPost": "Jump to the post by {{target}}",
 			"comment": "Comment",
 			"replies_one": "{{count}} reply",
 			"replies_other": "{{count}} replies",

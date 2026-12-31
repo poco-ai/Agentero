@@ -796,6 +796,8 @@
 			"author": "作者",
 			"reviewer": "审稿人 {{number}}",
 			"reviewerComment": "审稿人",
+			"respondsTo": "回复 {{target}}",
+			"jumpToPost": "跳到{{target}}的原帖",
 			"comment": "评论",
 			"replies": "{{count}} 条回复",
 			"rating": "评分",
