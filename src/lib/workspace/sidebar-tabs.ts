@@ -30,6 +30,7 @@ import { isPaperNoteDocPath } from "@/lib/paper/children";
 import { libraryStore } from "@/lib/paper/library-store";
 import { notesPathForPaper } from "@/lib/paper/paths";
 import { cancelPdfNavigationForTab } from "@/lib/pdf/pending-pdf-page";
+import { isWorkspaceWindowLabel } from "@/lib/platform/window-label";
 import { layout, setLayoutMode, uiStore } from "@/lib/shell/ui-store";
 import { paperDirFromPath } from "@/lib/vault/paper-folders";
 import { joinVaultPath } from "@/lib/vault/path";
@@ -1169,11 +1170,14 @@ export function activeSidebarViewId(): string | undefined {
 	return dock?.activeViewId();
 }
 
-/** Popouts can hold a vault without ever mounting the workspace sidebar. */
+/** A workspace can queue a target before its dock connects. Popouts never mount one. */
 export function canOpenSidebarTab(): boolean {
+	const vaultPath = getVaultPath();
 	return (
-		matchesVault(getVaultPath(), dock?.vaultPath) &&
-		!uiStore.getState().immersiveReading
+		!!vaultPath &&
+		isWorkspaceWindowLabel(currentWindowLabel()) &&
+		!uiStore.getState().immersiveReading &&
+		(!dock || matchesVault(vaultPath, dock.vaultPath))
 	);
 }
 

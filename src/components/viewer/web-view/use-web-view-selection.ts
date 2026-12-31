@@ -11,6 +11,7 @@ import {
 	runSelectionQuickChat,
 } from "@/lib/agent/selection-quick-chat";
 import { copyTextToClipboard } from "@/lib/platform/clipboard";
+import { openExternalUrl } from "@/lib/platform/open-external";
 import { getPlatformOS } from "@/lib/platform/tauri";
 import { settingsStore } from "@/lib/settings/store";
 import { getShortcut, resolveShortcutId } from "@/lib/shell/shortcuts";
@@ -181,7 +182,8 @@ export function useWebViewSelection({
 							"*",
 						);
 				}
-			} else if (msg.type === "external") openWebLink(msg.url, msg.modifiers);
+			} else if (msg.type === "download") openExternalUrl(msg.url);
+			else if (msg.type === "external") openWebLink(msg.url, msg.modifiers);
 		};
 		window.addEventListener("message", onMessage);
 		return () => {

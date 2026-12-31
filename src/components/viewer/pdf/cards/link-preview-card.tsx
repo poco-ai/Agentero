@@ -29,6 +29,7 @@ import {
 } from "@/lib/pdf/link-preview";
 import { PDF_PAPER_SHELL_CLASS } from "@/lib/pdf/page-theme";
 import { callCommand } from "@/lib/platform/ipc";
+import { openExternalUrl } from "@/lib/platform/open-external";
 import { webViewProxyOrigins, webViewProxyUrl } from "@/lib/web-view/proxy-url";
 import { openWebLink } from "@/lib/workspace/open-web-link";
 
@@ -219,6 +220,10 @@ export function PdfLinkPreviewCard({
 			)
 				return;
 			const message = parseWebBridgeMessage(event.data);
+			if (message?.type === "download") {
+				openExternalUrl(message.url);
+				return;
+			}
 			if (message?.type === "external") {
 				openWebLink(message.url, message.modifiers);
 				return;

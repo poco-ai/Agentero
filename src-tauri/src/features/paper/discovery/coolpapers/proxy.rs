@@ -13,7 +13,8 @@ use crate::features::paper::discovery::proxy::SiteProxy;
 
 /// Reports navigations to the panel (for Back / Forward), hands off links that
 /// leave our origin, and adds an `[入库]` action to every paper row.
-const NAV_BRIDGE: &str = r##"<style>
+const NAV_BRIDGE: &str = concat!(
+    r##"<style>
 .title-import { color: #0a7a5a; cursor: pointer; }
 .title-import[data-state="pending"] { color: #999; cursor: default; }
 .title-import[data-state="done"] { color: #888; cursor: default; }
@@ -26,7 +27,9 @@ const NAV_BRIDGE: &str = r##"<style>
     try {
       if (parent !== window && parent.location.href) return;
     } catch (e) {}
-    var post = function (message) {
+"##,
+    include_str!("../web-link.js"),
+    r##"    var post = function (message) {
       message.source = "agentero-plaza";
       parent.postMessage(message, "*");
     };
@@ -131,9 +134,8 @@ const NAV_BRIDGE: &str = r##"<style>
         // Site pages navigate in place; feeds and third-party sites do not.
         if (url.origin === location.origin && !isFeed(url)) return;
         event.preventDefault();
-        if (url.origin !== location.origin && /^https?:$/.test(url.protocol) && !anchor.hasAttribute("download")) {
-          parent.postMessage({ source: "agentero-web", type: "external", url: url.href,
-            metaKey: event.metaKey, ctrlKey: event.ctrlKey }, "*");
+        if (forwardWebLink(url, event)) {
+          event.stopPropagation();
           return;
         }
         handoff(url);
@@ -153,7 +155,7 @@ const NAV_BRIDGE: &str = r##"<style>
         return null;
       }
       if (resolved.origin !== location.origin || isFeed(resolved)) {
-        handoff(resolved);
+        if (!forwardWebLink(resolved, window.event)) handoff(resolved);
         return null;
       }
       location.assign(resolved.href);
@@ -376,7 +378,8 @@ const NAV_BRIDGE: &str = r##"<style>
     });
   } catch (e) {}
 })();
-</script>"##;
+</script>"##
+);
 
 /// Keep every click inside the frame and keep internal links on this scheme.
 fn rewrite_html(html: &str) -> String {

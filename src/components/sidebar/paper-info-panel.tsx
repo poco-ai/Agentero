@@ -175,45 +175,6 @@ function LinkChip({
 	);
 }
 
-function ServiceLinkChip({
-	href,
-	label,
-	icon,
-}: {
-	href: string;
-	label: string;
-	icon: ReactNode;
-}) {
-	return (
-		<a
-			href={href}
-			onClick={(event) => {
-				event.preventDefault();
-				openWebLink(href, event);
-			}}
-			target="_blank"
-			rel="noreferrer"
-			aria-label={label}
-			title={label}
-			className={cn(
-				"inline-flex h-6 min-w-0 flex-1 items-center justify-center gap-1 rounded-md border bg-background px-1.5",
-				"text-caption leading-none text-muted-foreground transition-colors",
-				"hover:bg-muted hover:text-foreground",
-				"focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
-			)}
-		>
-			{icon}
-			<span className="min-w-0 truncate @max-[18rem]/paper-links:hidden">
-				{label}
-			</span>
-			<ExternalLink
-				className="size-2.5 shrink-0 opacity-70 @max-[18rem]/paper-links:hidden"
-				aria-hidden
-			/>
-		</a>
-	);
-}
-
 function TagsEditor({
 	tags,
 	disabled,
@@ -816,7 +777,7 @@ export function PaperInfoPanel({
 										/>
 									) : null}
 									{alphaXivUrl ? (
-										<ServiceLinkChip
+										<LinkChip
 											href={alphaXivUrl}
 											label={t("paperInfo.alphaXiv")}
 											icon={
@@ -838,7 +799,7 @@ export function PaperInfoPanel({
 										)}
 									>
 										{targets.htmlUrl ? (
-											<ServiceLinkChip
+											<LinkChip
 												href={targets.htmlUrl}
 												label="HTML"
 												icon={
@@ -850,7 +811,7 @@ export function PaperInfoPanel({
 											/>
 										) : null}
 										{codeRepoUrl ? (
-											<ServiceLinkChip
+											<LinkChip
 												href={codeRepoUrl}
 												label={t("paperInfo.codeRepo")}
 												icon={
@@ -859,7 +820,7 @@ export function PaperInfoPanel({
 											/>
 										) : null}
 										{huggingFaceUrl ? (
-											<ServiceLinkChip
+											<LinkChip
 												href={huggingFaceUrl}
 												label={t("paperInfo.huggingface")}
 												icon={
@@ -871,7 +832,7 @@ export function PaperInfoPanel({
 											/>
 										) : null}
 										{openreviewUrl ? (
-											<ServiceLinkChip
+											<LinkChip
 												href={openreviewUrl}
 												label={t("paperInfo.openreview")}
 												icon={<OpenReviewIcon className="size-3.5 shrink-0" />}

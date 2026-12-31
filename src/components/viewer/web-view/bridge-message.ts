@@ -44,6 +44,7 @@ export type WebBridgeMessage =
 	  }
 	| { type: "escape" }
 	| { type: "shortcut"; event: WebBridgeKeyEvent }
+	| { type: "download"; url: string }
 	| { type: "external"; url: string; modifiers?: LinkModifiers };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -111,9 +112,11 @@ export function parseWebBridgeMessage(data: unknown): WebBridgeMessage | null {
 				event: { key, code, metaKey, ctrlKey, altKey, shiftKey },
 			};
 		}
+		case "download":
 		case "external": {
 			if (typeof data.url !== "string" || !/^https?:\/\//i.test(data.url))
 				return null;
+			if (data.type === "download") return { type: "download", url: data.url };
 			const { metaKey, ctrlKey } = data;
 			const modifiers =
 				typeof metaKey === "boolean" && typeof ctrlKey === "boolean"

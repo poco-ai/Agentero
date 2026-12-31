@@ -29,7 +29,8 @@ const USER_AGENT: &str = "agentero/0.6 (+https://github.com/poco-ai/agentero)";
 /// `.paper-resources`, `.action-row`, `a[href^="/paper/"]`, the search palette's
 /// semantic `search-*` classes, plus the router's `pushState`. The site's
 /// CSS-module class names are content-hashed per release and are never matched.
-const NAV_BRIDGE: &str = r##"<style>
+const NAV_BRIDGE: &str = concat!(
+    r##"<style>
 .agentero-import {
   display: inline-flex;
   align-items: center;
@@ -66,7 +67,9 @@ const NAV_BRIDGE: &str = r##"<style>
       if (parent !== window && parent.location.href) return;
     } catch (e) {}
 
-    var post = function (message) {
+"##,
+    include_str!("../web-link.js"),
+    r##"    var post = function (message) {
       message.source = "agentero-plaza";
       parent.postMessage(message, "*");
     };
@@ -205,9 +208,8 @@ const NAV_BRIDGE: &str = r##"<style>
           return;
         }
         event.preventDefault();
-        if (/^https?:$/.test(url.protocol) && !anchor.hasAttribute("download")) {
-          parent.postMessage({ source: "agentero-web", type: "external", url: url.href,
-            metaKey: event.metaKey, ctrlKey: event.ctrlKey }, "*");
+        if (forwardWebLink(url, event)) {
+          event.stopPropagation();
           return;
         }
         external(url.href);
@@ -220,7 +222,7 @@ const NAV_BRIDGE: &str = r##"<style>
     window.open = function (url) {
       if (url) {
         var resolved = resolve(url);
-        if (resolved) external(resolved.href);
+        if (resolved && !forwardWebLink(resolved, window.event)) external(resolved.href);
         return null;
       }
       return open.apply(this, arguments);
@@ -353,7 +355,8 @@ const NAV_BRIDGE: &str = r##"<style>
     setTimeout(send, 120);
   } catch (e) {}
 })();
-</script>"##;
+</script>"##
+);
 
 fn rewrite(html: &str) -> String {
     let html = crate::features::web::proxy::inject_selection_bridge(html);
