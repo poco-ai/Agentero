@@ -19,18 +19,21 @@ import { type LinkModifiers, openWebLink } from "@/lib/workspace/open-web-link";
 
 function OpenPostItem({ href }: { href: string }) {
 	const { t } = useTranslation("app");
-	// Radix activates Enter/Space via element.click(), which loses the
-	// keyboard modifiers. Keep them for just that synchronous click.
+	// Radix calls element.click() for keyboard activation and drag-release.
+	// Retain just this gesture's modifiers through that synchronous click.
 	const keys = useRef<LinkModifiers | null>(null);
+	function captureKeys({ metaKey, ctrlKey }: LinkModifiers) {
+		keys.current = { metaKey, ctrlKey };
+		queueMicrotask(() => {
+			keys.current = null;
+		});
+	}
 	return (
 		<ContextMenuItem
 			data-review-open=""
+			onPointerUp={captureKeys}
 			onKeyDown={(event) => {
-				if (event.key !== "Enter" && event.key !== " ") return;
-				keys.current = { metaKey: event.metaKey, ctrlKey: event.ctrlKey };
-				queueMicrotask(() => {
-					keys.current = null;
-				});
+				if (event.key === "Enter" || event.key === " ") captureKeys(event);
 			}}
 			onClick={(event) => openWebLink(href, keys.current ?? event, "sidebar")}
 		>
