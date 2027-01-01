@@ -235,12 +235,6 @@ function WritingFileTab({
 						selected ? "dv-active-tab" : "dv-inactive-tab",
 					)}
 					onClick={() => setWritingFile(path)}
-					onAuxClick={(event) => {
-						if (event.button === 1) {
-							event.preventDefault();
-							closeWritingFile(path);
-						}
-					}}
 					onKeyDown={(event) => {
 						if (event.key === "Enter" || event.key === " ") {
 							event.preventDefault();
@@ -283,12 +277,6 @@ function WritingAuxTab({
 			title={title}
 			className={cn("dv-tab", active ? "dv-active-tab" : "dv-inactive-tab")}
 			onClick={onOpen}
-			onAuxClick={(event) => {
-				if (event.button === 1) {
-					event.preventDefault();
-					onClose();
-				}
-			}}
 			onKeyDown={(event) => {
 				if (event.key === "Enter" || event.key === " ") {
 					event.preventDefault();
