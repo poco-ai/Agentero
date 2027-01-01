@@ -65,7 +65,7 @@ export function OpenReviewRow({
 					target="_blank"
 					rel="noreferrer"
 					title={t("source")}
-					className="flex w-full flex-wrap items-center gap-1 rounded-sm py-2 text-xs hover:bg-sidebar-accent hover:text-foreground data-[state=open]:bg-sidebar-accent focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring @[13rem]/reviews:gap-x-2"
+					className="flex w-full flex-wrap items-center gap-1 py-2 text-xs hover:bg-sidebar-accent hover:text-foreground data-[state=open]:bg-sidebar-accent focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring @[13rem]/reviews:gap-x-2"
 				>
 					<span className="inline-flex items-center gap-1 font-medium">
 						<ChevronRight

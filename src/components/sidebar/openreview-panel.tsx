@@ -7,7 +7,6 @@ import { Button } from "@/components/ui/button";
 import { commands, type OpenReviewForum } from "@/generated/bindings";
 import { openReviewThreads } from "@/lib/paper/openreview";
 import { type ApiError, callCommand } from "@/lib/platform/ipc";
-
 import { notifyError } from "@/lib/platform/notify";
 
 type ReviewState = { url: string; paperKey: string } & (
