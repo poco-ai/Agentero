@@ -11,7 +11,11 @@ import { flushSync } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { EmptyState } from "@/components/shared/empty-state";
 import { SidebarBrowserAnnotations } from "@/components/shell/sidebar-browser-annotations";
-import { SidebarBrowserCookies } from "@/components/shell/sidebar-browser-cookies";
+import {
+	BrowserCookieRecovery,
+	isBrowserCookieError,
+	SidebarBrowserCookies,
+} from "@/components/shell/sidebar-browser-cookies";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -21,8 +25,12 @@ import {
 } from "@/generated/bindings";
 import { useUiStore } from "@/hooks/use-app-stores";
 import { useAnyModalOverlayOpen } from "@/hooks/use-overlay-registration";
-import { errorText } from "@/lib/core/error";
-import { callCommandResult } from "@/lib/platform/ipc";
+import {
+	type ApiError,
+	callCommand,
+	callCommandResult,
+	toCommandError,
+} from "@/lib/platform/ipc";
 import { openExternalUrl } from "@/lib/platform/open-external";
 import {
 	NATIVE_WEBVIEW_OVERLAY_SELECTOR,
@@ -35,12 +43,8 @@ import {
 	updateSidebarBrowser,
 } from "@/lib/workspace/sidebar-tabs";
 
-async function browserCommand(viewId: string, command: SidebarBrowserCommand) {
-	const result = await callCommandResult(() =>
-		commands.sidebarBrowserCommand(viewId, command),
-	);
-	if (result.status === "error") throw new Error(result.error.message);
-	return result.data;
+function browserCommand(viewId: string, command: SidebarBrowserCommand) {
+	return callCommand(() => commands.sidebarBrowserCommand(viewId, command));
 }
 
 function samePage(
@@ -75,7 +79,7 @@ export function SidebarBrowserPanel({
 	const [draft, setDraft] = useState<string>();
 	const [visible, setVisible] = useState(api.isVisible);
 	const [page, setPage] = useState<SidebarBrowserState | null>(null);
-	const [error, setError] = useState<string>();
+	const [error, setError] = useState<ApiError>();
 	const [invalidAddress, setInvalidAddress] = useState(false);
 	const railOpen = useUiStore(
 		(state) => state.rightSidebarOpen || state.rightRailSlidingOut,
@@ -200,7 +204,7 @@ export function SidebarBrowserPanel({
 				if (nextBounds) setBackdrop(null);
 			})()
 				.catch((failure: unknown) => {
-					if (!stopped) setError(errorText(failure));
+					if (!stopped) setError(toCommandError(failure));
 				})
 				.finally(() => {
 					pending = false;
@@ -263,7 +267,7 @@ export function SidebarBrowserPanel({
 	const send = (command: SidebarBrowserCommand) => {
 		void submit(command)
 			.then(applyPage)
-			.catch((failure: unknown) => setError(errorText(failure)));
+			.catch((failure: unknown) => setError(toCommandError(failure)));
 	};
 
 	return (
@@ -402,14 +406,26 @@ export function SidebarBrowserPanel({
 				{(!supported || !url || error) && (
 					<EmptyState className="h-full gap-2 px-4 text-center text-sm">
 						<Globe className="size-5 text-muted-foreground" aria-hidden />
-						<span>
-							{error ||
-								t(
-									supported
-										? "sidebarBrowser.address"
-										: "sidebarBrowser.desktopOnly",
-								)}
-						</span>
+						{error && isBrowserCookieError(error) ? (
+							<BrowserCookieRecovery
+								error={error}
+								viewId={api.id}
+								retry={() =>
+									setError((current) =>
+										current === error ? undefined : current,
+									)
+								}
+							/>
+						) : (
+							<span>
+								{error?.message ||
+									t(
+										supported
+											? "sidebarBrowser.address"
+											: "sidebarBrowser.desktopOnly",
+									)}
+							</span>
+						)}
 					</EmptyState>
 				)}
 			</div>
