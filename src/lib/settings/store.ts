@@ -869,7 +869,12 @@ function normalizeLibraryColumns(raw: unknown): LibraryColumnPref[] {
 	} else {
 		out.push(...saved);
 		for (const fallback of DEFAULT_LIBRARY_COLUMNS) {
-			if (!seen.has(fallback.key)) out.push({ ...fallback });
+			if (seen.has(fallback.key)) continue;
+			if (fallback.key === "resources")
+				out.splice(out.findIndex((c) => c.key === "title") + 1, 0, {
+					...fallback,
+				});
+			else out.push({ ...fallback });
 		}
 	}
 

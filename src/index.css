@@ -81,9 +81,23 @@
 	}
 }
 
+/* Presets override primary, but leave the built-in blue brand unchanged.
+ * Use Cartesian OKLab so neutral foregrounds with an explicit 0° hue
+ * do not pull the theme color toward red during interpolation. */
+:root:has(> head > #agentero-ui-theme)
+	:is([data-paper-resources], [data-paper-resource-menu]) {
+	--brand-surface: color-mix(in oklab, var(--primary) 12%, transparent);
+	--brand-ink: color-mix(in oklab, var(--primary) 82%, var(--foreground));
+	--brand-border: color-mix(in oklab, var(--primary) 28%, transparent);
+}
+
 /* Reading states keep their semantic blue and green across presets. */
-:root:not(.dark):has(> head > #agentero-ui-theme) [data-reading-status] {
+:root:not(.dark):has(> head > #agentero-ui-theme)
+	:is([data-reading-status], [data-paper-resources]) {
 	--success-ink: color-mix(in oklab, var(--success) 82%, var(--foreground));
+}
+
+:root:not(.dark):has(> head > #agentero-ui-theme) [data-reading-status] {
 	--brand-ink: color-mix(in oklab, var(--brand) 82%, var(--foreground));
 }
 

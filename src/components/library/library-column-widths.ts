@@ -13,7 +13,7 @@ function fixedWidth(column: LibraryColumnPref) {
 			? (column.widthRem ?? MIN_COLUMN_WIDTH_REM)
 			: PROGRESS_ICON_COL_REM;
 	}
-	return column.widthRem;
+	return column.widthRem ?? (column.key === "resources" ? 6.75 : undefined);
 }
 
 /** Explicit widths keep table-layout:fixed from redistributing saved widths. */

@@ -54,6 +54,12 @@ import {
 } from "@/components/library/library-folders";
 import { LibraryPaperRow } from "@/components/library/library-paper-row";
 import { LibraryPdfDropSurface } from "@/components/library/library-pdf-drop-surface";
+import {
+	canRepairLayout,
+	LibraryResourceFilter,
+	matchesResources,
+	type ResourceFilter,
+} from "@/components/library/library-resource-filter";
 import { LibraryRowMenu } from "@/components/library/library-row-menu";
 import {
 	buildPaperRow,
@@ -106,7 +112,7 @@ import {
 import { useDebouncedCallback } from "@/hooks/use-debounce";
 import { useUiScale } from "@/hooks/use-ui-scale";
 import { errorText } from "@/lib/core/error";
-import { dirnameOf } from "@/lib/core/path";
+import { dirnameOf, matchesVault } from "@/lib/core/path";
 import { cn } from "@/lib/core/utils";
 import type { PaperLibraryRow, PaperMetadata } from "@/lib/paper";
 import {
@@ -140,6 +146,11 @@ import {
 	loadReadingProgress,
 	readingProgressStore,
 } from "@/lib/paper/reading-progress-store";
+import {
+	paperResources,
+	refreshPaperResources,
+	resourceSummary,
+} from "@/lib/paper/resources";
 import { editablePaperTags, type PaperTag } from "@/lib/paper/tags";
 import {
 	forcePaperLayoutAnalysis,
@@ -162,7 +173,7 @@ import {
 } from "@/lib/shell/ui-store";
 import { joinVaultPath, vaultRelativePath } from "@/lib/vault";
 import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
-import { setTreeSelectedPath } from "@/lib/vault/store";
+import { currentVaultSession, setTreeSelectedPath } from "@/lib/vault/store";
 import {
 	installVaultUndoShortcut,
 	offerVaultUndo,
@@ -331,6 +342,11 @@ export function PapersLibrary({
 	const showTable = mode === "table";
 	const tree = useVaultStore((state) => (showCards ? state.tree : null));
 	const [sortKey, setSortKey] = useState<SortKey>("title");
+	const [resourceFilter, setResourceFilter] = useState<ResourceFilter>({});
+	const resourceFilterActive = Object.keys(resourceFilter).length > 0;
+	const resourceRows = useStore(paperResources, (s) =>
+		sortKey === "resources" || resourceFilterActive ? s.rows : null,
+	);
 	const [sortDir, setSortDir] = useState<SortDir>("asc");
 	/** Selected tag names for header filter (OR: paper matches if it has any). */
 	const [tagFilter, setTagFilter] = useState<string[]>([]);
@@ -371,7 +387,11 @@ export function PapersLibrary({
 
 	// Load the custom fields used by Paper Info for the active Library.
 	useEffect(() => {
-		if (active && vaultPath) void loadCustomProperties(vaultPath);
+		if (!active || !vaultPath) return;
+		void loadCustomProperties(vaultPath);
+		refreshPaperResources();
+		window.addEventListener("focus", refreshPaperResources);
+		return () => window.removeEventListener("focus", refreshPaperResources);
 	}, [active, vaultPath]);
 
 	// Reading progress is vault-wide and cheap; reload it whenever the Library
@@ -547,7 +567,11 @@ export function PapersLibrary({
 	const normalizedQuery = (inputValue ?? "").trim().toLocaleLowerCase();
 	const tagFilterSet = useMemo(() => new Set(tagFilter), [tagFilter]);
 	const tagFilterActive = tagFilterSet.size > 0;
-	const filtering = normalizedQuery.length > 0 || tagFilterActive;
+	const filtering =
+		normalizedQuery.length > 0 ||
+		tagFilterActive ||
+		resourceFilterActive ||
+		readingFilter !== "all";
 	const folders = useMemo(
 		() =>
 			tree && vaultPath && !filtering && onNavigateFolder
@@ -612,12 +636,39 @@ export function PapersLibrary({
 					readingFilter,
 			);
 		}
+		if (resourceFilterActive && resourceRows) {
+			filtered = filtered.filter(
+				({ paper }) =>
+					paper.type !== "html" &&
+					matchesResources(resourceRows.get(paper.path ?? ""), resourceFilter),
+			);
+		}
 		if (showCards && !filtering) {
 			filtered = filtered.filter(({ paper }) =>
 				paperIsInLibraryFolder(paper.path, scopePath),
 			);
 		}
-		const copy = [...filtered];
+		if (!showCards && sortKey === "resources" && resourceRows) {
+			const direction = sortDir === "asc" ? 1 : -1;
+			return filtered
+				.map((row) => {
+					const resource = resourceRows.get(row.paper.path ?? "");
+					return { row, summary: resource && resourceSummary(resource) };
+				})
+				.sort((a, b) => {
+					const left = a.summary,
+						right = b.summary;
+					if (!left || !right)
+						return Number(Boolean(right)) - Number(Boolean(left));
+					return (
+						direction *
+							(left.rank - right.rank || right.missing - left.missing) ||
+						comparePaperRows(a.row, b.row, "title", "asc")
+					);
+				})
+				.map(({ row }) => row);
+		}
+		const copy = filtered === indexedRows ? [...filtered] : filtered;
 		if (!showCards && sortKey === "progress") {
 			// Progress lives outside the cached row (it changes while reading),
 			// so it gets its own comparator over the live map.
@@ -645,6 +696,9 @@ export function PapersLibrary({
 		return copy;
 	}, [
 		indexedRows,
+		resourceFilter,
+		resourceFilterActive,
+		resourceRows,
 		normalizedQuery,
 		tagFilterSet,
 		readingFilter,
@@ -1079,8 +1133,9 @@ export function PapersLibrary({
 	);
 
 	const reanalyzePapersLayout = useCallback(
-		async (papers: PaperLibraryRow[]) => {
-			if (!vaultPath) return;
+		async (papers: PaperLibraryRow[], repairOnly = false) => {
+			const session = currentVaultSession();
+			if (!vaultPath || !matchesVault(session.vaultPath, vaultPath)) return;
 			const targets: PaperLibraryRow[] = [];
 			let missingPdf = 0;
 			for (const paper of papers) {
@@ -1098,7 +1153,13 @@ export function PapersLibrary({
 			let queued = 0;
 			let lastError: unknown = null;
 			for (const paper of targets) {
+				if (!session.isActive()) return;
 				if (!paper.path) continue;
+				if (
+					repairOnly &&
+					!canRepairLayout(paperResources.getState().rows.get(paper.path))
+				)
+					continue;
 				try {
 					await forcePaperLayoutAnalysis({
 						paperAbsPath: joinVaultPath(vaultPath, paper.path),
@@ -1819,6 +1880,16 @@ export function PapersLibrary({
 				onNavigateFolder={handleNavigateFolder}
 				drag={cardDrag}
 			>
+				{canEditMeta && !graphMode ? (
+					<LibraryResourceFilter
+						filters={resourceFilter}
+						onChange={setResourceFilter}
+						reading={readingFilter}
+						onReadingChange={setReadingFilter}
+						rows={rows}
+						onRepair={(papers) => void reanalyzePapersLayout(papers, true)}
+					/>
+				) : null}
 				{showCards && cardBackFields.hasAvailable ? (
 					<CardFieldsConfigurator fields={cardBackFields} />
 				) : null}

@@ -37,6 +37,7 @@ import {
 	paperSelectionKey,
 } from "@/components/library/library-selection";
 import { ReadingStatus } from "@/components/library/reading-status-icon";
+import { PaperResourceSummary } from "@/components/paper/paper-resource-summary";
 import { PaperTitle } from "@/components/paper/paper-title";
 import { Button } from "@/components/ui/button";
 import {
@@ -568,6 +569,7 @@ const PaperCard = memo(function PaperCard({
 	selected,
 	progress,
 	dateFormat,
+	shortDate,
 	selectedProperties,
 	showBacks,
 	flipSeq,
@@ -582,6 +584,7 @@ const PaperCard = memo(function PaperCard({
 	selected: boolean;
 	progress: PaperReadingProgress | undefined;
 	dateFormat: Intl.DateTimeFormat;
+	shortDate: Intl.DateTimeFormat;
 	selectedProperties: CustomProperty[];
 	showBacks: boolean;
 	flipSeq: number;
@@ -594,6 +597,7 @@ const PaperCard = memo(function PaperCard({
 	const paper = row.paper;
 	const title = paper.title?.trim() || paper.id;
 	const date = addedDate(paper.added_at);
+	const dateLabel = date ? dateFormat.format(date) : undefined;
 	const path =
 		vaultPath && paper.path && paper.has_pdf !== false
 			? joinVaultPath(vaultPath, paper.path)
@@ -662,6 +666,7 @@ const PaperCard = memo(function PaperCard({
 			onBlur={handleBlur}
 			className={cn(
 				cardSurfaceClass,
+				"flex flex-col",
 				"before:pointer-events-none before:absolute before:-inset-1.5 before:-z-1 before:rounded-2xl data-selected:before:bg-primary/15 motion-safe:before:transition-colors motion-safe:before:duration-(--motion-duration-fast)",
 				cardDrag && "cursor-grab active:cursor-grabbing",
 			)}
@@ -802,22 +807,29 @@ const PaperCard = memo(function PaperCard({
 					className={cn(cardTitleClass, "line-clamp-2")}
 				/>
 			</button>
-			<div className="mt-1 flex min-w-0 items-center justify-between gap-2">
-				<ReadingStatus
-					paper={paper}
-					progress={progress}
-					mode="card"
-					onToggleFinished={onToggleFinished}
-				/>
+			<div className="@container mt-auto flex min-w-0 items-center gap-1.5 pt-1">
+				<div className="flex shrink-0 items-center gap-0.5">
+					<ReadingStatus
+						paper={paper}
+						progress={progress}
+						mode="card"
+						onToggleFinished={onToggleFinished}
+					/>
+					{paper.path && paper.type !== "html" ? (
+						<PaperResourceSummary surface="card" path={paper.path} />
+					) : null}
+				</div>
 				{date ? (
 					<time
+						title={dateLabel}
 						dateTime={date.toISOString()}
 						className={cn(
 							cardCaptionClass,
-							"shrink-0 text-caption tabular-nums",
+							"ml-auto truncate text-caption tabular-nums",
 						)}
 					>
-						{dateFormat.format(date)}
+						<span className="hidden @[16rem]:inline">{dateLabel}</span>
+						<span className="@[16rem]:hidden">{shortDate.format(date)}</span>
 					</time>
 				) : null}
 			</div>
@@ -864,6 +876,14 @@ export function LibraryCardView({
 	const folderLabelId = useId();
 	const dateFormat = useMemo(
 		() => new Intl.DateTimeFormat(i18n.language, { dateStyle: "medium" }),
+		[i18n.language],
+	);
+	const shortDate = useMemo(
+		() =>
+			new Intl.DateTimeFormat(i18n.language, {
+				month: "short",
+				day: "numeric",
+			}),
 		[i18n.language],
 	);
 	const localVaultPath =
@@ -1051,6 +1071,7 @@ export function LibraryCardView({
 								onSelect={onSelect}
 								onToggleFinished={onToggleFinished}
 								dateFormat={dateFormat}
+								shortDate={shortDate}
 								onPaperClick={onPaperClick}
 							/>
 						))}

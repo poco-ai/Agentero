@@ -24,6 +24,7 @@ import {
 } from "@/components/library/library-row-utils";
 import { ReadingTitleHeat } from "@/components/library/reading-heatmap";
 import { ReadingStatus } from "@/components/library/reading-status-icon";
+import { PaperResourceSummary } from "@/components/paper/paper-resource-summary";
 import { PaperTitle } from "@/components/paper/paper-title";
 import {
 	Tooltip,
@@ -333,6 +334,18 @@ export const COLUMN_META = {
 				</CopyTd>
 			);
 		},
+	},
+	resources: {
+		labelKey: "resources.title",
+		widthWeight: 8,
+		headerClassName: "min-w-20",
+		render: (p) => (
+			<td className="px-1">
+				{p.path && p.type !== "html" ? (
+					<PaperResourceSummary surface="list" path={p.path} />
+				) : null}
+			</td>
+		),
 	},
 	progress: {
 		labelKey: "papersLibrary.progressHeader",

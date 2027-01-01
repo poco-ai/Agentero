@@ -1002,6 +1002,7 @@ fn normalize_reconciles_library_columns() {
         vec![
             "progress",
             "title",
+            "resources",
             "date",
             "prop:test_prop",
             "authors",

@@ -49,6 +49,7 @@ describe("library column settings migration", () => {
 		expect(migrated.map((c) => c.key)).toEqual([
 			"progress",
 			"title",
+			"resources",
 			"authors",
 			"date",
 			"publication",

@@ -842,6 +842,7 @@ pub(super) fn default_pdf_highlight_palette() -> String {
 pub(super) const LIBRARY_COLUMN_KEYS: &[&str] = &[
     "progress",
     "title",
+    "resources",
     "authors",
     "date",
     "publication",
