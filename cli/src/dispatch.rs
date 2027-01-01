@@ -1,5 +1,5 @@
 use crate::commands::{
-    desktop, doctor, export, import, layout, mcp, paper, sync, translate, vault, writing,
+    desktop, doctor, export, import, layout, mcp, paper, sync, translate, vault, workflow, writing,
 };
 use crate::error::{CliError, ExitCode};
 use crate::interface::{Decode, Operation};
@@ -187,6 +187,13 @@ pub async fn run(op: &Operation, a: Value, g: &GlobalOpts) -> Result<Value, CliE
         None
     };
     if desktop::turn_token().is_some() && !op.path.starts_with("app ") {
+        if op.path.starts_with("workflow ") || op.path.starts_with("job ") {
+            return Err(CliError::new(
+                "scope_denied",
+                "workflow and job commands are not available inside a hosted desktop turn",
+                ExitCode::NeedsConfirmation,
+            ));
+        }
         desktop::validate_hosted_vault(g)?;
         if let Some(tool) = op.tool {
             let export_output = string(&a, "output").unwrap_or("-").to_owned();
@@ -267,6 +274,108 @@ pub async fn run(op: &Operation, a: Value, g: &GlobalOpts) -> Result<Value, CliE
         | NativeCommand::AppClose
         | NativeCommand::AppWindow
         | NativeCommand::AppPresent => desktop::run(op.path, a, g).await,
+        NativeCommand::WorkflowAnalyze => {
+            let mut body = json!({ "paper": required(&a, "paper")? });
+            if a["refresh"] == true {
+                body["refresh"] = json!(true);
+            }
+            workflow::submit(
+                "workflow analyze",
+                body,
+                a["async"] == true,
+                a["timeout"].as_u64(),
+                g,
+            )
+            .await
+        }
+        NativeCommand::WorkflowTranslate => {
+            let mut body = json!({ "paper": required(&a, "paper")? });
+            if a["refresh"] == true {
+                body["refresh"] = json!(true);
+            }
+            workflow::submit(
+                "workflow translate",
+                body,
+                a["async"] == true,
+                a["timeout"].as_u64(),
+                g,
+            )
+            .await
+        }
+        NativeCommand::WorkflowReview => workflow::review(&a, g).await,
+        NativeCommand::WorkflowDeepRead => {
+            workflow::submit(
+                "workflow deep-read",
+                json!({ "paper": required(&a, "paper")? }),
+                a["async"] == true,
+                a["timeout"].as_u64(),
+                g,
+            )
+            .await
+        }
+        NativeCommand::WorkflowScanCiting => {
+            workflow::submit(
+                "workflow scan-citing",
+                json!({}),
+                a["async"] == true,
+                a["timeout"].as_u64(),
+                g,
+            )
+            .await
+        }
+        NativeCommand::WorkflowRefresh => {
+            let papers = strings(&a, "papers");
+            let all = a["all"] == true;
+            if all == !papers.is_empty() {
+                return Err(CliError::usage("specify either paper targets or --all"));
+            }
+            if all
+                && !crate::prompt::confirm(
+                    g,
+                    "Refresh metadata for all papers in the vault?",
+                    false,
+                )?
+            {
+                return Err(CliError::needs_confirmation(
+                    "whole-vault refresh cancelled; pass --yes to confirm non-interactively",
+                ));
+            }
+            let mut body = json!({
+                "all": all,
+                "citations_only": a["citations_only"] == true,
+            });
+            if !all {
+                body["papers"] = json!(papers);
+            }
+            workflow::submit(
+                "workflow refresh",
+                body,
+                a["async"] == true,
+                a["timeout"].as_u64(),
+                g,
+            )
+            .await
+        }
+        NativeCommand::WorkflowCheckCitations => {
+            let mut body = json!({ "tex": required(&a, "tex")? });
+            if a["refresh"] == true {
+                body["refresh"] = json!(true);
+            }
+            workflow::submit(
+                "workflow check-citations",
+                body,
+                a["async"] == true,
+                a["timeout"].as_u64(),
+                g,
+            )
+            .await
+        }
+        NativeCommand::JobList => workflow::job_list(a, g).await,
+        NativeCommand::JobStatus => workflow::job_status(a, g).await,
+        NativeCommand::JobWait => {
+            workflow::wait_job(required(&a, "id")?, a["timeout"].as_u64(), g).await
+        }
+        NativeCommand::JobCancel => workflow::job_cancel(a, g).await,
         NativeCommand::VaultCreate => {
             vault::create_new(Path::new(required(&a, "directory")?), string(&a, "name"), g)
         }

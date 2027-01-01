@@ -85,6 +85,8 @@ pub async fn run(route: &str, args: Value, globals: &GlobalOpts) -> Result<Value
     };
     let vault = if token.is_some()
         || matches!(route, "app open" | "app split")
+        || route.starts_with("job ")
+        || route.starts_with("workflow ")
         || globals.vault_flag.is_some()
     {
         Some(resolve_vault(globals)?)

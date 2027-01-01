@@ -88,7 +88,8 @@ impl OpSpec {
         matches!(
             self.id.as_str(),
             "vault.create" | "paper.copy" | "mcp.serve"
-        )
+        ) || self.id.starts_with("workflow.")
+            || self.id.starts_with("job.")
     }
 }
 
