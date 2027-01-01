@@ -18,7 +18,7 @@ import {
 	useSyncExternalStore,
 } from "react";
 import { Trans, useTranslation } from "react-i18next";
-import { callCommandResult } from "@/lib/platform/ipc";
+import { type ApiError, callCommand, toCommandError } from "@/lib/platform/ipc";
 
 function SiteFavicon({ domain }: { domain: string }) {
 	const [failed, setFailed] = useState(false);
@@ -72,12 +72,85 @@ import {
 
 const COOKIE_EDITOR_EXTENSION_ID = "dhdfnoenjedcedipmdoeibpnmpojjpce";
 
-async function cookieCommand(viewId: string, command: BrowserCookieCommand) {
-	const result = await callCommandResult(() =>
+function cookieCommand(viewId: string, command: BrowserCookieCommand) {
+	return callCommand(() =>
 		commands.sidebarBrowserCookieCommand(viewId, command),
 	);
-	if (result.status === "error") throw new Error(result.error.message);
-	return result.data;
+}
+
+export function isBrowserCookieError(error: ApiError) {
+	return (
+		error.code === "browser_cookie_snapshot_unavailable" ||
+		error.code === "browser_cookie_key_unavailable"
+	);
+}
+
+export function BrowserCookieRecovery({
+	error,
+	viewId,
+	retry,
+}: {
+	error: ApiError;
+	viewId: string;
+	retry: () => void;
+}) {
+	const { t } = useTranslation(["app", "common"]);
+	const [busy, setBusy] = useState(false);
+	const recoverable = error.code === "browser_cookie_snapshot_unavailable";
+	async function recover() {
+		if (busy || !recoverable) return;
+		setBusy(true);
+		try {
+			await cookieCommand(viewId, { kind: "recover" });
+			retry();
+		} catch (failure) {
+			const blocked =
+				toCommandError(failure).code === "browser_cookie_key_unavailable";
+			notifyError(
+				t(
+					blocked
+						? "sidebarBrowser.keyUnavailable"
+						: "sidebarBrowser.backupFailed",
+				),
+			);
+		} finally {
+			setBusy(false);
+		}
+	}
+	return (
+		<div className="flex max-w-xs flex-col gap-3 text-xs text-muted-foreground">
+			<p role="status" className="leading-relaxed">
+				{t(
+					recoverable
+						? "sidebarBrowser.snapshotUnavailable"
+						: "sidebarBrowser.keyUnavailable",
+				)}
+			</p>
+			<div className="flex flex-wrap justify-center gap-2">
+				<Button
+					type="button"
+					variant="outline"
+					size="sm"
+					disabled={busy}
+					onClick={retry}
+				>
+					{t("common:tryAgain")}
+				</Button>
+				{recoverable && (
+					<Button
+						type="button"
+						variant="outline"
+						size="sm"
+						disabled={busy}
+						onClick={() => void recover()}
+					>
+						{busy && <LoaderCircle className="animate-spin" aria-hidden />}
+						{t("sidebarBrowser.backupAndRestart")}
+					</Button>
+				)}
+			</div>
+		</div>
+	);
 }
 
 export function SidebarBrowserCookies({
@@ -105,6 +178,7 @@ export function SidebarBrowserCookies({
 	const [busy, setBusy] = useState(false);
 	const [sites, setSites] = useState<BrowserCookieDomain[] | null>(null);
 	const [listing, setListing] = useState(false);
+	const [restoreError, setRestoreError] = useState<ApiError>();
 	const listGeneration = useRef(0);
 	const refreshSites = useCallback(async () => {
 		if (presentation !== "settings") return;
@@ -116,13 +190,22 @@ export function SidebarBrowserCookies({
 				mounted.current &&
 				generation === listGeneration.current &&
 				result.kind === "sites"
-			)
+			) {
+				setRestoreError(undefined);
 				setSites(result.data);
+			}
 		} catch (error) {
-			if (mounted.current && generation === listGeneration.current)
+			if (!mounted.current || generation !== listGeneration.current) return;
+			const failure = toCommandError(error);
+			setSites(null);
+			if (isBrowserCookieError(failure)) {
+				setRestoreError(failure);
+			} else {
+				setRestoreError(undefined);
 				notifyError(t("sidebarBrowser.cookieFailed"), {
 					description: errorText(error),
 				});
+			}
 		} finally {
 			if (mounted.current && generation === listGeneration.current)
 				setListing(false);
@@ -395,7 +478,7 @@ export function SidebarBrowserCookies({
 								type="button"
 								variant="outline"
 								size="sm"
-								disabled={importing}
+								disabled={importing || Boolean(restoreError)}
 								onClick={() => void pick()}
 							>
 								{importing ? (
@@ -420,7 +503,15 @@ export function SidebarBrowserCookies({
 					<p className="px-3.5 py-2 text-xs text-muted-foreground">
 						{t("settings:general.browser.persistence")}
 					</p>
-					{sites?.length ? (
+					{restoreError ? (
+						<div className="flex justify-center border-(--hairline) border-t p-4 text-center">
+							<BrowserCookieRecovery
+								error={restoreError}
+								viewId={viewId}
+								retry={() => void refreshSites()}
+							/>
+						</div>
+					) : sites?.length ? (
 						<ScrollArea className="max-h-60 border-(--hairline) border-t [&_[data-slot=scroll-area-viewport]]:max-h-60">
 							<ul
 								aria-label={t("settings:general.browser.sites")}

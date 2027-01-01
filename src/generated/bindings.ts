@@ -2752,7 +2752,7 @@ export type BrowserAnnotationViewport = {
 	height: number | null,
 };
 
-export type BrowserCookieCommand = { kind: "pick"; title: string } | { kind: "import"; id: string; token: string; domains: string[] } | { kind: "discard"; token: string } | { kind: "list" } | { kind: "importStatus" } | { kind: "cancelImport"; id: string } | { kind: "clearDomain"; domain: string } | { kind: "clearSite" } | { kind: "clearAll" } | { kind: "reset" };
+export type BrowserCookieCommand = { kind: "pick"; title: string } | { kind: "import"; id: string; token: string; domains: string[] } | { kind: "discard"; token: string } | { kind: "list" } | { kind: "importStatus" } | { kind: "cancelImport"; id: string } | { kind: "clearDomain"; domain: string } | { kind: "clearSite" } | { kind: "clearAll" } | { kind: "recover" } | { kind: "reset" };
 
 export type BrowserCookieDomain = {
 	domain: string,
@@ -2780,7 +2780,7 @@ export type BrowserCookieResult_Deserialize = { kind: "preview"; data?: BrowserC
 	failed: number,
 } } | { kind: "cleared"; data: {
 	removed: number,
-} } | { kind: "reset" } | { kind: "discarded" } | { kind: "importStatus"; data: {
+} } | { kind: "reset" } | { kind: "recovered" } | { kind: "discarded" } | { kind: "importStatus"; data: {
 	id?: string | null,
 	importing: boolean,
 	done: number,
@@ -2794,7 +2794,7 @@ export type BrowserCookieResult_Serialize = { kind: "preview"; data: BrowserCook
 	failed: number,
 } } | { kind: "cleared"; data: {
 	removed: number,
-} } | { kind: "reset" } | { kind: "discarded" } | { kind: "importStatus"; data: {
+} } | { kind: "reset" } | { kind: "recovered" } | { kind: "discarded" } | { kind: "importStatus"; data: {
 	id: string | null,
 	importing: boolean,
 	done: number,

@@ -1,5 +1,6 @@
 //! Host-only browser credentials. Neither records nor ciphertext are IPC types.
 use super::cookie_file::{ImportedCookie, MAX_COOKIE_ROWS, MAX_FILE_BYTES};
+use crate::core::error::CommandError;
 use crypto_box::{
     aead::{Aead, AeadCore, OsRng},
     SalsaBox, SecretKey,
@@ -8,16 +9,17 @@ use serde::{Deserialize, Serialize};
 use std::{
     collections::{BTreeMap, BTreeSet},
     io::{Read, Write},
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::Arc,
 };
 use tauri::{Manager, WebviewWindow};
 
-const SERVICE: &str = "app.agentero.preview-cookies";
+const LEGACY_SERVICE: &str = "app.agentero.preview-cookies";
 const ACCOUNT: &str = "snapshot-key-v1";
 const HEADER: &[u8] = b"AGCOOKIE\x01";
 const CORRUPT: &str =
     "Browser cookie snapshot is damaged or its key has changed; it was not overwritten";
+const MISSING: &str = "Browser cookie key is missing; the encrypted snapshot was not overwritten";
 const KEY_ERROR: &str = "Cannot access the browser cookie key in the system credential store";
 const WRITE_ERROR: &str = "Could not persist encrypted browser cookies";
 
@@ -88,6 +90,7 @@ struct Snapshot {
 
 struct Disk {
     path: PathBuf,
+    service: String,
     // The credential store is only touched once there is a snapshot to protect
     // or new cookies to persist; listing an empty store must not ask for access.
     cipher: Option<SalsaBox>,
@@ -126,54 +129,112 @@ fn decrypt(cipher: &SalsaBox, bytes: &[u8]) -> Result<Snapshot, String> {
     Ok(snapshot)
 }
 
+fn read_key(service: &str) -> Result<Option<SecretKey>, String> {
+    let entry = keyring::Entry::new(service, ACCOUNT).map_err(|_| KEY_ERROR)?;
+    match entry.get_password() {
+        Ok(key) => {
+            let bytes: [u8; 32] = hex::decode(key)
+                .map_err(|_| KEY_ERROR)?
+                .try_into()
+                .map_err(|_| KEY_ERROR)?;
+            Ok(Some(SecretKey::from(bytes)))
+        }
+        Err(keyring::Error::NoEntry) => Ok(None),
+        Err(_) => Err(KEY_ERROR.into()),
+    }
+}
+
+fn write_key(service: &str, key: &SecretKey) -> Result<(), String> {
+    keyring::Entry::new(service, ACCOUNT)
+        .and_then(|entry| entry.set_password(&hex::encode(key.to_bytes())))
+        .map_err(|_| KEY_ERROR.into())
+}
+
+fn restore(service: &str, bytes: &[u8]) -> Result<(SalsaBox, Snapshot), String> {
+    let scoped = read_key(service)?;
+    let migrate = scoped.is_none();
+    let key = match scoped {
+        Some(key) => key,
+        None => read_key(LEGACY_SERVICE)?.ok_or(MISSING)?,
+    };
+    let cipher = SalsaBox::new(&key.public_key(), &key);
+    let snapshot = decrypt(&cipher, bytes)?;
+    // Only adopt a legacy key after this profile's snapshot authenticated.
+    // Other builds may still depend on the original credential.
+    if migrate {
+        write_key(service, &key)?;
+    }
+    Ok((cipher, snapshot))
+}
+
+fn read_snapshot(path: &Path) -> Result<Option<Vec<u8>>, String> {
+    let file = match std::fs::File::open(path) {
+        Ok(file) => file,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(_) => return Err("Cannot read encrypted browser cookies".into()),
+    };
+    let mut bytes = Vec::new();
+    file.take((MAX_FILE_BYTES + 1) as u64)
+        .read_to_end(&mut bytes)
+        .map_err(|_| "Cannot read encrypted browser cookies")?;
+    // Bad headers do not require reading the system credential store.
+    if bytes.len() > MAX_FILE_BYTES || !bytes.starts_with(HEADER) {
+        return Err(CORRUPT.into());
+    }
+    Ok(Some(bytes))
+}
+
+fn load_error(error: String) -> CommandError {
+    let code = match error.as_str() {
+        CORRUPT | MISSING => "browser_cookie_snapshot_unavailable",
+        KEY_ERROR => "browser_cookie_key_unavailable",
+        _ => return error.into(),
+    };
+    CommandError::new(code, error)
+}
+
 impl Store {
-    pub async fn load(window: &WebviewWindow) -> Result<Self, String> {
+    pub async fn load(window: &WebviewWindow) -> Result<Self, CommandError> {
+        Self::open(window, false).await
+    }
+
+    pub async fn recover(window: &WebviewWindow) -> Result<Self, CommandError> {
+        Self::open(window, true).await
+    }
+
+    async fn open(window: &WebviewWindow, backup_unreadable: bool) -> Result<Self, CommandError> {
+        // Tauri isolates app_data_dir by identifier. Keep the key in the same scope.
+        let service = format!("{LEGACY_SERVICE}.{}", window.config().identifier);
         let path = window
             .path()
             .app_data_dir()
             .map_err(|_| "Browser cookie directory is unavailable")?
             .join("preview-cookies.bin");
         tauri::async_runtime::spawn_blocking(move || {
-            let bytes = match std::fs::File::open(&path) {
-                Ok(file) => {
-                    let mut bytes = Vec::new();
-                    file.take((MAX_FILE_BYTES + 1) as u64)
-                        .read_to_end(&mut bytes)
-                        .map_err(|_| "Cannot read encrypted browser cookies")?;
-                    if bytes.len() > MAX_FILE_BYTES {
-                        return Err(CORRUPT.into());
-                    }
-                    Some(bytes)
+            // Recheck under STATE before acting on a recovery click. Another
+            // window may have recovered the store, or access may be back.
+            let restored = read_snapshot(&path)
+                .and_then(|bytes| bytes.map(|bytes| restore(&service, &bytes)).transpose());
+            let (cipher, snapshot) = match restored {
+                Ok(Some((cipher, snapshot))) => (Some(cipher), snapshot),
+                Ok(None) => (None, Snapshot::default()),
+                Err(error) if backup_unreadable && matches!(error.as_str(), CORRUPT | MISSING) => {
+                    // Keep the original ciphertext in the same private directory.
+                    // Never move the snapshot on an I/O or credential access error.
+                    let backup = path.with_file_name(format!(
+                        "preview-cookies-backup-{}.bin",
+                        uuid::Uuid::new_v4()
+                    ));
+                    std::fs::rename(&path, backup)
+                        .map_err(|_| "Could not back up the browser cookie snapshot")?;
+                    (None, Snapshot::default())
                 }
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
-                Err(_) => return Err("Cannot read encrypted browser cookies".into()),
-            };
-            let (cipher, snapshot) = match bytes {
-                Some(bytes) => {
-                    let entry = keyring::Entry::new(SERVICE, ACCOUNT).map_err(|_| KEY_ERROR)?;
-                    let key = match entry.get_password() {
-                        Ok(key) => {
-                            let bytes: [u8; 32] = hex::decode(key)
-                                .map_err(|_| KEY_ERROR)?
-                                .try_into()
-                                .map_err(|_| KEY_ERROR)?;
-                            SecretKey::from(bytes)
-                        }
-                        Err(keyring::Error::NoEntry) => return Err(
-                            "Browser cookie key is missing; the encrypted snapshot was not overwritten"
-                                .into(),
-                        ),
-                        Err(_) => return Err(KEY_ERROR.into()),
-                    };
-                    let cipher = SalsaBox::new(&key.public_key(), &key);
-                    let snapshot = decrypt(&cipher, &bytes)?;
-                    (Some(cipher), snapshot)
-                }
-                None => (None, Snapshot::default()),
+                Err(error) => return Err(error),
             };
             Ok(Self {
                 disk: Arc::new(Disk {
                     path,
+                    service,
                     cipher,
                 }),
                 snapshot,
@@ -184,6 +245,7 @@ impl Store {
         })
         .await
         .map_err(|_| KEY_ERROR.to_owned())?
+        .map_err(load_error)
     }
 
     pub fn cookies(&self) -> Result<Vec<ImportedCookie>, String> {
@@ -263,18 +325,24 @@ impl Store {
         if self.disk.cipher.is_none() {
             // First real save: create the snapshot key only now, so browsing,
             // importing or opening settings without cookies never touches it.
-            let key = tauri::async_runtime::spawn_blocking(|| {
-                let entry = keyring::Entry::new(SERVICE, ACCOUNT).map_err(|_| KEY_ERROR)?;
+            let disk = self.disk.clone();
+            let key = tauri::async_runtime::spawn_blocking(move || {
+                if let Some(key) = read_key(&disk.service)? {
+                    return Ok(key);
+                }
+                // Never create a replacement key if a snapshot appeared since load.
+                if disk.path.try_exists().map_err(|_| WRITE_ERROR)? {
+                    return Err(MISSING.to_owned());
+                }
                 let key = SecretKey::generate(&mut OsRng);
-                entry
-                    .set_password(&hex::encode(key.to_bytes()))
-                    .map_err(|_| KEY_ERROR)?;
-                Ok::<_, String>(key)
+                write_key(&disk.service, &key)?;
+                Ok(key)
             })
             .await
             .map_err(|_| KEY_ERROR.to_owned())??;
             self.disk = Arc::new(Disk {
                 path: self.disk.path.clone(),
+                service: self.disk.service.clone(),
                 cipher: Some(SalsaBox::new(&key.public_key(), &key)),
             });
         }
@@ -282,19 +350,8 @@ impl Store {
         tauri::async_runtime::spawn_blocking(move || {
             let cipher = disk.cipher.as_ref().ok_or_else(|| KEY_ERROR.to_owned())?;
             // Detect an externally damaged/replaced snapshot before overwriting it.
-            match std::fs::File::open(&disk.path) {
-                Ok(file) => {
-                    let mut bytes = Vec::new();
-                    file.take((MAX_FILE_BYTES + 1) as u64)
-                        .read_to_end(&mut bytes)
-                        .map_err(|_| CORRUPT)?;
-                    if bytes.len() > MAX_FILE_BYTES {
-                        return Err(CORRUPT.into());
-                    }
-                    decrypt(cipher, &bytes)?;
-                }
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-                Err(_) => return Err(CORRUPT.into()),
+            if let Some(bytes) = read_snapshot(&disk.path)? {
+                decrypt(cipher, &bytes)?;
             }
             let nonce = SalsaBox::generate_nonce(&mut OsRng);
             let ciphertext = cipher
@@ -362,6 +419,7 @@ pub(super) fn test_encrypted_roundtrip() {
     let mut store = Store {
         disk: Arc::new(Disk {
             path: PathBuf::new(),
+            service: String::new(),
             cipher: Some(cipher),
         }),
         snapshot: restored,

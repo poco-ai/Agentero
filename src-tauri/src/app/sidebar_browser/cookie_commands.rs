@@ -25,6 +25,7 @@ pub enum BrowserCookieCommand {
     },
     ClearSite,
     ClearAll,
+    Recover,
     Reset,
 }
 
@@ -65,6 +66,7 @@ pub enum BrowserCookieResult {
         removed: usize,
     },
     Reset,
+    Recovered,
     Discarded,
     ImportStatus {
         id: Option<String>,
@@ -83,9 +85,7 @@ pub async fn sidebar_browser_cookie_command(
 ) -> Result<BrowserCookieResult, crate::core::error::CommandError> {
     #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
     {
-        desktop::execute(window, view_id, command)
-            .await
-            .map_err(Into::into)
+        desktop::execute(window, view_id, command).await
     }
     #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
     {
@@ -106,6 +106,7 @@ pub(super) mod desktop {
         apply_browser_native, cookie_file, cookie_native, cookie_store, ensure_session, native,
         SidebarBrowserCommand,
     };
+    use crate::core::error::CommandError;
     use std::{
         collections::{BTreeMap, BTreeSet, HashMap, HashSet},
         io::Read,
@@ -195,7 +196,7 @@ pub(super) mod desktop {
     pub(crate) async fn ready(
         window: &WebviewWindow,
         state: &mut Option<cookie_store::Store>,
-    ) -> Result<String, String> {
+    ) -> Result<String, CommandError> {
         if state.is_none() {
             *state = Some(cookie_store::Store::load(window).await?);
         }
@@ -203,7 +204,7 @@ pub(super) mod desktop {
             .as_mut()
             .ok_or("Browser cookie store is unavailable")?;
         if let Some(error) = store.background_error.take() {
-            return Err(error);
+            return Err(error.into());
         }
         let id = ensure_session(window).await?;
         if store.hydrated.as_ref() != Some(&id) {
@@ -276,7 +277,7 @@ pub(super) mod desktop {
         window: WebviewWindow,
         view_id: String,
         command: BrowserCookieCommand,
-    ) -> Result<BrowserCookieResult, String> {
+    ) -> Result<BrowserCookieResult, CommandError> {
         if matches!(command, BrowserCookieCommand::ImportStatus) {
             let current = progress();
             return Ok(BrowserCookieResult::ImportStatus {
@@ -297,6 +298,12 @@ pub(super) mod desktop {
         }
         let label = window.label().to_owned();
         let mut state = cookie_store::STATE.lock().await;
+        if matches!(command, BrowserCookieCommand::Recover) {
+            if state.is_none() {
+                *state = Some(cookie_store::Store::recover(&window).await?);
+            }
+            return Ok(BrowserCookieResult::Recovered);
+        }
         if matches!(command, BrowserCookieCommand::List) {
             if state.is_none() {
                 *state = Some(cookie_store::Store::load(&window).await?);
@@ -411,6 +418,7 @@ pub(super) mod desktop {
             .ok_or("Browser cookie store is unavailable")?;
         match command {
             BrowserCookieCommand::List
+            | BrowserCookieCommand::Recover
             | BrowserCookieCommand::ImportStatus
             | BrowserCookieCommand::CancelImport { .. } => unreachable!(),
             BrowserCookieCommand::Import { id, token, domains } => {
@@ -535,7 +543,7 @@ pub(super) mod desktop {
                     },
                 );
                 if let Some(error) = failure {
-                    return Err(error);
+                    return Err(error.into());
                 }
                 Ok(BrowserCookieResult::Imported {
                     imported,
@@ -582,7 +590,7 @@ pub(super) mod desktop {
                         if let Err(save_error) = saved {
                             store.background_error = Some(save_error);
                         }
-                        return Err(error);
+                        return Err(error.into());
                     }
                 };
                 saved?;
