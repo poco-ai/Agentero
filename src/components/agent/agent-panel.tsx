@@ -61,6 +61,8 @@ import {
 	useAgentSessionStore,
 } from "@/hooks/use-agent-scope";
 import { useMessageSelectionStore } from "@/hooks/use-app-stores";
+import { useStableCallback } from "@/hooks/use-stable-callback";
+import type { PromptImage } from "@/lib/agent";
 import { type AgentOption, SUGGESTION_WORKFLOW } from "@/lib/agent/chat-state";
 import {
 	extractLeadingSlashCommand,
@@ -458,10 +460,10 @@ export const AgentPanel = memo(function AgentPanel({
 		[setFastEnabled],
 	);
 
-	// Workspace home for a conversation that has not started. The panel
-	// re-renders on every keystroke and `options` is rebuilt each time, so the
-	// home element is memoized on content-keyed props: typing in the composer
-	// must not re-render it (and its heatmap) or the memoized transcript.
+	// Workspace home for a conversation that has not started. `options` is
+	// rebuilt by every registry / catalog refresh, so the home element is
+	// memoized on content-keyed props: a refresh with the same rows must not
+	// re-render it (and its heatmap) or the memoized transcript.
 	const optionsKey = JSON.stringify(
 		options.map((option) => [
 			option.key,
@@ -566,26 +568,48 @@ export const AgentPanel = memo(function AgentPanel({
 			/>
 		) : null;
 
-	const composerConfig = (
-		<AgentConfigBarMemo
-			modelSelectorOpen={modelSelectorOpen}
-			onModelSelectorOpenChange={setModelSelectorOpen}
-			models={models}
-			groupedModels={groupedModels}
-			modelId={modelId}
-			selectedModelName={selectedModelName}
-			favoriteIds={favoriteIds}
-			warming={warming}
-			onPickModel={handlePickModel}
-			onToggleFavorite={toggleFavorite}
-			effortOptions={effortOptions}
-			reasoningEffort={reasoningEffort}
-			onReasoningEffortChange={pickReasoningEffort}
-			fastAvailable={fastAvailable}
-			fastEnabled={fastEnabled}
-			onFastEnabledToggle={toggleFastEnabled}
-			usage={activeUsage ?? null}
-		/>
+	// Passed to the memoized composer, so the element itself must be stable.
+	const composerConfig = useMemo(
+		() => (
+			<AgentConfigBarMemo
+				modelSelectorOpen={modelSelectorOpen}
+				onModelSelectorOpenChange={setModelSelectorOpen}
+				models={models}
+				groupedModels={groupedModels}
+				modelId={modelId}
+				selectedModelName={selectedModelName}
+				favoriteIds={favoriteIds}
+				warming={warming}
+				onPickModel={handlePickModel}
+				onToggleFavorite={toggleFavorite}
+				effortOptions={effortOptions}
+				reasoningEffort={reasoningEffort}
+				onReasoningEffortChange={pickReasoningEffort}
+				fastAvailable={fastAvailable}
+				fastEnabled={fastEnabled}
+				onFastEnabledToggle={toggleFastEnabled}
+				usage={activeUsage ?? null}
+			/>
+		),
+		[
+			activeUsage,
+			effortOptions,
+			fastAvailable,
+			fastEnabled,
+			favoriteIds,
+			groupedModels,
+			handlePickModel,
+			modelId,
+			modelSelectorOpen,
+			models,
+			pickReasoningEffort,
+			reasoningEffort,
+			selectedModelName,
+			setModelSelectorOpen,
+			toggleFastEnabled,
+			toggleFavorite,
+			warming,
+		],
 	);
 
 	const sessionHeader =
@@ -658,10 +682,125 @@ export const AgentPanel = memo(function AgentPanel({
 		onFastEnabledToggle: toggleFastEnabled,
 		onToggleDock: floating ? onToggleDock : undefined,
 	});
-	const dockRightControls =
-		bottomDock && activeUsage && activeUsage.size > 0 ? (
-			<ComposerContextMeter usage={activeUsage} />
-		) : null;
+	const dockRightControls = useMemo(
+		() =>
+			bottomDock && activeUsage && activeUsage.size > 0 ? (
+				<ComposerContextMeter usage={activeUsage} />
+			) : null,
+		[activeUsage, bottomDock],
+	);
+
+	const handleComposerTextChange = useCallback(
+		(text: string) => {
+			onComposerTextChangeFromUser(text);
+			setComposerMenuDismissed(false);
+			setMentionActiveIndex(0);
+			setSkillActiveIndex(0);
+			setSlashActiveIndex(0);
+		},
+		[
+			onComposerTextChangeFromUser,
+			setComposerMenuDismissed,
+			setMentionActiveIndex,
+			setSkillActiveIndex,
+			setSlashActiveIndex,
+		],
+	);
+	const handleDismissComposerMenu = useCallback(
+		() => setComposerMenuDismissed(true),
+		[setComposerMenuDismissed],
+	);
+	const handleComposerSubmit = useStableCallback(
+		async (text: string, images?: PromptImage[]) => {
+			const fork = extractLeadingSlashCommand(text, "fork");
+			if (fork.matched) {
+				await actions.handleForkSession();
+				onComposerTextChangeFromUser(fork.restRaw);
+				return;
+			}
+			const review = extractLeadingSlashCommand(text, "paper-review");
+			if (review.matched) {
+				void preparePaperReview({
+					focus: formatSwarmInput(review.restRaw, t),
+					agentId: selectedAgentId,
+					modelId,
+					session: reviewSession,
+					onOpen: () => onComposerTextChangeFromUser(""),
+				});
+				return;
+			}
+			const swarm = extractLeadingSlashCommand(text, "swarm");
+			if (swarm.matched) {
+				const goal = formatSwarmInput(swarm.restRaw, t);
+				const handled = await swarmBridge.handleSwarmSlashCommand(goal, {
+					rawMarkup: text,
+				});
+				if (handled) {
+					onComposerTextChangeFromUser("");
+				} else if (!goal) {
+					onComposerTextChangeFromUser("/swarm ");
+					setComposerMenuDismissed(true);
+					composerInputRef.current?.focusAtEnd();
+				}
+				return;
+			}
+			const swarmFollowUp = swarmBridge.canHandleFollowUp
+				? formatSwarmInput(text, t)
+				: "";
+			if (
+				swarmBridge.canHandleFollowUp &&
+				swarmFollowUp.length > 0 &&
+				(!images || images.length === 0)
+			) {
+				const ok = await swarmBridge.handleSwarmFollowUp(swarmFollowUp, {
+					rawMarkup: text,
+				});
+				if (ok) {
+					onComposerTextChangeFromUser("");
+				}
+				return;
+			}
+			if (switchingRef.current || submittingRef.current) {
+				// Keep PromptInput attachments when the submit is rejected.
+				throw new Error("composer busy");
+			}
+			const ok = await submitComposer(
+				text,
+				starter ? SUGGESTION_WORKFLOW[starter] : undefined,
+				images,
+			);
+			if (!ok) {
+				// Preserve pasted/picked images when send early-returns (e.g. no agent).
+				throw new Error("composer submit rejected");
+			}
+			if (floating) bottom.collapse();
+		},
+	);
+	const handleComposerKeyDown = useStableCallback(
+		(event: ReactKeyboardEvent<HTMLElement>) => {
+			if (
+				event.ctrlKey &&
+				!event.metaKey &&
+				!event.altKey &&
+				!event.shiftKey &&
+				!event.nativeEvent.isComposing &&
+				!agentSwitchDisabled &&
+				options.length > 1 &&
+				(event.key === "." || event.key === ",")
+			) {
+				event.preventDefault();
+				actions.handleCycleAgent(event.key === "," ? -1 : 1);
+				return;
+			}
+			handleComposerMenuKeyDown(event);
+		},
+	);
+	const handleCancelRun = useStableCallback(() => void cancelCurrentRun());
+	const handleSteer = useStableCallback(() => void steerComposer(composerText));
+	const handleSteerQueued = useStableCallback(
+		(id: string) => void steerQueued(id),
+	);
+
 	if (bottomDock && bottomMode === "minimized") {
 		return (
 			<section
@@ -760,7 +899,7 @@ export const AgentPanel = memo(function AgentPanel({
 										onNewConversation={newConversation}
 										onOpenSession={openHistorySession}
 										onDeleteSession={removeHistorySession}
-										onRefreshHistory={() => void refreshHistory()}
+										onRefreshHistory={refreshHistory}
 										historyStatus={historyStatus}
 									/>
 									{positionButton}
@@ -906,104 +1045,12 @@ export const AgentPanel = memo(function AgentPanel({
 									draftKey={draftKey}
 									composerText={composerText}
 									onComposerCaretChange={setComposerCaret}
-									onComposerTextChange={(text) => {
-										onComposerTextChangeFromUser(text);
-										setComposerMenuDismissed(false);
-										setMentionActiveIndex(0);
-										setSkillActiveIndex(0);
-										setSlashActiveIndex(0);
-									}}
-									onSubmit={async (text, images) => {
-										const fork = extractLeadingSlashCommand(text, "fork");
-										if (fork.matched) {
-											await actions.handleForkSession();
-											onComposerTextChangeFromUser(fork.restRaw);
-											return;
-										}
-										const review = extractLeadingSlashCommand(
-											text,
-											"paper-review",
-										);
-										if (review.matched) {
-											void preparePaperReview({
-												focus: formatSwarmInput(review.restRaw, t),
-												agentId: selectedAgentId,
-												modelId,
-												session: reviewSession,
-												onOpen: () => onComposerTextChangeFromUser(""),
-											});
-											return;
-										}
-										const swarm = extractLeadingSlashCommand(text, "swarm");
-										if (swarm.matched) {
-											const goal = formatSwarmInput(swarm.restRaw, t);
-											const handled = await swarmBridge.handleSwarmSlashCommand(
-												goal,
-												{
-													rawMarkup: text,
-												},
-											);
-											if (handled) {
-												onComposerTextChangeFromUser("");
-											} else if (!goal) {
-												onComposerTextChangeFromUser("/swarm ");
-												setComposerMenuDismissed(true);
-												composerInputRef.current?.focusAtEnd();
-											}
-											return;
-										}
-										const swarmFollowUp = swarmBridge.canHandleFollowUp
-											? formatSwarmInput(text, t)
-											: "";
-										if (
-											swarmBridge.canHandleFollowUp &&
-											swarmFollowUp.length > 0 &&
-											(!images || images.length === 0)
-										) {
-											const ok = await swarmBridge.handleSwarmFollowUp(
-												swarmFollowUp,
-												{ rawMarkup: text },
-											);
-											if (ok) {
-												onComposerTextChangeFromUser("");
-											}
-											return;
-										}
-										if (switchingRef.current || submittingRef.current) {
-											// Keep PromptInput attachments when the submit is rejected.
-											throw new Error("composer busy");
-										}
-										const ok = await submitComposer(
-											text,
-											starter ? SUGGESTION_WORKFLOW[starter] : undefined,
-											images,
-										);
-										if (!ok) {
-											// Preserve pasted/picked images when send early-returns (e.g. no agent).
-											throw new Error("composer submit rejected");
-										}
-										if (floating) bottom.collapse();
-									}}
-									onComposerKeyDown={(event) => {
-										if (
-											event.ctrlKey &&
-											!event.metaKey &&
-											!event.altKey &&
-											!event.shiftKey &&
-											!event.nativeEvent.isComposing &&
-											!agentSwitchDisabled &&
-											options.length > 1 &&
-											(event.key === "." || event.key === ",")
-										) {
-											event.preventDefault();
-											actions.handleCycleAgent(event.key === "," ? -1 : 1);
-											return;
-										}
-										handleComposerMenuKeyDown(event);
-									}}
+									onComposerTextChange={handleComposerTextChange}
+									onSubmit={handleComposerSubmit}
+									onComposerKeyDown={handleComposerKeyDown}
 									onComposerDragOver={handleComposerDragOver}
 									onComposerDrop={handleComposerDrop}
-									onDismissComposerMenu={() => setComposerMenuDismissed(true)}
+									onDismissComposerMenu={handleDismissComposerMenu}
 									messageQueue={messageQueue}
 									onQueueAction={handleQueueAction}
 									currentFilePath={currentFilePath}
@@ -1041,11 +1088,11 @@ export const AgentPanel = memo(function AgentPanel({
 									onSlashActiveIndexChange={setSlashActiveIndex}
 									onInsertPromptText={insertPromptText}
 									composerInputRef={composerInputRef}
-									onCancelRun={() => void cancelCurrentRun()}
+									onCancelRun={handleCancelRun}
 									canSteerCurrentRun={canSteerCurrentRun}
 									steering={steering}
-									onSteer={() => void steerComposer(composerText)}
-									onSteerQueued={(id) => void steerQueued(id)}
+									onSteer={handleSteer}
+									onSteerQueued={handleSteerQueued}
 								/>
 							</>
 						) : null}

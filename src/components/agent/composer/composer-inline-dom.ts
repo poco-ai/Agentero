@@ -439,6 +439,87 @@ export function placeCaretAfter(node: Node) {
 }
 
 /**
+ * Whether the caret is at the end of the draft. Caret pads and the one filler
+ * `<br>` a contenteditable keeps after a trailing newline do not count. Stops at
+ * the first real content after the caret and reads no layout.
+ */
+export function isCaretAtEnd(root: HTMLElement): boolean {
+	const selection = window.getSelection();
+	if (!selection?.rangeCount) return false;
+	const { endContainer, endOffset } = selection.getRangeAt(0);
+	if (!root.contains(endContainer)) return false;
+	let breaks = 0;
+	const isBlankText = (text: string) => !text.replaceAll(CARET_PAD, "");
+	const isBlank = (node: Node): boolean => {
+		if (node.nodeType === Node.TEXT_NODE) {
+			return isBlankText((node as Text).data);
+		}
+		if (node.nodeType !== Node.ELEMENT_NODE) return true;
+		const el = node as HTMLElement;
+		// A chip is content; a block starts another line.
+		if (
+			el.hasAttribute(CHIP_ATTR) ||
+			el.tagName === "DIV" ||
+			el.tagName === "P"
+		)
+			return false;
+		if (el.tagName === "BR") {
+			breaks += 1;
+			return breaks === 1;
+		}
+		return Array.from(el.childNodes).every(isBlank);
+	};
+
+	let parent: Node | null = endContainer;
+	let next: Node | null = endContainer.childNodes[endOffset] ?? null;
+	if (endContainer.nodeType === Node.TEXT_NODE) {
+		if (!isBlankText((endContainer as Text).data.slice(endOffset))) {
+			return false;
+		}
+		parent = endContainer.parentNode;
+		next = endContainer.nextSibling;
+	}
+	while (parent) {
+		for (; next; next = next.nextSibling) {
+			if (!isBlank(next)) return false;
+		}
+		if (parent === root) return true;
+		next = parent.nextSibling;
+		parent = parent.parentNode;
+	}
+	return false;
+}
+
+/**
+ * Scroll `root` just enough to show the caret's line. Forces layout, so keep it
+ * off the typing path. Returns false when the caret has no measurable box.
+ */
+export function scrollCaretIntoView(root: HTMLElement): boolean {
+	const selection = window.getSelection();
+	if (!selection?.rangeCount) return false;
+	const range = selection.getRangeAt(0);
+	if (!root.contains(range.startContainer)) return false;
+	let rect = range.getClientRects()[0];
+	if (!rect) {
+		// Between two nodes (e.g. after a `<br>`) a collapsed range has no box; the
+		// node after it starts on the caret's line.
+		const next = range.startContainer.childNodes[range.startOffset];
+		if (!next) return false;
+		const probe = document.createRange();
+		probe.selectNode(next);
+		rect = probe.getClientRects()[0];
+		if (!rect) return false;
+	}
+	const box = root.getBoundingClientRect();
+	const inset =
+		Number.parseFloat(getComputedStyle(root).scrollPaddingBottom) || 0;
+	const below = rect.bottom + inset - box.bottom;
+	if (below > 0) root.scrollTop += below;
+	else if (rect.top < box.top) root.scrollTop += rect.top - box.top;
+	return true;
+}
+
+/**
  * Serialized offset of a DOM point. Must agree with `serializeEditor`,
  * including the newline a wrapping div contributes and the caret pad that
  * does not.

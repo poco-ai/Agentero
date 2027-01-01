@@ -80,8 +80,14 @@ function canSearch(...parts: Array<string | null | undefined>): string {
 	return parts.filter(Boolean).join(" ").toLocaleLowerCase();
 }
 
+/**
+ * Shared across every comparison: `localeCompare` with options resolves a new
+ * collator per call, which dominates the sort in a Vault with many files.
+ */
+const labelCollator = new Intl.Collator(undefined, { sensitivity: "base" });
+
 function compareByLabel(a: { label: string }, b: { label: string }): number {
-	return a.label.localeCompare(b.label, undefined, { sensitivity: "base" });
+	return labelCollator.compare(a.label, b.label);
 }
 
 /** Path items use the label as the title and the path as the disambiguating hint. */
@@ -190,11 +196,7 @@ export function buildComposerAddMenuData(options: {
 				command.inputHint,
 			),
 		}))
-		.sort((a, b) =>
-			a.command.title.localeCompare(b.command.title, undefined, {
-				sensitivity: "base",
-			}),
-		);
+		.sort((a, b) => labelCollator.compare(a.command.title, b.command.title));
 
 	return { papers, files, arxiv, skills, commands };
 }

@@ -142,6 +142,8 @@ export type UseAgentComposerOptions = {
 	lines: ChatLine[];
 	activeTabIsRunning: boolean;
 	cancelCurrentRun: () => Promise<void>;
+	/** Ref to the inline input, used to insert selections at the caret. */
+	composerInputRef: RefObject<ComposerInlineInputHandle | null>;
 };
 
 export type AgentComposer = {
@@ -182,8 +184,6 @@ export type AgentComposer = {
 	handleComposerDrop: (e: ReactDragEvent) => void;
 	handleComposerMenuKeyDown: (event: KeyboardEvent<HTMLElement>) => void;
 	onComposerTextChangeFromUser: (text: string) => void;
-	/** Ref to the inline input, used to insert selections at the caret. */
-	composerInputRef: RefObject<ComposerInlineInputHandle | null>;
 };
 
 const EMPTY_VISUAL_DRAFTS: VisualDraft[] = [];
@@ -266,6 +266,7 @@ export function useAgentComposer({
 	lines,
 	activeTabIsRunning,
 	cancelCurrentRun,
+	composerInputRef,
 }: UseAgentComposerOptions): AgentComposer {
 	const { t } = useTranslation("agent");
 	const { scopeId } = useAgentSessionScope();
@@ -276,9 +277,6 @@ export function useAgentComposer({
 	const [mentionActiveIndex, setMentionActiveIndex] = useState(0);
 	const [skillActiveIndex, setSkillActiveIndex] = useState(0);
 	const [slashActiveIndex, setSlashActiveIndex] = useState(0);
-
-	// Ref exposed to AgentComposer so it can be wired to ComposerInlineInput.
-	const composerInputRef = useRef<ComposerInlineInputHandle>(null);
 
 	// Only explicitly pinned selections (Add to chat / ⇧⌘L) enter the draft.
 	// Live drag-selection stays in the store until pinActiveSelection freezes it.
@@ -338,6 +336,7 @@ export function useAgentComposer({
 		}
 		prevPinnedRef.current = inserted;
 	}, [
+		composerInputRef,
 		inputTarget,
 		pinnedSelections,
 		recipients,
@@ -464,6 +463,7 @@ export function useAgentComposer({
 		);
 	}, [
 		composerIdentity,
+		composerInputRef,
 		composerText,
 		scopeKey,
 		sessionId,
@@ -595,7 +595,7 @@ export function useAgentComposer({
 			setComposerText(next.text);
 			setMentionActiveIndex(0);
 		},
-		[composerText, mentionMatch, setComposerText],
+		[composerInputRef, composerText, mentionMatch, setComposerText],
 	);
 
 	const leaveMentionFolder = useCallback(() => {
@@ -715,7 +715,13 @@ export function useAgentComposer({
 				composerInputRef.current?.focusAtEnd();
 			}
 		},
-		[setComposerText, setMentionedPaths, snapshotComposer, vaultPath],
+		[
+			composerInputRef,
+			setComposerText,
+			setMentionedPaths,
+			snapshotComposer,
+			vaultPath,
+		],
 	);
 
 	const attachMention = useCallback(
@@ -852,7 +858,7 @@ export function useAgentComposer({
 			setComposerText(next);
 			setSelectedSkillIds(extractSkillIds(next));
 		},
-		[setComposerText, setSelectedSkillIds, snapshotComposer],
+		[composerInputRef, setComposerText, setSelectedSkillIds, snapshotComposer],
 	);
 
 	const removeSkill = useCallback(
@@ -893,7 +899,7 @@ export function useAgentComposer({
 				return next;
 			});
 		},
-		[attachSkill, setComposerText],
+		[attachSkill, composerInputRef, setComposerText],
 	);
 
 	const exitPromptHistory = useCallback(() => {
@@ -920,6 +926,7 @@ export function useAgentComposer({
 			setSelectedSkillIds(extractSkillIds(result.text));
 		},
 		[
+			composerInputRef,
 			exitPromptHistory,
 			setComposerText,
 			setMentionedPaths,
@@ -947,6 +954,7 @@ export function useAgentComposer({
 			setComposerMenuDismissed(!next.endsWith("@"));
 		},
 		[
+			composerInputRef,
 			exitPromptHistory,
 			insertPromptText,
 			setComposerText,
@@ -1188,6 +1196,5 @@ export function useAgentComposer({
 		handleComposerDrop,
 		handleComposerMenuKeyDown,
 		onComposerTextChangeFromUser,
-		composerInputRef,
 	};
 }

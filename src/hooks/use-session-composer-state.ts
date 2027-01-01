@@ -28,6 +28,12 @@ type SessionComposerStateOptions = {
 	sessionId: string;
 	selectedVaultPath: string | null;
 	defaultIncludeSelectedFile: boolean;
+	/**
+	 * Commit IME text that is still only in the editor DOM. Runs before the
+	 * composer moves to another session, so the text stays in the draft it was
+	 * typed into.
+	 */
+	flushPendingInput?: () => void;
 };
 
 export type ComposerIdentity = {
@@ -42,6 +48,16 @@ function emptyComposerState(includeSelectedFile: boolean): AgentComposerState {
 		selectedSkillIds: [],
 		includeSelectedFile,
 	};
+}
+
+/** Every edit re-derives the chip lists; equal ones must keep their identity. */
+function isSameList(a: unknown, b: unknown): boolean {
+	return (
+		Array.isArray(a) &&
+		Array.isArray(b) &&
+		a.length === b.length &&
+		a.every((item, index) => Object.is(item, b[index]))
+	);
 }
 
 function browserStorage(): Storage | null {
@@ -83,6 +99,7 @@ export function useSessionComposerState({
 	sessionId,
 	selectedVaultPath,
 	defaultIncludeSelectedFile,
+	flushPendingInput,
 }: SessionComposerStateOptions): SessionComposerStateApi {
 	const { scopeId } = useAgentSessionScope();
 	// Every surface owns its buckets; only the default PDF surface changes
@@ -178,7 +195,8 @@ export function useSessionComposerState({
 								) => AgentComposerState[K]
 							)(current[key])
 						: value;
-				return Object.is(nextValue, current[key])
+				return Object.is(nextValue, current[key]) ||
+					isSameList(nextValue, current[key])
 					? current
 					: { ...current, [key]: nextValue };
 			});
@@ -237,17 +255,31 @@ export function useSessionComposerState({
 		[selectedVaultPath, updateState],
 	);
 
+	const moveToIdentity = useCallback(
+		(next: ComposerIdentity) => {
+			const current = identityRef.current;
+			if (
+				current.scopeKey !== next.scopeKey ||
+				current.sessionId !== next.sessionId
+			) {
+				flushPendingInput?.();
+			}
+			identityRef.current = next;
+		},
+		[flushPendingInput],
+	);
+
 	// A handoff can select a different agent and tab in the same React batch.
 	// Bind the receiving identity before committing any of its draft fields.
 	const restoreSession = useCallback(
 		(identity: ComposerIdentity, next: AgentComposerState) => {
-			identityRef.current = identity;
+			moveToIdentity(identity);
 			activateVisualDraftSession(
 				visualDraftSessionKey(identity.scopeKey, identity.sessionId),
 			);
 			commitState(next);
 		},
-		[activateVisualDraftSession, commitState],
+		[activateVisualDraftSession, commitState, moveToIdentity],
 	);
 
 	const activateSession = useCallback(
@@ -256,7 +288,7 @@ export function useSessionComposerState({
 				scopeKey: identityRef.current.scopeKey,
 				sessionId: nextSessionId,
 			};
-			identityRef.current = nextIdentity;
+			moveToIdentity(nextIdentity);
 			activateVisualDraftSession(
 				visualDraftSessionKey(nextIdentity.scopeKey, nextIdentity.sessionId),
 			);
@@ -264,7 +296,7 @@ export function useSessionComposerState({
 			stateRef.current = next;
 			setView({ draft: next, owner: identityRef.current });
 		},
-		[activateVisualDraftSession, readState],
+		[activateVisualDraftSession, moveToIdentity, readState],
 	);
 
 	const resetSession = useCallback(
@@ -273,7 +305,7 @@ export function useSessionComposerState({
 				scopeKey: identityRef.current.scopeKey,
 				sessionId: nextSessionId,
 			};
-			identityRef.current = nextIdentity;
+			moveToIdentity(nextIdentity);
 			const sessionKey = visualDraftSessionKey(
 				nextIdentity.scopeKey,
 				nextIdentity.sessionId,
@@ -284,7 +316,7 @@ export function useSessionComposerState({
 			activateVisualDraftSession(sessionKey);
 			commitState(emptyComposerState(defaultIncludeSelectedFileRef.current));
 		},
-		[activateVisualDraftSession, commitState, scopeId],
+		[activateVisualDraftSession, commitState, moveToIdentity, scopeId],
 	);
 
 	const rebindSession = useCallback(
@@ -332,7 +364,7 @@ export function useSessionComposerState({
 			return;
 		}
 		const nextIdentity = { scopeKey, sessionId };
-		identityRef.current = nextIdentity;
+		moveToIdentity(nextIdentity);
 		const resolving =
 			!current.scopeKey && scopeKey && current.sessionId === sessionId;
 		if (
@@ -367,6 +399,7 @@ export function useSessionComposerState({
 	}, [
 		activateVisualDraftSession,
 		commitState,
+		moveToIdentity,
 		readState,
 		rebindVisualDraftSession,
 		scopeId,

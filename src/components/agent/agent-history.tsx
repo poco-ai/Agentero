@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import {
 	type KeyboardEvent,
+	memo,
 	type ReactNode,
 	type RefObject,
 	useEffect,
@@ -818,7 +819,7 @@ function SidebarHistorySessions({
 }
 
 /** Sidebar-mode header: new chat + history popover (+ optional actions). */
-export function SidebarHistoryTrailing({
+export const SidebarHistoryTrailing = memo(function SidebarHistoryTrailing({
 	historyOpen,
 	separateHistory,
 	agentId,
@@ -973,4 +974,4 @@ export function SidebarHistoryTrailing({
 			{headerActions}
 		</>
 	);
-}
+});
