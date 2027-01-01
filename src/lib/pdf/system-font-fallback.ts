@@ -1,9 +1,8 @@
 import type { FontFallbackConfig } from "@embedpdf/engines/pdfium";
 import { FontCharset } from "@embedpdf/models";
-import { commands } from "@/generated/bindings";
 import { errorText } from "@/lib/core/error";
-import { callCommand } from "@/lib/platform/ipc";
 import { logger } from "@/lib/platform/logger";
+import { loadSystemCjkFontBytes } from "@/lib/platform/system-font";
 import { isMobileApp, isTauri } from "@/lib/platform/tauri";
 
 type SystemFont = { url: string; weight: number };
@@ -16,15 +15,6 @@ type SystemFontFallback = {
 	};
 };
 let fontFallbackPromise: Promise<SystemFontFallback | null> | null = null;
-
-function decodeBase64(base64: string): Uint8Array<ArrayBuffer> {
-	const binary = atob(base64);
-	const bytes = new Uint8Array(binary.length);
-	for (let i = 0; i < binary.length; i++) {
-		bytes[i] = binary.charCodeAt(i);
-	}
-	return bytes;
-}
 
 /**
  * EmbedPDF 3 accepts a single SFNT face, while many Windows and Linux CJK
@@ -102,12 +92,9 @@ export function loadSystemCjkFontFallback(): Promise<SystemFontFallback | null> 
 	if (!isTauri() || isMobileApp()) return Promise.resolve(null);
 	if (fontFallbackPromise) return fontFallbackPromise;
 
-	fontFallbackPromise = callCommand(() => commands.exportSystemCjkFont(), {
-		fallback: "export_system_cjk_font failed",
-	})
-		.then((payload) => {
-			if (!payload?.bytesBase64) return null;
-			const bytes = standaloneFontFace(decodeBase64(payload.bytesBase64));
+	fontFallbackPromise = loadSystemCjkFontBytes()
+		.then((data) => {
+			const bytes = standaloneFontFace(data);
 
 			const mimeType =
 				new DataView(bytes.buffer).getUint32(0) === 0x4f54544f
@@ -118,7 +105,6 @@ export function loadSystemCjkFontFallback(): Promise<SystemFontFallback | null> 
 			// browser release it with the document, including after a bfcache restore.
 			const url = URL.createObjectURL(new Blob([bytes], { type: mimeType }));
 			logger.info("pdf: system CJK font fallback ready", {
-				path: payload.path,
 				bytes: bytes.byteLength,
 			});
 			// PDFium asks by the charset of the missing font, not by glyph.

@@ -1,4 +1,3 @@
-import { commands } from "@/generated/bindings";
 import i18n from "@/i18n";
 import {
 	applyPngWatermark,
@@ -16,29 +15,11 @@ import type {
 	MarkdownExportSurfaceMount,
 } from "@/lib/markdown/export/types";
 import { splitFrontmatter } from "@/lib/markdown/frontmatter";
-import { callCommand } from "@/lib/platform/ipc";
+import { loadSystemCjkFontBytes } from "@/lib/platform/system-font";
 import { isTauri } from "@/lib/platform/tauri";
 import { writeVaultBytes, writeVaultFile } from "@/lib/vault/fs";
 
 const EXPORT_WIDTH_PX = 800;
-
-async function loadSystemCjkFontBytes(): Promise<Uint8Array | null> {
-	try {
-		const payload = await callCommand(() => commands.exportSystemCjkFont(), {
-			fallback: "export_system_cjk_font failed",
-		});
-		if (!payload?.bytesBase64) return null;
-		const binary = atob(payload.bytesBase64);
-		const bytes = new Uint8Array(binary.length);
-		for (let i = 0; i < binary.length; i++) {
-			bytes[i] = binary.charCodeAt(i);
-		}
-		return bytes;
-	} catch {
-		// Fall back to Helvetica (Latin only) inside the PDF builder.
-		return null;
-	}
-}
 
 /**
  * Render the note offscreen, wait for embeds, capture PNG/PDF, open save dialog.
@@ -132,7 +113,8 @@ export async function runMarkdownExport(
 						pngDataUrl,
 						textLayer,
 						watermarkText: watermarkText || undefined,
-						fontBytes: await loadSystemCjkFontBytes(),
+						// The PDF builder falls back to Helvetica without a system font.
+						fontBytes: await loadSystemCjkFontBytes().catch(() => null),
 						mutedRgb: resolveMutedForegroundRgb(),
 					});
 
