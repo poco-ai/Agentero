@@ -106,7 +106,7 @@ export function OpenReviewPanel({
 					target="_blank"
 					rel="noreferrer"
 					title={t("forum")}
-					className="inline-flex min-w-0 flex-1 items-center gap-1 hover:text-foreground hover:underline"
+					className="openreview-action inline-flex h-6 min-w-0 items-center gap-1 rounded-md px-1 transition-colors duration-(--motion-duration-micro) hover:underline focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-none"
 				>
 					<span className="truncate">
 						{(status === "ready" && state.forum.venue) || "OpenReview"}
@@ -117,6 +117,7 @@ export function OpenReviewPanel({
 					<Button
 						type="button"
 						variant="ghost"
+						className="openreview-action ml-auto"
 						size="icon-xs"
 						title={t("refresh")}
 						aria-label={t("refresh")}

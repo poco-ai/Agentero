@@ -87,7 +87,7 @@ export function OpenReviewRow({
 					target="_blank"
 					rel="noreferrer"
 					title={t("source")}
-					className="col-span-full flex grid-cols-subgrid items-center gap-1 py-2 text-xs supports-[grid-template-columns:subgrid]:grid hover:bg-sidebar-accent hover:text-foreground data-[state=open]:bg-sidebar-accent focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring @[13rem]/reviews:gap-x-2"
+					className="col-span-full flex grid-cols-subgrid items-center gap-1 py-2 text-xs supports-[grid-template-columns:subgrid]:grid openreview-action transition-colors duration-(--motion-duration-micro) data-[state=open]:bg-sidebar-accent focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring @[13rem]/reviews:gap-x-2"
 				>
 					<span className="flex min-w-0 flex-1 flex-wrap items-center gap-1 only:col-span-full @[13rem]/reviews:gap-x-2">
 						<span className="inline-flex items-center gap-1 font-medium">

@@ -141,7 +141,7 @@ function CopyValue({
 			onClick={() => onCopy(text, label)}
 			className={cn(
 				"block w-full cursor-pointer select-text rounded-sm text-left",
-				"hover:bg-muted/60 hover:text-foreground",
+				"openreview-action transition-colors duration-(--motion-duration-micro)",
 				"focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
 			)}
 		>
@@ -675,12 +675,12 @@ export function PaperInfoPanel({
 				onOpenChange={(nextOpen) => setPaperInfoLayout({ open: nextOpen })}
 				className="flex min-h-0 flex-1 flex-col"
 			>
-				<div className="flex h-8 min-h-8 shrink-0 items-center pr-1.5">
+				<div className="flex h-8 min-h-8 shrink-0 items-center gap-1 pr-1.5">
 					<CollapsibleTrigger
 						className={cn(
-							"flex min-w-0 flex-1 items-center gap-1.5 px-2 text-left outline-none",
+							"ml-1 flex h-6 min-w-0 flex-1 items-center gap-1.5 rounded-md px-1 text-left outline-none transition-colors duration-(--motion-duration-micro)",
 							"text-muted-foreground text-sm font-medium",
-							"hover:text-foreground",
+							"openreview-action",
 							"focus-visible:ring-1 focus-visible:ring-ring",
 						)}
 					>
@@ -702,9 +702,9 @@ export function PaperInfoPanel({
 							aria-label={t("paperInfo.copyHint", { label: paperIdLabel })}
 							onClick={() => void copyField(paperId, paperIdLabel)}
 							className={cn(
-								"max-w-[55%] min-w-0 shrink truncate px-1",
+								"h-6 max-w-[55%] min-w-0 shrink truncate rounded-md px-1",
 								"text-caption text-muted-foreground tabular-nums transition-colors",
-								"hover:text-foreground",
+								"openreview-action",
 								"focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
 							)}
 						>
@@ -716,6 +716,7 @@ export function PaperInfoPanel({
 							type="button"
 							size="xs"
 							variant="ghost"
+							className="openreview-action"
 							ref={reviewButton}
 							onClick={() => {
 								switchingViews.current = true;
