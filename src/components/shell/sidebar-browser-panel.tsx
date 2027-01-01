@@ -280,6 +280,11 @@ export function SidebarBrowserPanel({
 			openExternalUrl(next);
 			return;
 		}
+		// A discarded WebView is recreated from the next "show" command.
+		// Publish the destination before that frame, even if native navigation
+		// is still pending. Do not let the previous page restore its old URL.
+		urlRef.current = next;
+		setPage(null);
 		setUrl(next);
 		setInvalidAddress(false);
 		setDraft(undefined);
