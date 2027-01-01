@@ -4920,7 +4920,7 @@ export type JobFocusPaperArgs = {
 	path: string,
 };
 
-export type JobKind = "parseRefs" | "parseBody" | "downloadAssets" | "recognizeMetadata" | "modelDownload" | "latexCompile" | "jevSmartHighlights" | "citationCheck" | "zoteroMigrate" | "nodeInstall" | "latexInstall" | "layoutAnalyze" | "layoutTranslate" | "import" | "citingScan" | "libraryIo" | "metadataRefresh" | "paperRead";
+export type JobKind = "parseRefs" | "parseBody" | "downloadAssets" | "recognizeMetadata" | "modelDownload" | "latexCompile" | "jevSmartHighlights" | "citationCheck" | "zoteroMigrate" | "nodeInstall" | "latexInstall" | "layoutAnalyze" | "layoutTranslate" | "import" | "citingScan" | "libraryIo" | "metadataRefresh" | "paperRead" | "paperReview";
 
 export type JobLane = "focus" | "normal" | "idle";
 
@@ -5284,7 +5284,7 @@ export type JobWindowEnqueueArgs_Deserialize = {
 	kind: JobKind,
 	instance: string,
 	vaultPath: string,
-	/**  Only imports have a destination folder before the paper exists. */
+	/**  Import destination or review manuscript relative to the vault. */
 	path?: string | null,
 	lane?: JobLane | null,
 	force?: boolean,
@@ -5295,7 +5295,7 @@ export type JobWindowEnqueueArgs_Serialize = {
 	kind: JobKind,
 	instance: string,
 	vaultPath: string,
-	/**  Only imports have a destination folder before the paper exists. */
+	/**  Import destination or review manuscript relative to the vault. */
 	path: string | null,
 	lane: JobLane | null,
 	force: boolean,
@@ -7971,7 +7971,7 @@ export type RemoteWriteTextArgs = {
 	content: string,
 };
 
-export type RendererJobKind = "layoutAnalyze" | "layoutTranslate" | "import" | "citingScan" | "libraryIo" | "metadataRefresh" | "paperRead";
+export type RendererJobKind = "layoutAnalyze" | "layoutTranslate" | "import" | "citingScan" | "libraryIo" | "metadataRefresh" | "paperRead" | "paperReview";
 
 /**  A parsed occurrence enriched with one deterministic resolution result. */
 export type ResolvedLink = ResolvedLink_Serialize | ResolvedLink_Deserialize;

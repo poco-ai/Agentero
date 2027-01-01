@@ -1628,7 +1628,10 @@ impl JobCenter {
             if !args.state.is_some_and(is_terminal_state) || !value.is_object() {
                 return None;
             }
-            if serde_json::to_vec(value).map_or(true, |bytes| bytes.len() > MAX_RESULT_BYTES) {
+            // A review is bounded by the Swarm post limit and kept out of broadcast snapshots.
+            if job.kind != JobKind::PaperReview
+                && serde_json::to_vec(value).map_or(true, |bytes| bytes.len() > MAX_RESULT_BYTES)
+            {
                 log::warn!(
                     target: "agentero::jobs",
                     "dropping oversized terminal result for job {} ({:?})",

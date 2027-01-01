@@ -15,6 +15,7 @@ import {
 } from "@/lib/platform/window-label";
 import { notifySystem } from "@/lib/system/notifications";
 import { getVaultPath } from "@/lib/vault/store";
+import { registerPaperReviewTaskExecutor } from "@/lib/workspace/agent/paper-review";
 import { registerImportTaskExecutor } from "@/lib/workspace/papers/import-tasks";
 
 /**
@@ -41,6 +42,7 @@ export function useInteractiveTasks(workspace = false) {
 			registerLayoutTaskExecutor();
 			registerLayoutTranslateTaskExecutor();
 			registerPaperReadTaskExecutor();
+			registerPaperReviewTaskExecutor();
 		}
 		verifyJobExecutors(isWorkspace);
 		return startTaskRuntime({

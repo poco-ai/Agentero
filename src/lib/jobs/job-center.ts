@@ -79,6 +79,7 @@ const roles = {
 	layoutAnalyze: "workspace",
 	layoutTranslate: "workspace",
 	paperRead: "workspace",
+	paperReview: "workspace",
 } as const satisfies Record<RendererKind, "workspace" | "all">;
 
 export function verifyJobExecutors(workspace: boolean): void {

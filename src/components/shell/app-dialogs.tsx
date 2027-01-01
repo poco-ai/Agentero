@@ -52,14 +52,6 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
-	Questionnaire,
-	QuestionnaireChoice,
-	QuestionnaireChoices,
-	QuestionnaireItem,
-	QuestionnaireSubmit,
-	QuestionnaireTitle,
-} from "@/components/ui/questionnaire";
-import {
 	Select,
 	SelectContent,
 	SelectItem,
@@ -143,14 +135,8 @@ export function AppDialogs() {
 							</DialogDescription>
 						</DialogHeader>
 						{ready ? (
-							<Questionnaire
-								className="min-h-0"
-								items={[
-									{
-										name: "focusArea",
-										choices: focusAreas.map((value) => ({ value })),
-									},
-								]}
+							<form
+								className="flex min-h-0 w-full min-w-0 flex-col gap-4"
 								onSubmit={(event) => {
 									event.preventDefault();
 									if (!(event.nativeEvent as SubmitEvent).submitter) return;
@@ -227,25 +213,21 @@ export function AppDialogs() {
 											</SelectContent>
 										</Select>
 									</div>
-									<QuestionnaireItem
-										name="focusArea"
-										multiple
-										className="gap-2"
-									>
-										<QuestionnaireTitle className="mb-2! text-sm font-medium">
+									<fieldset className="flex min-w-0 flex-col gap-2">
+										<legend className="mb-2 text-sm font-medium">
 											{t("paperReview.focusLabel")}
-										</QuestionnaireTitle>
-										<QuestionnaireChoices className="flex flex-wrap gap-1.5">
+										</legend>
+										<div className="flex flex-wrap gap-1.5">
 											{focusAreas.map((area) => (
-												<QuestionnaireChoice
+												<Label
 													key={area}
-													value={area}
-													className="min-h-8 flex-1 items-center gap-1.5 px-2 py-1 text-xs whitespace-nowrap data-checked:bg-secondary"
+													className="min-h-8 flex-1 cursor-pointer gap-1.5 rounded-md border px-2 py-1 text-xs whitespace-nowrap hover:bg-muted has-[[data-state=checked]]:bg-secondary"
 												>
+													<Checkbox name="focusArea" value={area} />
 													{area}
-												</QuestionnaireChoice>
+												</Label>
 											))}
-										</QuestionnaireChoices>
+										</div>
 										<Input
 											name="focus"
 											maxLength={600}
@@ -260,7 +242,7 @@ export function AppDialogs() {
 													event.preventDefault();
 											}}
 										/>
-									</QuestionnaireItem>
+									</fieldset>
 									{ready.source.audit && (
 										<Label className="items-start gap-2 break-all text-xs leading-relaxed font-normal">
 											<Checkbox
@@ -338,7 +320,9 @@ export function AppDialogs() {
 											)}
 										</div>
 									)}
-									<QuestionnaireSubmit
+									<Button
+										type="submit"
+										size="sm"
 										disabled={review.busy}
 										className="min-h-8"
 									>
@@ -348,9 +332,9 @@ export function AppDialogs() {
 												? "paperReview.restart"
 												: "paperReview.start",
 										)}
-									</QuestionnaireSubmit>
+									</Button>
 								</DialogFooter>
-							</Questionnaire>
+							</form>
 						) : (
 							<div
 								role="status"
