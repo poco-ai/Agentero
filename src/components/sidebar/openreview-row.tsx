@@ -65,6 +65,25 @@ export function OpenReviewRow({
 				<a
 					href={href}
 					onClick={openReviewInSidebar}
+					aria-keyshortcuts="Shift+F10"
+					onKeyDown={(event) => {
+						if (
+							event.key !== "ContextMenu" &&
+							!(event.shiftKey && event.key === "F10")
+						)
+							return;
+						event.preventDefault();
+						const anchor = event.currentTarget;
+						const { left, bottom } = anchor.getBoundingClientRect();
+						anchor.dispatchEvent(
+							new MouseEvent("contextmenu", {
+								bubbles: true,
+								cancelable: true,
+								clientX: left,
+								clientY: bottom,
+							}),
+						);
+					}}
 					target="_blank"
 					rel="noreferrer"
 					title={t("source")}
