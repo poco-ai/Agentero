@@ -3360,6 +3360,8 @@ export type CitationRefreshReport = {
 	empty: number,
 	/**  Papers with no citation count resolved because an upstream request failed. */
 	failed: number,
+	/**  Vault-relative paths whose upstream lookup failed. */
+	failedPaths: string[],
 };
 
 export type CitationTarget = CitationTarget_Serialize | CitationTarget_Deserialize;

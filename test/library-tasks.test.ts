@@ -131,6 +131,7 @@ const deps = vi.hoisted(() => ({
 		total: 0,
 		updated: 0,
 		unchanged: 0,
+		failedPaths: [] as string[],
 		empty: 0,
 		failed: 0,
 	})),
@@ -348,6 +349,14 @@ describe("library task executors", () => {
 		const last = reports.at(-1);
 		expect(last?.state).toBe("failed");
 		expect(String(last?.error)).toContain("1 failed");
+		expect(last?.result).toEqual({
+			total: 2,
+			processed: 2,
+			updated: 1,
+			empty: 0,
+			failed: 1,
+			failures: [{ path: "papers/b", reason: "provider down" }],
+		});
 		expect(deps.flushCommittedLibraryList).toHaveBeenCalledWith(
 			mocks.vaultPath,
 		);
@@ -358,6 +367,7 @@ describe("library task executors", () => {
 			total: 2,
 			updated: 1,
 			unchanged: 1,
+			failedPaths: [],
 			empty: 0,
 			failed: 0,
 		});
@@ -392,6 +402,15 @@ describe("library task executors", () => {
 			error: null,
 			state: "succeeded",
 			params: null,
+			result: {
+				total: 2,
+				processed: 2,
+				updated: 1,
+				unchanged: 1,
+				empty: 0,
+				failed: 0,
+				failures: [],
+			},
 		});
 	});
 });
