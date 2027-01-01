@@ -66,7 +66,7 @@ export async function readDictionaryCache(
 		if (hit.persisted) {
 			try {
 				const dir = await directory(vault);
-				if (dir && !(await exists(await join(dir, `${key}.json`)))) {
+				if (dir && !(await exists(joinVaultPath(dir, `${key}.json`)))) {
 					memory.delete(id);
 					return undefined;
 				}
@@ -85,7 +85,7 @@ export async function readDictionaryCache(
 	try {
 		const dir = await directory(vault);
 		if (!dir) return undefined;
-		const path = await join(dir, `${key}.json`);
+		const path = joinVaultPath(dir, `${key}.json`);
 		if ((await stat(path)).size > MAX_RESULT * 4 + 1000) return undefined;
 		const data = JSON.parse(await readTextFile(path));
 		if (
@@ -132,8 +132,8 @@ function persist(
 			const dir = await directory(vault);
 			if (!dir) return;
 			await mkdir(dir, { recursive: true });
-			const target = await join(dir, `${key}.json`);
-			const temp = await join(dir, `${key}-${crypto.randomUUID()}.tmp`);
+			const target = joinVaultPath(dir, `${key}.json`);
+			const temp = joinVaultPath(dir, `${key}-${crypto.randomUUID()}.tmp`);
 			try {
 				await writeTextFile(
 					temp,
@@ -152,7 +152,7 @@ function persist(
 			if (names.length <= CAPACITY) return;
 			const files = await Promise.all(
 				names.map(async (entry) => {
-					const path = await join(dir, entry.name);
+					const path = joinVaultPath(dir, entry.name);
 					return { path, time: (await stat(path)).mtime?.getTime() ?? 0 };
 				}),
 			);
@@ -185,7 +185,7 @@ export function clearDictionaryCache(vault?: string | null): Promise<void> {
 							file.isFile &&
 							/^[a-f0-9]{64}(?:-[a-f0-9-]+)?\.(json|tmp)$/.test(file.name),
 					)
-					.map(async (file) => remove(await join(dir, file.name))),
+					.map((file) => remove(joinVaultPath(dir, file.name))),
 			);
 		});
 	return writes;
