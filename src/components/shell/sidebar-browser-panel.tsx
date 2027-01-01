@@ -6,7 +6,13 @@ import {
 	Globe,
 	RefreshCw,
 } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+	useCallback,
+	useEffect,
+	useEffectEvent,
+	useRef,
+	useState,
+} from "react";
 import { flushSync } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { EmptyState } from "@/components/shared/empty-state";
@@ -269,6 +275,29 @@ export function SidebarBrowserPanel({
 			.catch((failure: unknown) => setError(errorText(failure)));
 	};
 
+	const navigate = (next: string) => {
+		if (!supported) {
+			openExternalUrl(next);
+			return;
+		}
+		setUrl(next);
+		setInvalidAddress(false);
+		setDraft(undefined);
+		setError(undefined);
+		if (page || url) send({ kind: "navigate", url: next });
+	};
+	// A new tab already opens at savedUrl. Once mounted, only explicit
+	// requests should navigate the WebView, including reselecting a post
+	// after scrolling away. Do not feed the URL reported by polling back in.
+	const lastNavigation = useRef(params.browserNavigation);
+	const followRequest = useEffectEvent(navigate);
+	useEffect(() => {
+		const request = params.browserNavigation;
+		if (!request || request === lastNavigation.current) return;
+		lastNavigation.current = request;
+		followRequest(request.url);
+	}, [params.browserNavigation]);
+
 	return (
 		<div
 			data-sidebar-view={api.id}
@@ -283,14 +312,7 @@ export function SidebarBrowserPanel({
 						setInvalidAddress(true);
 						return;
 					}
-					if (!supported) {
-						openExternalUrl(next);
-						return;
-					}
-					setUrl(next);
-					setDraft(undefined);
-					setError(undefined);
-					if (page) send({ kind: "navigate", url: next });
+					navigate(next);
 				}}
 			>
 				{supported && (

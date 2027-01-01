@@ -103,6 +103,15 @@ export function openReviewBrowserUrl(
 	return openReviewDiscussionHref(url.href) === url.href ? url.href : current;
 }
 
+/** Only a live, unambiguous forum page can be retargeted to a different post. */
+export function openReviewTabForum(value?: string | null): string | null {
+	if (!value?.startsWith("https://openreview.net/forum?")) return null;
+	const params = new URL(value).searchParams;
+	if (params.getAll("id").length !== 1 || params.getAll("noteId").length > 1)
+		return null;
+	return openReviewSourceHref(value);
+}
+
 export type PaperLinkTargets = {
 	/** Normalized arXiv id, when known. */
 	arxivId: string | null;

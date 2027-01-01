@@ -27,7 +27,11 @@ import {
 	setBottomAgentView,
 } from "@/lib/layout";
 import { isPaperNoteDocPath } from "@/lib/paper/children";
-import { openReviewBrowserUrl } from "@/lib/paper/external-links";
+import {
+	openReviewBrowserUrl,
+	openReviewDiscussionHref,
+	openReviewTabForum,
+} from "@/lib/paper/external-links";
 import { libraryStore } from "@/lib/paper/library-store";
 import { notesPathForPaper } from "@/lib/paper/paths";
 import { cancelPdfNavigationForTab } from "@/lib/pdf/pending-pdf-page";
@@ -110,6 +114,8 @@ type SidebarSnapshot = {
 
 export type SidebarPanelParams = {
 	target: SidebarPanelTarget;
+	/** Explicit navigation only. Browser state updates and snapshots carry just the target. */
+	browserNavigation?: { url: string };
 	file?: SidebarFileData;
 	/** Canonical notes path for a paper-note target, not for other paper files. */
 	paperNotes?: string | null;
@@ -503,6 +509,37 @@ function createSidebarDock(
 			(panel) =>
 				!blankBrowsers.has(panel) && sameTarget(targetOf(panel), target),
 		);
+	// Reuse a forum only on explicit post opens. Restoring a saved layout
+	// must keep distinct tabs, even for posts on the same paper.
+	const openPost = (target: SidebarPanelTarget) => {
+		if (target.kind !== "browser" || !target.url) return;
+		const forum = openReviewTabForum(target.url);
+		if (!forum) return;
+		const url = openReviewBrowserUrl(target.url);
+		if (url === forum || openReviewDiscussionHref(url) !== url) return;
+		let match: IDockviewPanel | undefined;
+		for (const panel of panels()) {
+			const tab = targetOf(panel);
+			if (
+				tab.kind !== "browser" ||
+				blankBrowsers.has(panel) ||
+				openReviewTabForum(tab.url) !== forum
+			)
+				continue;
+			if (sameTarget(tab, target)) {
+				match = panel;
+				break;
+			}
+			if (!match || api.activePanel === panel) match = panel;
+		}
+		if (!match) return;
+		const current = targetOf(match);
+		match.api.updateParameters({
+			target: sameTarget(current, target) ? current : target,
+			browserNavigation: { url },
+		} satisfies SidebarPanelParams);
+		return match;
+	};
 	// Prefer an open discussion over a pending sign-in. Never collapse
 	// the two views when restoring a saved layout.
 	const findSignIn = (target: SidebarPanelTarget) => {
@@ -1046,7 +1083,7 @@ function createSidebarDock(
 			{ replace, file, onOpen }: OpenOptions,
 		) {
 			const replaced = replace ? api.getPanel(replace) : undefined;
-			const existing = find(target) ?? findSignIn(target);
+			const existing = openPost(target) ?? find(target) ?? findSignIn(target);
 			const replacedGroup = replaced?.api.group;
 			const panel =
 				existing ??
