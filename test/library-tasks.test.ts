@@ -256,6 +256,7 @@ describe("library task executors", () => {
 			error: null,
 			state: "cancelled",
 			params: null,
+			result: null,
 		});
 		expect(reports.some((r) => r.state === "succeeded")).toBe(false);
 	});
@@ -300,6 +301,7 @@ describe("library task executors", () => {
 				error: null,
 				state: "succeeded",
 				params: null,
+				result: null,
 			});
 		},
 	);

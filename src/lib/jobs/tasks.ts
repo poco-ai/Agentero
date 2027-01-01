@@ -377,6 +377,7 @@ export type TaskReportArgs = {
 	error?: string | null;
 	state?: JobState | null;
 	params?: Json | null;
+	result?: Json | null;
 };
 
 export type TaskExecutorContext = {
@@ -430,21 +431,37 @@ export function registerTaskExecutor(
 	);
 }
 
+export type TaskHandlerOutcome = {
+	skipped?: string;
+	result?: Json | null;
+};
+
+/** Thrown by a domain handler to fail the job while preserving a partial result summary. */
+export class TaskResultError extends Error {
+	constructor(
+		message: string,
+		readonly result: Json,
+	) {
+		super(message);
+		this.name = "TaskResultError";
+	}
+}
+
 /** Domain handlers return on success and throw on error. Only this adapter settles the job. */
 export function registerTaskHandler(
 	kind: JobOfferPayload["kind"],
 	handler:
 		| TaskExecutor
-		| ((ctx: TaskExecutorContext) => Promise<undefined | { skipped: string }>),
+		| ((ctx: TaskExecutorContext) => Promise<undefined | TaskHandlerOutcome>),
 ): void {
 	registerTaskExecutor(
 		kind,
 		async (ctx) => {
-			let skipped: string | undefined;
+			let outcome: TaskHandlerOutcome | undefined;
 			try {
 				throwIfTaskCancelled(ctx);
-				const result = await handler(ctx);
-				if (result) skipped = result.skipped;
+				const next = await handler(ctx);
+				if (next) outcome = next;
 				throwIfTaskCancelled(ctx);
 			} catch (error) {
 				const cancelled =
@@ -452,13 +469,26 @@ export function registerTaskHandler(
 				await ctx.report({
 					state: cancelled ? "cancelled" : "failed",
 					error: cancelled ? undefined : errorText(error),
+					result:
+						!cancelled && error instanceof TaskResultError
+							? error.result
+							: null,
 				});
 				return;
 			}
+			const skipped = outcome?.skipped;
 			await ctx.report(
 				skipped
-					? { state: "skipped", phase: skipped }
-					: { progress: 100, state: "succeeded" },
+					? {
+							state: "skipped",
+							phase: skipped,
+							result: outcome?.result ?? null,
+						}
+					: {
+							progress: 100,
+							state: "succeeded",
+							result: outcome?.result ?? null,
+						},
 			);
 		},
 		handler,
