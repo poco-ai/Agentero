@@ -108,7 +108,7 @@ export function OpenReviewRow({
 					)}
 				</a>
 			</ContextMenuTrigger>
-			<ContextMenuContent>
+			<ContextMenuContent className="w-40 min-w-0 max-w-[calc(50vw-0.75rem)]">
 				<OpenPostItem href={href} />
 				<ContextMenuItem
 					onSelect={() =>
