@@ -1,0 +1,19 @@
+src/lib/agent/session-history-cache.ts
+  s_68a6159c574443::t_860861a6b1bf91 51-59,70,83-92,145-147
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "ac93f0d0588ab22f74db4e5be8d6c2e684ca4c5f",
+  "prompts": {},
+  "sessions": {
+    "s_68a6159c574443": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2ccac-32eb-75d3-9a12-b45af132150a",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  }
+}
