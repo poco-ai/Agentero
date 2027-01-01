@@ -211,3 +211,19 @@ export function rolePresetToSwarmHint(
 		readOnly: readOnlyOverride ?? READ_ONLY_ROLE_IDS.has(role.id),
 	};
 }
+
+const SWARM_CONTROL_BLOCK_RE =
+	/<swarm-(title|add|post|kill|done)\b[^>]*>[\s\S]*?<\/swarm-\1>/gi;
+const SWARM_SELF_CLOSING_RE = /<swarm-kill\b[^>]*\/>/gi;
+const SWARM_OPEN_TAIL_RE =
+	/<swarm-(?:title|add|post|kill|done)(?:\b[\s\S]*)?$/i;
+/** Strip completed or partially-streamed `<swarm-*>` control blocks for clean chat mirroring. */
+export function stripSwarmControlMarkup(raw: string): string {
+	if (!raw) return "";
+	return raw
+		.replace(SWARM_CONTROL_BLOCK_RE, "")
+		.replace(SWARM_SELF_CLOSING_RE, "")
+		.replace(SWARM_OPEN_TAIL_RE, "")
+		.replace(/\n{3,}/g, "\n\n")
+		.trim();
+}

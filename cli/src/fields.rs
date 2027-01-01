@@ -18,6 +18,57 @@ fn collect(schema: &Value, prefix: &str, fields: &mut Vec<String>) {
 }
 
 pub fn available(op: &Operation) -> Vec<String> {
+    if op.path.starts_with("workflow ")
+        || matches!(
+            op.path,
+            "job list" | "job status" | "job wait" | "job cancel"
+        )
+    {
+        let mut fields: Vec<String> = [
+            "id",
+            "workflow",
+            "state",
+            "target",
+            "seq",
+            "progress",
+            "phase",
+            "depends_on",
+            "result",
+            "error",
+            "error.code",
+            "error.message",
+        ]
+        .into_iter()
+        .map(str::to_owned)
+        .collect();
+        if matches!(op.path, "workflow review" | "job status" | "job wait") {
+            fields.extend(
+                [
+                    "result.swarm_id",
+                    "result.summary",
+                    "result.findings",
+                    "result.reviews",
+                ]
+                .map(str::to_owned),
+            );
+        }
+        if op.path == "workflow review" {
+            fields.extend(
+                [
+                    "result.manuscript",
+                    "result.agent_id",
+                    "result.agent_name",
+                    "result.model_id",
+                    "result.focus",
+                    "result.confirmation",
+                    "result.warning",
+                    "result.install_skill",
+                ]
+                .map(str::to_owned),
+            );
+        }
+        return fields;
+    }
     let Some(spec) = op.tool.and_then(agentero_core::ops::get) else {
         // Native results have descriptive names, not closed object schemas.
         return vec![];

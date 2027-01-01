@@ -54,6 +54,12 @@ import {
 } from "@/components/library/library-folders";
 import { LibraryPaperRow } from "@/components/library/library-paper-row";
 import { LibraryPdfDropSurface } from "@/components/library/library-pdf-drop-surface";
+import {
+	canRepairLayout,
+	LibraryResourceFilter,
+	matchesResources,
+	type ResourceFilter,
+} from "@/components/library/library-resource-filter";
 import { LibraryRowMenu } from "@/components/library/library-row-menu";
 import {
 	buildPaperRow,
@@ -106,7 +112,7 @@ import {
 import { useDebouncedCallback } from "@/hooks/use-debounce";
 import { useUiScale } from "@/hooks/use-ui-scale";
 import { errorText } from "@/lib/core/error";
-import { dirnameOf } from "@/lib/core/path";
+import { dirnameOf, matchesVault } from "@/lib/core/path";
 import { cn } from "@/lib/core/utils";
 import type { PaperLibraryRow, PaperMetadata } from "@/lib/paper";
 import {
@@ -140,6 +146,11 @@ import {
 	loadReadingProgress,
 	readingProgressStore,
 } from "@/lib/paper/reading-progress-store";
+import {
+	paperResources,
+	refreshPaperResources,
+	resourceSummary,
+} from "@/lib/paper/resources";
 import { editablePaperTags, type PaperTag } from "@/lib/paper/tags";
 import {
 	forcePaperLayoutAnalysis,
@@ -162,7 +173,7 @@ import {
 } from "@/lib/shell/ui-store";
 import { joinVaultPath, vaultRelativePath } from "@/lib/vault";
 import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
-import { setTreeSelectedPath } from "@/lib/vault/store";
+import { currentVaultSession, setTreeSelectedPath } from "@/lib/vault/store";
 import {
 	installVaultUndoShortcut,
 	offerVaultUndo,
@@ -331,6 +342,11 @@ export function PapersLibrary({
 	const showTable = mode === "table";
 	const tree = useVaultStore((state) => (showCards ? state.tree : null));
 	const [sortKey, setSortKey] = useState<SortKey>("title");
+	const [resourceFilter, setResourceFilter] = useState<ResourceFilter>({});
+	const resourceFilterActive = Object.keys(resourceFilter).length > 0;
+	const resourceRows = useStore(paperResources, (s) =>
+		sortKey === "resources" || resourceFilterActive ? s.rows : null,
+	);
 	const [sortDir, setSortDir] = useState<SortDir>("asc");
 	/** Selected tag names for header filter (OR: paper matches if it has any). */
 	const [tagFilter, setTagFilter] = useState<string[]>([]);
@@ -371,7 +387,11 @@ export function PapersLibrary({
 
 	// Load the custom fields used by Paper Info for the active Library.
 	useEffect(() => {
-		if (active && vaultPath) void loadCustomProperties(vaultPath);
+		if (!active || !vaultPath) return;
+		void loadCustomProperties(vaultPath);
+		refreshPaperResources();
+		window.addEventListener("focus", refreshPaperResources);
+		return () => window.removeEventListener("focus", refreshPaperResources);
 	}, [active, vaultPath]);
 
 	// Reading progress is vault-wide and cheap; reload it whenever the Library
@@ -389,7 +409,7 @@ export function PapersLibrary({
 		(paper: PaperLibraryRow, finished: boolean) => {
 			if (!vaultPath || !paper.path) return;
 			void setLibraryPaperIsRead(vaultPath, paper.path, finished).catch(
-				(error) => notifyError(error),
+				(error) => notifyError(errorText(error)),
 			);
 		},
 		[vaultPath],
@@ -547,7 +567,11 @@ export function PapersLibrary({
 	const normalizedQuery = (inputValue ?? "").trim().toLocaleLowerCase();
 	const tagFilterSet = useMemo(() => new Set(tagFilter), [tagFilter]);
 	const tagFilterActive = tagFilterSet.size > 0;
-	const filtering = normalizedQuery.length > 0 || tagFilterActive;
+	const filtering =
+		normalizedQuery.length > 0 ||
+		tagFilterActive ||
+		resourceFilterActive ||
+		readingFilter !== "all";
 	const folders = useMemo(
 		() =>
 			tree && vaultPath && !filtering && onNavigateFolder
@@ -612,12 +636,39 @@ export function PapersLibrary({
 					readingFilter,
 			);
 		}
+		if (resourceFilterActive && resourceRows) {
+			filtered = filtered.filter(
+				({ paper }) =>
+					paper.type !== "html" &&
+					matchesResources(resourceRows.get(paper.path ?? ""), resourceFilter),
+			);
+		}
 		if (showCards && !filtering) {
 			filtered = filtered.filter(({ paper }) =>
 				paperIsInLibraryFolder(paper.path, scopePath),
 			);
 		}
-		const copy = [...filtered];
+		if (!showCards && sortKey === "resources" && resourceRows) {
+			const direction = sortDir === "asc" ? 1 : -1;
+			return filtered
+				.map((row) => {
+					const resource = resourceRows.get(row.paper.path ?? "");
+					return { row, summary: resource && resourceSummary(resource) };
+				})
+				.sort((a, b) => {
+					const left = a.summary,
+						right = b.summary;
+					if (!left || !right)
+						return Number(Boolean(right)) - Number(Boolean(left));
+					return (
+						direction *
+							(left.rank - right.rank || right.missing - left.missing) ||
+						comparePaperRows(a.row, b.row, "title", "asc")
+					);
+				})
+				.map(({ row }) => row);
+		}
+		const copy = filtered === indexedRows ? [...filtered] : filtered;
 		if (!showCards && sortKey === "progress") {
 			// Progress lives outside the cached row (it changes while reading),
 			// so it gets its own comparator over the live map.
@@ -645,6 +696,9 @@ export function PapersLibrary({
 		return copy;
 	}, [
 		indexedRows,
+		resourceFilter,
+		resourceFilterActive,
+		resourceRows,
 		normalizedQuery,
 		tagFilterSet,
 		readingFilter,
@@ -677,15 +731,26 @@ export function PapersLibrary({
 		beginDrag,
 		cancelDrag,
 	} = useLibrarySelection(order);
-	/**
-	 * Latest rows / selection for callbacks that must stay identity-stable —
-	 * a marquee drag re-renders this table every frame, and unstable props
-	 * would re-render every visible row with it.
-	 */
-	const rowsRef = useRef(rows);
-	rowsRef.current = rows;
-	const selectedKeysRef = useRef(selectedKeys);
-	selectedKeysRef.current = selectedKeys;
+	// Chat and deletion take folder paths as-is. Paper actions expand and deduplicate them.
+	const selection = useMemo(() => {
+		if (!selectedKeys.size) return { direct: [], folderPaths: [], papers: [] };
+		const direct = rows
+			.filter(({ paper }) => selectedKeys.has(paperSelectionKey(paper)))
+			.map(({ paper }) => paper);
+		const folderPaths = folders
+			.filter(({ path }) => selectedKeys.has(folderSelectionKey(path)))
+			.map(({ path }) => path);
+		const papers = folderPaths.length
+			? mergeSelectedPapers(
+					direct,
+					papersUnderLibraryFolders(scopedPapers, folderPaths),
+				)
+			: direct;
+		return { direct, folderPaths, papers };
+	}, [folders, rows, scopedPapers, selectedKeys]);
+	// Keep event callbacks stable during marquee selection.
+	const selectionRef = useRef(selection);
+	selectionRef.current = selection;
 	const selectedCountRef = useRef(selectedCount);
 	selectedCountRef.current = selectedCount;
 	/** Virtualizer index → selection key (stable per rendered row order). */
@@ -848,52 +913,9 @@ export function PapersLibrary({
 		],
 	);
 
-	/** Selected papers, resolved on action only (never per marquee frame). */
-	const collectSelectedPapers = useCallback(
-		() =>
-			rowsRef.current
-				.filter((row) =>
-					selectedKeysRef.current.has(paperSelectionKey(row.paper)),
-				)
-				.map((row) => row.paper),
-		[],
-	);
-
-	/** Papers for a batch action, including those under selected folder cards (deduped). */
-	const collectActionPapers = useCallback(() => {
-		const selected = collectSelectedPapers();
-		const selectedFolders = folders.filter((folder) =>
-			selectedKeysRef.current.has(folderSelectionKey(folder.path)),
-		);
-		if (selectedFolders.length === 0) return selected;
-		return mergeSelectedPapers(
-			selected,
-			papersUnderLibraryFolders(
-				scopedPapers,
-				selectedFolders.map((folder) => folder.path),
-			),
-		);
-	}, [collectSelectedPapers, folders, scopedPapers]);
-
-	/** Total deduplicated papers represented by the active selection (incl. folder descendants). */
-	const selectedPaperCount = useMemo(() => {
-		if (selectedKeys.size === 0) return 0;
-		const directPapers = rows
-			.filter((row) => selectedKeys.has(paperSelectionKey(row.paper)))
-			.map((row) => row.paper);
-		const selectedFolderPaths = folders
-			.filter((folder) => selectedKeys.has(folderSelectionKey(folder.path)))
-			.map((folder) => folder.path);
-		if (selectedFolderPaths.length === 0) return directPapers.length;
-		return mergeSelectedPapers(
-			directPapers,
-			papersUnderLibraryFolders(scopedPapers, selectedFolderPaths),
-		).length;
-	}, [folders, rows, scopedPapers, selectedKeys]);
-
 	const updateSelectedFinished = useCallback(
 		(finished: boolean) => {
-			const paths = collectActionPapers()
+			const paths = selectionRef.current.papers
 				.map((paper) => paper.path)
 				.filter((path): path is string => Boolean(path));
 			if (!paths.length || !vaultPath) return;
@@ -912,7 +934,7 @@ export function PapersLibrary({
 				clearSelection();
 			});
 		},
-		[clearSelection, collectActionPapers, t, vaultPath],
+		[clearSelection, t, vaultPath],
 	);
 
 	const absPathsForPapers = useCallback(
@@ -936,16 +958,14 @@ export function PapersLibrary({
 	);
 
 	const collectSelectedPaths = useCallback(() => {
-		const paths = absPathsForPapers(collectSelectedPapers());
+		const { direct, folderPaths } = selectionRef.current;
+		const paths = absPathsForPapers(direct);
 		if (vaultPath) {
-			for (const { path } of folders) {
-				if (selectedKeysRef.current.has(folderSelectionKey(path))) {
-					paths.push(joinVaultPath(vaultPath, path));
-				}
-			}
+			for (const path of folderPaths)
+				paths.push(joinVaultPath(vaultPath, path));
 		}
 		return paths;
-	}, [absPathsForPapers, collectSelectedPapers, folders, vaultPath]);
+	}, [absPathsForPapers, vaultPath]);
 
 	const deleteSelectedItems = useCallback(() => {
 		const paths = collectSelectedPaths();
@@ -989,11 +1009,11 @@ export function PapersLibrary({
 	);
 	const canMovePapers = canEditMeta && isTauri();
 	const moveSelectedPapers = useCallback(() => {
-		openMoveDialog(collectActionPapers());
-	}, [collectActionPapers, openMoveDialog]);
+		openMoveDialog(selectionRef.current.papers);
+	}, [openMoveDialog]);
 	const copySelectedPapers = useCallback(() => {
-		openCopyDialog(collectActionPapers());
-	}, [collectActionPapers, openCopyDialog]);
+		openCopyDialog(selectionRef.current.papers);
+	}, [openCopyDialog]);
 
 	const handleCardDropMove = useCallback(
 		(paths: string[], destAbsDir: string) => {
@@ -1079,8 +1099,9 @@ export function PapersLibrary({
 	);
 
 	const reanalyzePapersLayout = useCallback(
-		async (papers: PaperLibraryRow[]) => {
-			if (!vaultPath) return;
+		async (papers: PaperLibraryRow[], repairOnly = false) => {
+			const session = currentVaultSession();
+			if (!vaultPath || !matchesVault(session.vaultPath, vaultPath)) return;
 			const targets: PaperLibraryRow[] = [];
 			let missingPdf = 0;
 			for (const paper of papers) {
@@ -1098,7 +1119,13 @@ export function PapersLibrary({
 			let queued = 0;
 			let lastError: unknown = null;
 			for (const paper of targets) {
+				if (!session.isActive()) return;
 				if (!paper.path) continue;
+				if (
+					repairOnly &&
+					!canRepairLayout(paperResources.getState().rows.get(paper.path))
+				)
+					continue;
 				try {
 					await forcePaperLayoutAnalysis({
 						paperAbsPath: joinVaultPath(vaultPath, paper.path),
@@ -1176,7 +1203,7 @@ export function PapersLibrary({
 		if (next === mode) return;
 		setExpanded(undefined);
 		if (next === "graph" && selectedCount === 1)
-			setGraphSeed(collectSelectedPapers()[0]?.path ?? null);
+			setGraphSeed(selection.direct[0]?.path ?? null);
 		clearSelection();
 		setMode(next);
 		try {
@@ -1347,7 +1374,7 @@ export function PapersLibrary({
 		(scope: "folder" | "selection") => {
 			if (!vaultPath) return;
 			if (scope === "selection") {
-				const paths = collectActionPapers()
+				const paths = selectionRef.current.papers
 					.map((p) => p.path)
 					.filter((p): p is string => Boolean(p));
 				setExportSelectedPaths(paths);
@@ -1356,7 +1383,7 @@ export function PapersLibrary({
 			}
 			setExportDraft(scope);
 		},
-		[collectActionPapers, vaultPath],
+		[vaultPath],
 	);
 
 	/** Locate a preflight issue: close the panel, select and scroll to the row. */
@@ -1666,7 +1693,7 @@ export function PapersLibrary({
 						{selectedCount > 0
 							? t("papersLibrary.selection.countWithTotal", {
 									selected: new Intl.NumberFormat(i18n.language).format(
-										selectedPaperCount,
+										selection.papers.length,
 									),
 									total: new Intl.NumberFormat(i18n.language).format(
 										rows.length,
@@ -1704,7 +1731,8 @@ export function PapersLibrary({
 				    entry that takes the slot still swaps at once. */}
 				{!dropHint && (selectedCount > 0 || !undoEntry) ? (
 					<LibrarySelectionBar
-						count={selectedPaperCount}
+						resourcePapers={canEditMeta && isTauri() ? selection.papers : []}
+						count={selection.papers.length}
 						itemCount={selectedCount}
 						onAddToChat={() => {
 							const paths = collectSelectedPaths();
@@ -1732,9 +1760,8 @@ export function PapersLibrary({
 						onReanalyzeLayout={
 							canEditMeta
 								? () => {
-										const selected = collectActionPapers();
-										if (!selected.length) return;
-										void reanalyzePapersLayout(selected);
+										if (selection.papers.length)
+											void reanalyzePapersLayout(selection.papers);
 										clearSelection();
 									}
 								: undefined
@@ -1819,6 +1846,16 @@ export function PapersLibrary({
 				onNavigateFolder={handleNavigateFolder}
 				drag={cardDrag}
 			>
+				{canEditMeta && !graphMode ? (
+					<LibraryResourceFilter
+						filters={resourceFilter}
+						onChange={setResourceFilter}
+						reading={readingFilter}
+						onReadingChange={setReadingFilter}
+						rows={rows}
+						onRepair={(papers) => void reanalyzePapersLayout(papers, true)}
+					/>
+				) : null}
 				{showCards && cardBackFields.hasAvailable ? (
 					<CardFieldsConfigurator fields={cardBackFields} />
 				) : null}

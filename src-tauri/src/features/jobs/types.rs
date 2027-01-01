@@ -137,6 +137,8 @@ define_job_kinds!(
         (CitingScan, "citingScan", 1, false),
         (LibraryIo, "libraryIo", 1, false),
         (MetadataRefresh, "metadataRefresh", 1, false),
+        (PaperRead, "paperRead", 2, false),
+        (PaperReview, "paperReview", 1, false),
     ]
 );
 
@@ -260,6 +262,8 @@ pub struct JobSnapshot {
     pub force: bool,
     #[specta(type = Option<crate::core::json::Json>)]
     pub params: Option<serde_json::Value>,
+    #[specta(type = Option<crate::core::json::Json>)]
+    pub result: Option<serde_json::Value>,
     pub host: ExecHost,
 }
 
@@ -290,6 +294,7 @@ impl JobSnapshot {
             error: None,
             force: false,
             params: None,
+            result: None,
             host: kind.exec_host(),
         }
     }
@@ -342,8 +347,15 @@ pub enum RunOutcome {
     Succeeded,
     /// `Succeeded`, progress 100, with a custom user-facing phase string.
     SucceededWithPhase(String),
+    /// `Succeeded`, progress 100, phase "completed", committing a structured summary.
+    SucceededWithResult(serde_json::Value),
     /// `Failed`, phase "failed", with the reported error (if any).
     Failed(Option<String>),
+    /// `Failed`, phase "failed", preserving partial structured output.
+    FailedWithResult {
+        error: String,
+        result: serde_json::Value,
+    },
     /// A failure with a phase that identifies an actionable result.
     FailedWithPhase { phase: &'static str, error: String },
     /// `Cancelled`, phase "cancelled".
@@ -399,6 +411,7 @@ pub(super) struct Job {
     pub(super) host: ExecHost,
     pub(super) input: Option<serde_json::Value>,
     pub(super) params: Option<serde_json::Value>,
+    pub(super) result: Option<serde_json::Value>,
     pub(super) task_id: Option<String>,
 }
 
@@ -477,6 +490,14 @@ impl Job {
                 None
             } else {
                 self.params.clone()
+            },
+            // Review findings may quote the manuscript. Read them only on a scoped status request.
+            result: if self.kind == JobKind::PaperReview {
+                self.result
+                    .as_ref()
+                    .map(|r| serde_json::json!({"swarm_id": r["swarm_id"]}))
+            } else {
+                self.result.clone()
             },
             host: self.host,
         }

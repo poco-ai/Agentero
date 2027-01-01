@@ -14,6 +14,8 @@ import {
 	registerTaskHandler,
 	reportTaskPhase,
 	type TaskExecutorContext,
+	type TaskHandlerOutcome,
+	TaskResultError,
 	throwIfTaskCancelled,
 } from "@/lib/jobs/tasks";
 import {
@@ -46,7 +48,9 @@ export function registerLibraryTaskExecutors(): void {
 	registerTaskHandler("metadataRefresh", runMetadataRefreshJob);
 }
 
-async function runCitingScanJob(ctx: TaskExecutorContext): Promise<void> {
+async function runCitingScanJob(
+	ctx: TaskExecutorContext,
+): Promise<TaskHandlerOutcome> {
 	await reportTaskPhase(ctx, i18n.t("app:tasks.citingScanPhaseMeta"));
 	// The Host routes the per-seed counter to the job id and polls it for
 	// cancellation (bridged from the job's cancel token). Completion emits a
@@ -59,6 +63,22 @@ async function runCitingScanJob(ctx: TaskExecutorContext): Promise<void> {
 			count: result.candidates.length,
 		}),
 	);
+	return {
+		result: {
+			generated_at: result.generatedAt,
+			since_date: result.sinceDate,
+			seeds_total: result.seedsTotal,
+			seeds_fetched: result.seedsFetched,
+			raw_citing: result.rawCiting,
+			after_filters: result.afterFilters,
+			gate_passed: result.gatePassed,
+			candidate_count: result.candidates.length,
+			report: ".agentero/citing-scan.json",
+			messages: (result.messages ?? [])
+				.slice(0, 10)
+				.map((m) => m.slice(0, 300)),
+		},
+	};
 }
 
 /** Wire guard for the export job's `selection` param (JSON job params). */
@@ -178,9 +198,10 @@ const CITATION_CHUNK_SIZE = 50;
 async function runCitationRefreshJob(
 	ctx: TaskExecutorContext,
 	syncPaths: string[],
-): Promise<void> {
-	if (!syncPaths.length) return;
-	const stats = { updated: 0, empty: 0, failed: 0, processed: 0 };
+): Promise<TaskHandlerOutcome | undefined> {
+	if (!syncPaths.length) return undefined;
+	const stats = { updated: 0, unchanged: 0, empty: 0, failed: 0, processed: 0 };
+	const failures: Array<{ path: string; reason: string }> = [];
 	const total = syncPaths.length;
 	const reportStats = () =>
 		ctx
@@ -208,6 +229,11 @@ async function runCitationRefreshJob(
 			onlyMissing: false,
 		});
 		stats.updated += report.updated;
+		stats.unchanged += report.unchanged;
+		for (const path of report.failedPaths) {
+			if (failures.length >= 50) break;
+			failures.push({ path, reason: "Upstream citation lookup failed" });
+		}
 		stats.empty += report.empty;
 		stats.failed += report.failed;
 		stats.processed = Math.min(total, i + chunk.length);
@@ -219,26 +245,39 @@ async function runCitationRefreshJob(
 	}
 	await flushCommittedLibraryList(ctx.vaultPath);
 	throwIfTaskCancelled(ctx);
+	const summary = {
+		total,
+		processed: stats.processed,
+		updated: stats.updated,
+		unchanged: stats.unchanged,
+		empty: stats.empty,
+		failed: stats.failed,
+		failures,
+	};
 	if (stats.failed > 0) {
-		throw new Error(
+		throw new TaskResultError(
 			i18n.t("sidebar:papersLibrary.refreshCitationsPartial", {
 				updated: stats.updated,
 				failed: stats.failed,
 				empty: stats.empty,
 			}),
+			summary,
 		);
 	}
+	return { result: summary };
 }
 
-async function runMetadataRefreshJob(ctx: TaskExecutorContext): Promise<void> {
+async function runMetadataRefreshJob(
+	ctx: TaskExecutorContext,
+): Promise<TaskHandlerOutcome | undefined> {
 	const syncPaths = metadataSyncPaths(ctx.params);
 	if (metadataRefreshMode(ctx.params) === "citations") {
-		await runCitationRefreshJob(ctx, syncPaths);
-		return;
+		return runCitationRefreshJob(ctx, syncPaths);
 	}
 	const papers = metadataRefreshTargets(ctx.params);
-	if (!papers.length && !syncPaths.length) return;
+	if (!papers.length && !syncPaths.length) return undefined;
 	const stats = { updated: 0, empty: 0, failed: 0, processed: 0 };
+	const failures: Array<{ path: string; reason: string }> = [];
 	const maxMetadataProgress = syncPaths.length ? 90 : 100;
 	const reportStats = (): Promise<void> =>
 		ctx
@@ -278,6 +317,12 @@ async function runMetadataRefreshJob(ctx: TaskExecutorContext): Promise<void> {
 			}
 		} catch (e) {
 			stats.failed++;
+			if (failures.length < 50) {
+				failures.push({
+					path: paper.path,
+					reason: errorText(e).slice(0, 300),
+				});
+			}
 			logger.error("refresh metadata failed", {
 				path: paper.path,
 				error: String(e),
@@ -304,13 +349,23 @@ async function runMetadataRefreshJob(ctx: TaskExecutorContext): Promise<void> {
 	}
 	await flushCommittedLibraryList(ctx.vaultPath);
 	throwIfTaskCancelled(ctx);
+	const summary = {
+		total: papers.length || syncPaths.length,
+		processed: stats.processed,
+		updated: stats.updated,
+		empty: stats.empty,
+		failed: stats.failed,
+		failures,
+	};
 	if (stats.failed > 0) {
-		throw new Error(
+		throw new TaskResultError(
 			i18n.t("sidebar:papersLibrary.refreshMetadataPartial", {
 				updated: stats.updated,
 				failed: stats.failed,
 				empty: stats.empty,
 			}),
+			summary,
 		);
 	}
+	return { result: summary };
 }

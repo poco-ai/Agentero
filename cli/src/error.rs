@@ -60,7 +60,8 @@ impl CliError {
             | "missing_layout"
             | "layout_index_missing"
             | "asset_missing"
-            | "mark_not_found" => ExitCode::Vault,
+            | "mark_not_found"
+            | "job_not_found" => ExitCode::Vault,
             "revision_conflict"
             | "already_exists"
             | "stale_citation"
@@ -70,9 +71,12 @@ impl CliError {
             | "ambiguous_quote"
             | "paper_ambiguous"
             | "idempotency_conflict" => ExitCode::Conflict,
-            "scope_denied" | "permission_denied" | "context_scope" | "forbidden"
-            | "full_text_required" | "full_text_disabled" => ExitCode::NeedsConfirmation,
+            "needs_confirmation" | "scope_denied" | "permission_denied" | "context_scope"
+            | "forbidden" | "full_text_required" | "full_text_disabled" => {
+                ExitCode::NeedsConfirmation
+            }
             "host_unavailable"
+            | "vault_not_open"
             | "busy"
             | "rate_limited"
             | "service_unavailable"

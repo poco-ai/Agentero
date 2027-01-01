@@ -77,7 +77,17 @@ fn citation_check_runner(
                     sidecar.summary.major,
                     sidecar.summary.failed
                 );
-                RunOutcome::Succeeded
+                let report = AuditProject::resolve(&vault_path, &tex_path)
+                    .ok()
+                    .map(|project| project.rel(&project.sidecar_path()));
+                RunOutcome::SucceededWithResult(serde_json::json!({
+                    "total": sidecar.summary.total,
+                    "verified": sidecar.summary.verified,
+                    "minor": sidecar.summary.minor,
+                    "major": sidecar.summary.major,
+                    "failed": sidecar.summary.failed,
+                    "report": report,
+                }))
             }
             Err(e) => {
                 let message = e.to_string();

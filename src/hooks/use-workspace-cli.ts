@@ -9,7 +9,7 @@ import {
 	type Json,
 	type WorkspaceRequest,
 } from "@/generated/bindings";
-import { normalizePath } from "@/lib/core/path";
+import { matchesVault, normalizePath } from "@/lib/core/path";
 import { callCommandResult } from "@/lib/platform/ipc";
 import { isTauri } from "@/lib/platform/tauri";
 import { listenWindowEventSafe } from "@/lib/platform/tauri-events";
@@ -61,6 +61,25 @@ async function dispatch(
 	if (req.route === "app views") {
 		const tabs = doc ? (doc.current ? [doc.current] : []) : getTabs();
 		return { items: ownsVault() ? tabs.map(describe) : [] };
+	}
+	if (req.route === "workflow review") {
+		if (
+			doc ||
+			!vault ||
+			!req.vault ||
+			!matchesVault(vault, req.vault) ||
+			typeof args.target !== "string"
+		)
+			throw new Error("Review requires the active workspace vault");
+		const { prepareCliReview } = await import(
+			"@/lib/workspace/agent/paper-review"
+		);
+		return prepareCliReview(
+			vault,
+			joinVaultPath(vault, args.target),
+			typeof args.focus === "string" ? args.focus.trim() : "",
+			typeof args.agent === "string" ? args.agent : undefined,
+		);
 	}
 	if (!ownsVault()) {
 		if (req.route !== "app open" || doc || !req.vault)

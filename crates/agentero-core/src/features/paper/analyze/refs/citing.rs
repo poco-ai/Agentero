@@ -226,6 +226,11 @@ fn load_cache(vault: &Path) -> CitingScanCache {
     cache
 }
 
+/// Last completed scan, using the same schema validation as the scan itself.
+pub fn cached_scan_result(vault: &Path) -> Option<CitingScanResult> {
+    load_cache(vault).last_result
+}
+
 fn save_cache(vault: &Path, cache: &CitingScanCache) -> Result<(), AppError> {
     let path = cache_path(vault);
     if let Some(parent) = path.parent() {

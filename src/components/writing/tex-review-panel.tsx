@@ -7,6 +7,7 @@ import {
 	MessageSquarePlus,
 	Reply,
 	RotateCcw,
+	ScanEye,
 	Trash2,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -15,10 +16,13 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { TEX_REVIEW_MAX_PX, TEX_REVIEW_MIN_PX } from "@/lib/layout/schema";
 import type { TexComment } from "@/lib/tex/comments";
+import { preparePaperReview } from "@/lib/workspace/agent/paper-review";
 
 export { TEX_REVIEW_MAX_PX, TEX_REVIEW_MIN_PX };
 
 export function TexReviewPanel({
+	path,
+	onOpenReview,
 	threads,
 	draft,
 	activeId,
@@ -33,6 +37,8 @@ export function TexReviewPanel({
 	onSelect,
 	onAddToChat,
 }: {
+	path: string;
+	onOpenReview: () => void;
 	threads: readonly TexComment[];
 	draft: { quote: string } | null;
 	activeId: string | null;
@@ -47,13 +53,24 @@ export function TexReviewPanel({
 	onSelect: (thread: TexComment) => void;
 	onAddToChat: (thread: TexComment) => void;
 }) {
+	const { t: reviewText } = useTranslation("agent");
 	const { t } = useTranslation("latexLanguage");
 	const visible = threads.filter((thread) => thread.resolved === showResolved);
 
 	return (
 		<aside className="@container/review flex h-full w-full min-w-0 flex-col overflow-hidden border-l border-border bg-background">
 			<div className="flex h-9 shrink-0 items-center justify-between gap-2 border-b border-border px-2">
-				<span className="text-xs font-medium">{t("review")}</span>
+				<Button
+					type="button"
+					size="xs"
+					variant="ghost"
+					onClick={() =>
+						void preparePaperReview({ path, onOpen: onOpenReview })
+					}
+				>
+					<ScanEye />
+					{reviewText("paperReview.title")}
+				</Button>
 				<Button
 					type="button"
 					size="xs"

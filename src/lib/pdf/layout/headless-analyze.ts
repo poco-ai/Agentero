@@ -15,7 +15,6 @@ import {
 import { RenderPluginPackage } from "@embedpdf/plugin-render";
 import type { LayoutWriteTarget } from "@/generated/bindings";
 import i18n from "@/i18n";
-import { errorText } from "@/lib/core/error";
 
 import { findCanonicalPaperPdfPath, localFileToArrayBuffer } from "@/lib/paper";
 import { acquireBackgroundPdfEngine } from "@/lib/pdf/background-engine";
@@ -106,15 +105,7 @@ export async function analyzePaperLayoutHeadless(opts: {
 	if (opts.signal?.aborted) throw new Error("cancelled");
 	if (existing && layoutSidecarBlocksAnalysis(opts.force, existing)) {
 		// Ensure CLI-facing sidebar index exists even on raw-only cache hits.
-		try {
-			if (opts.signal?.aborted) throw new Error("cancelled");
-			await writeLayoutIndexFromRaw(paperAbsPath, existing.regions, target);
-		} catch (error) {
-			if (opts.signal?.aborted || errorText(error) === "cancelled") {
-				throw new Error("cancelled");
-			}
-			// non-fatal
-		}
+		await writeLayoutIndexFromRaw(paperAbsPath, existing.regions, target);
 		return {
 			fromCache: true,
 			summary: `cached ${existing.regions.length} regions`,

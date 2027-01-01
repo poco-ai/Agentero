@@ -1002,6 +1002,7 @@ fn normalize_reconciles_library_columns() {
         vec![
             "progress",
             "title",
+            "resources",
             "date",
             "prop:test_prop",
             "authors",
@@ -1109,7 +1110,7 @@ fn library_column_progress_show_text_roundtrip_and_normalize() {
             .unwrap(),
     )
     .unwrap();
-    assert!(progress_val.get("showText").is_none());
+    assert_eq!(progress_val["showText"], false);
     let title_val = serde_json::to_value(
         s2.library_columns
             .iter()

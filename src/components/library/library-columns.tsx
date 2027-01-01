@@ -23,7 +23,8 @@ import {
 	type SortKey,
 } from "@/components/library/library-row-utils";
 import { ReadingTitleHeat } from "@/components/library/reading-heatmap";
-import { ReadingStatusIcon } from "@/components/library/reading-status-icon";
+import { ReadingStatus } from "@/components/library/reading-status-icon";
+import { PaperResourceSummary } from "@/components/paper/paper-resource-summary";
 import { PaperTitle } from "@/components/paper/paper-title";
 import {
 	Tooltip,
@@ -38,7 +39,6 @@ import {
 	publicationDateTimeValue,
 	publicationYearText,
 } from "@/lib/paper";
-import { readingFraction, readingState } from "@/lib/paper/reading-progress";
 import { type VenueStatus, venueInfo } from "@/lib/paper/venue-info";
 
 const COPY_CELL_BASE =
@@ -182,97 +182,11 @@ function VenueCell({ paper, ctx }: { paper: PaperLibraryRow; ctx: CellCtx }) {
 	);
 }
 
-/** Leading GitHub-style reading mark; label text is optional. */
-function ReadingProgressCell({
-	paper,
-	ctx,
-}: {
-	paper: PaperLibraryRow;
-	ctx: CellCtx;
-}) {
-	const state = readingState(ctx.progress, paper.is_read);
-	const fraction = readingFraction(ctx.progress, paper.is_read);
-	const pages =
-		state === "reading" && ctx.progress && ctx.progress.pageCount > 0
-			? ctx.t("papersLibrary.progressPages", {
-					read: Math.min(ctx.progress.furthestPage, ctx.progress.pageCount),
-					total: ctx.progress.pageCount,
-				})
-			: null;
-	const toggle = ctx.onToggleFinished;
-	const stateLabel = ctx.t(`papersLibrary.progressState.${state}`);
-	const actionLabel = ctx.t(
-		state === "read"
-			? "papersLibrary.progressMarkUnread"
-			: "papersLibrary.progressMarkRead",
-	);
-	const hint = pages ? `${stateLabel} · ${pages}` : stateLabel;
-	const icon = <ReadingStatusIcon state={state} fraction={fraction} />;
-	const tone =
-		state === "read"
-			? "text-success-ink hover:bg-success-surface"
-			: state === "reading"
-				? "text-brand-ink hover:bg-brand-surface"
-				: "text-warning-ink hover:bg-warning-surface";
-	return (
-		<td
-			className={cn(
-				"min-w-0 max-w-0 overflow-hidden py-2.5",
-				ctx.progressShowText ? "px-3" : "px-0",
-			)}
-		>
-			<div
-				className={cn(
-					"flex min-w-0 items-center",
-					ctx.progressShowText ? "gap-2.5" : "justify-center",
-				)}
-			>
-				{toggle ? (
-					<button
-						type="button"
-						className={cn(
-							"shrink-0 rounded-full p-0 outline-none transition-colors focus-visible:ring-1 focus-visible:ring-ring",
-							tone,
-						)}
-						aria-label={`${actionLabel} · ${hint}`}
-						title={`${actionLabel} · ${hint}`}
-						onClick={(event) => {
-							// The row itself opens the paper.
-							event.stopPropagation();
-							toggle(paper, state !== "read");
-						}}
-					>
-						{icon}
-					</button>
-				) : (
-					<span className={cn("shrink-0", tone)} title={hint}>
-						{icon}
-					</span>
-				)}
-				{ctx.progressShowText ? (
-					<span className="flex min-w-0 flex-col gap-1">
-						<span className="flex min-w-0 items-center gap-1.5">
-							<span className="truncate text-xs text-foreground/90">
-								{stateLabel}
-							</span>
-							{pages ? (
-								<span className="shrink-0 text-micro text-muted-foreground tabular-nums">
-									{pages}
-								</span>
-							) : null}
-						</span>
-					</span>
-				) : null}
-			</div>
-		</td>
-	);
-}
-
 /** Column layout + cell renderers (data-driven; no switch in the component). */
 export const COLUMN_META = {
 	title: {
 		labelKey: "papersLibrary.colTitle",
-		widthWeight: 32,
+		widthWeight: 36,
 		headerClassName: "min-w-[240px]",
 		render: (p, ctx) => (
 			<td className="min-w-0 max-w-0 overflow-hidden px-3 py-2.5">
@@ -421,11 +335,37 @@ export const COLUMN_META = {
 			);
 		},
 	},
+	resources: {
+		labelKey: "resources.title",
+		widthWeight: 8,
+		headerClassName: "min-w-20",
+		render: (p) => (
+			<td className="px-1">
+				{p.path && p.type !== "html" ? (
+					<PaperResourceSummary surface="list" path={p.path} />
+				) : null}
+			</td>
+		),
+	},
 	progress: {
-		labelKey: "papersLibrary.colProgress",
+		labelKey: "papersLibrary.progressHeader",
 		widthWeight: 12,
-		headerClassName: "min-w-[1.5rem]",
-		render: (p, ctx) => <ReadingProgressCell paper={p} ctx={ctx} />,
+		headerClassName: "min-w-16",
+		render: (paper, ctx) => (
+			<td
+				className={cn(
+					"min-w-0 max-w-0 overflow-hidden py-2.5",
+					ctx.progressShowText ? "pl-2 pr-0" : "px-0 text-center",
+				)}
+			>
+				<ReadingStatus
+					paper={paper}
+					progress={ctx.progress}
+					mode={ctx.progressShowText ? "text" : "icon"}
+					onToggleFinished={ctx.onToggleFinished}
+				/>
+			</td>
+		),
 	},
 	citations: {
 		labelKey: "papersLibrary.colCitations",

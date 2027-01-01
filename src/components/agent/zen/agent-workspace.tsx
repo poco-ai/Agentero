@@ -75,15 +75,11 @@ function AgentSessionTab({
 	api,
 	containerApi: _containerApi,
 	params: _params,
-	onPointerDown,
-	onPointerUp,
-	onPointerLeave,
 	tabLocation: _tabLocation,
 	...rest
 }: ComponentProps<typeof DockviewDefaultTab>) {
 	const { t } = useTranslation("agent");
 	const [title, setTitle] = useState(api.title);
-	const middleClickRef = useRef(false);
 
 	useEffect(() => {
 		const disposable = api.onDidTitleChange((event) => setTitle(event.title));
@@ -112,21 +108,6 @@ function AgentSessionTab({
 			icon={SurfaceIcon ? <SurfaceIcon className="size-3.5" /> : undefined}
 			closeLabel={t("zen.close")}
 			onClose={closeTab}
-			onPointerDown={(event) => {
-				middleClickRef.current = event.button === 1;
-				onPointerDown?.(event);
-			}}
-			onPointerUp={(event) => {
-				if (middleClickRef.current && event.button === 1) {
-					closeTab();
-				}
-				middleClickRef.current = false;
-				onPointerUp?.(event);
-			}}
-			onPointerLeave={(event) => {
-				middleClickRef.current = false;
-				onPointerLeave?.(event);
-			}}
 		/>
 	);
 }

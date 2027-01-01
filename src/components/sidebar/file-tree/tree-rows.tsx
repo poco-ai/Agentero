@@ -160,7 +160,7 @@ export function PaperTreeRow({
 			</FileTreeName>
 			{showActions ? (
 				<FileTreeActions
-					className="shrink-0"
+					className="hidden shrink-0 group-hover:flex group-focus-within:flex [@media(hover:none)]:flex"
 					onClick={(e) => {
 						e.stopPropagation();
 					}}

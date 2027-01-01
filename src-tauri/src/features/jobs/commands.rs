@@ -48,6 +48,9 @@ pub struct JobReportArgs {
     #[serde(default)]
     #[specta(type = Option<crate::core::json::Json>)]
     pub params: Option<serde_json::Value>,
+    #[serde(default)]
+    #[specta(type = Option<crate::core::json::Json>)]
+    pub result: Option<serde_json::Value>,
 }
 
 #[derive(Debug, Deserialize, specta::Type)]
@@ -125,7 +128,7 @@ pub struct JobWindowEnqueueArgs {
     pub kind: JobKind,
     pub instance: String,
     pub vault_path: String,
-    /// Only imports have a destination folder before the paper exists.
+    /// Import destination or review manuscript relative to the vault.
     #[serde(default)]
     pub path: Option<String>,
     #[serde(default)]
@@ -145,6 +148,9 @@ pub async fn job_window_enqueue(
     args: JobWindowEnqueueArgs,
 ) -> Result<JobSnapshot, CommandError> {
     let path = match args.kind {
+        JobKind::PaperReview => Some(agentero_core::features::open_request::normalize_vault_rel(
+            args.path.as_deref().unwrap_or_default(),
+        )?),
         JobKind::Import => args.path.filter(|s| !s.is_empty()),
         JobKind::CitingScan | JobKind::LibraryIo | JobKind::MetadataRefresh
             if args.path.is_none() =>

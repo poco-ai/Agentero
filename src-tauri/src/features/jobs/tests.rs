@@ -1542,6 +1542,7 @@ async fn renderer_claim_executes_in_one_window_and_keeps_terminal_snapshot() {
                 "items": [{"id": "block", "translated": "result"}]
             }
         })),
+        result: None,
     };
     assert!(center
         .report_renderer("agentero-a", report("stale", JobState::Succeeded))
@@ -1822,4 +1823,86 @@ async fn cancel_all_cancels_queued_and_running_jobs_across_vaults() {
     );
     // Idempotent on second call.
     assert!(center.cancel_all().await.is_empty());
+}
+
+#[tokio::test]
+async fn report_renderer_commits_compact_result_only_on_terminal_state() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = crate::core::fs::canonicalize_best_effort(dir.path());
+    let holders = crate::core::vault_session::VaultHolders::new();
+    holders.hold(&root.to_string_lossy(), "main", holders.reserve("main"));
+    let center = JobCenter::new();
+    let job = center
+        .enqueue_layout_analyze(&root, "papers/a", JobLane::Normal, false)
+        .await;
+    assert!(matches!(
+        center.try_start(&job.id).await,
+        StartOutcome::Started(_)
+    ));
+    let owner = RendererId {
+        label: "main".into(),
+        instance: "inst-1".into(),
+    };
+    assert!(center
+        .claim_renderer(&job.id, owner, &holders)
+        .await
+        .is_some());
+
+    let make_report = |state, result| commands::JobReportArgs {
+        instance: "inst-1".into(),
+        job_id: job.id.clone(),
+        progress: Some(50.0),
+        phase: None,
+        error: None,
+        state,
+        params: None,
+        result,
+    };
+
+    // Reject non-terminal result payloads.
+    assert!(center
+        .report_renderer(
+            "main",
+            make_report(
+                Some(JobState::Running),
+                Some(serde_json::json!({ "ok": true }))
+            ),
+        )
+        .await
+        .is_none());
+    // Reject non-object result payloads.
+    assert!(center
+        .report_renderer(
+            "main",
+            make_report(Some(JobState::Succeeded), Some(serde_json::json!(["bad"]))),
+        )
+        .await
+        .is_none());
+    // Accept compact object result atomically with terminal settlement.
+    let summary = serde_json::json!({
+        "provider": "local",
+        "status": "ready",
+        "from_cache": false,
+    });
+    let done = center
+        .report_renderer(
+            "main",
+            make_report(Some(JobState::Succeeded), Some(summary.clone())),
+        )
+        .await
+        .unwrap();
+    assert_eq!(done.state, JobState::Succeeded);
+    assert_eq!(done.result.as_ref(), Some(&summary));
+    // Terminal result cannot be overwritten by a late report.
+    assert!(center
+        .report_renderer(
+            "main",
+            make_report(Some(JobState::Failed), Some(serde_json::json!({ "x": 1 }))),
+        )
+        .await
+        .is_none());
+    assert_eq!(
+        center.snapshot(&job.id).await.unwrap().result.as_ref(),
+        Some(&summary)
+    );
 }

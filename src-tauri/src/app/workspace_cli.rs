@@ -334,6 +334,19 @@ async fn dispatch_app(app: &AppHandle, mut request: WorkspaceRequest) -> Result<
         }
         request.args["window"] = matches[0]["window"].clone();
     }
+    if crate::app::workflow_cli::is_route(&request.route) {
+        return match crate::app::workflow_cli::dispatch(
+            app,
+            &request.route,
+            request.vault.as_deref(),
+            &request.args,
+        )
+        .await
+        {
+            Ok(value) => Ok(value),
+            Err(err) => Ok(host_error(err)),
+        };
+    }
     if request.route == "paper analyze" {
         let vault_str = request.vault.as_deref().ok_or("select a vault")?;
         let vault = Path::new(vault_str);
@@ -410,7 +423,7 @@ async fn dispatch_app(app: &AppHandle, mut request: WorkspaceRequest) -> Result<
     ask_window(app, &label, request).await
 }
 
-async fn ask_window(
+pub(super) async fn ask_window(
     app: &AppHandle,
     label: &str,
     mut request: WorkspaceRequest,
@@ -430,7 +443,7 @@ async fn ask_window(
         .insert(id.clone(), (label.to_string(), sender));
     let is_doc_close = request.route == "app close" && label.starts_with("doc-");
     let result = async {
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(if request.route == "app open" { 45 } else { 10 });
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(if matches!(request.route.as_str(), "app open" | "workflow review") { 45 } else { 10 });
         let event = WorkspaceCliRequestEvent(request.clone());
         loop {
             emit_window(app, window.label(), &event).map_err(|e| e.to_string())?;

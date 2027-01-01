@@ -222,9 +222,10 @@ function usePlainOutline({
 		bookmarkedPages,
 		handleBookmarkPage,
 		chrome:
-			!showChrome || (!outline.length && !editor.canEdit) ? null : (
+			!showChrome || (!pdfPath && !outline.length && !editor.canEdit) ? null : (
 				<>
 					<PdfLeftToolbar
+						reviewPath={pdfPath}
 						canEditBookmarks={editor.canEdit}
 						outline={outline}
 						activePanel={activePanel}

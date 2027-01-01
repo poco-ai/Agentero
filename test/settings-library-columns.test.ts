@@ -49,6 +49,7 @@ describe("library column settings migration", () => {
 		expect(migrated.map((c) => c.key)).toEqual([
 			"progress",
 			"title",
+			"resources",
 			"authors",
 			"date",
 			"publication",
@@ -57,7 +58,7 @@ describe("library column settings migration", () => {
 			"citations",
 			"addedAt",
 		]);
-		// The reading-progress column arrives visible and leading, icon-only.
+		// The reading-progress column arrives visible and leading, using the default label.
 		expect(migrated.find((c) => c.key === "progress")).toEqual({
 			key: "progress",
 			visible: true,

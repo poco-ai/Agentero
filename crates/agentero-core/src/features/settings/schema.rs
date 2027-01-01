@@ -821,7 +821,7 @@ pub(super) fn default_auto_update_internal_links() -> String {
     "ask".into()
 }
 pub(super) fn default_browser_link_target() -> String {
-    "external".into()
+    "sidebar".into()
 }
 pub(super) fn default_pdf_scroll_strategy() -> String {
     "vertical".into()
@@ -842,6 +842,7 @@ pub(super) fn default_pdf_highlight_palette() -> String {
 pub(super) const LIBRARY_COLUMN_KEYS: &[&str] = &[
     "progress",
     "title",
+    "resources",
     "authors",
     "date",
     "publication",

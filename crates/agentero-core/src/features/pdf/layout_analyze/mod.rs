@@ -119,6 +119,32 @@ impl AnalyzeLayoutOutcome {
 pub async fn analyze_paper_layout(
     args: AnalyzeLayoutArgs,
 ) -> Result<AnalyzeLayoutOutcome, AppError> {
+    use crate::features::paper::catalog::{clear_layout_status, set_layout_status};
+    let result = analyze_and_index(&args).await;
+    let path = args.paper_path.trim_matches(['/', '\\']);
+    match &result {
+        Ok(_) => {
+            let _ = clear_layout_status(&args.vault, path);
+        }
+        Err(err) => {
+            let provider = args
+                .provider
+                .clone()
+                .unwrap_or_else(settings::default_layout_backend);
+            let _ = set_layout_status(
+                &args.vault,
+                path,
+                "failed",
+                Some(&provider),
+                None,
+                Some(&err.to_string()),
+            );
+        }
+    }
+    result
+}
+
+async fn analyze_and_index(args: &AnalyzeLayoutArgs) -> Result<AnalyzeLayoutOutcome, AppError> {
     let started = Instant::now();
     let paper_dir = paper_dir(&args.vault, &args.paper_path)?;
     let paper_label = args.paper_path.trim_matches(['/', '\\']);
@@ -132,18 +158,7 @@ pub async fn analyze_paper_layout(
                 let readiness =
                     layout_region::assess_readiness(cached.source.completeness.as_ref());
                 if readiness.blocks_analysis() {
-                    let index_count = match rebuild_index_if_stale(&paper_dir, &cached) {
-                        Ok(count) => count,
-                        Err(error) => {
-                            // The sidecar is still valid; the CLI can rebuild
-                            // the index on the next run.
-                            log::warn!(
-                                target: "agentero::layout_analyze",
-                                "layout index rebuild failed for {paper_label}: {error}"
-                            );
-                            0
-                        }
-                    };
+                    let index_count = rebuild_index_if_stale(&paper_dir, &cached)?;
                     let page_count = cached
                         .source
                         .completeness
@@ -157,10 +172,6 @@ pub async fn analyze_paper_layout(
                         .as_ref()
                         .map(|completeness| sorted_pages(&completeness.processed_pages))
                         .unwrap_or_else(|| sorted_pages(&pages_from_region_list(&cached.regions)));
-                    let _ = crate::features::paper::catalog::layout_status::clear_layout_status(
-                        &args.vault,
-                        paper_label,
-                    );
                     return Ok(AnalyzeLayoutOutcome {
                         provider: provider_for_mode(&cached.source.mode).to_string(),
                         sidecar_mode: cached.source.mode.clone(),
@@ -279,20 +290,7 @@ pub async fn analyze_paper_layout(
         model_id.as_deref(),
         None,
     );
-    let result = match engine.analyze_pdf(context).await {
-        Ok(res) => res,
-        Err(err) => {
-            let _ = crate::features::paper::catalog::layout_status::set_layout_status(
-                &args.vault,
-                paper_label,
-                "failed",
-                Some(&provider_id),
-                model_id.as_deref(),
-                Some(&err.to_string()),
-            );
-            return Err(err);
-        }
-    };
+    let result = engine.analyze_pdf(context).await?;
     if result.pages.len() as u32 != page_count {
         let err = AppError::domain(
             "layout_provider_pages",
@@ -301,14 +299,6 @@ pub async fn analyze_paper_layout(
                 result.pages.len(),
                 page_count
             ),
-        );
-        let _ = crate::features::paper::catalog::layout_status::set_layout_status(
-            &args.vault,
-            paper_label,
-            "failed",
-            Some(&provider_id),
-            model_id.as_deref(),
-            Some(&err.to_string()),
         );
         return Err(err);
     }
@@ -352,10 +342,6 @@ pub async fn analyze_paper_layout(
         &generated_at,
         &completeness,
     )?;
-    let _ = crate::features::paper::catalog::layout_status::clear_layout_status(
-        &args.vault,
-        paper_label,
-    );
     // The CLI contract is both artifacts; an index failure must surface.
     let index_count = crate::features::pdf::layout_sidebar::write_layout_index(
         &paper_dir,

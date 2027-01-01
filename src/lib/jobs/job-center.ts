@@ -78,6 +78,8 @@ const roles = {
 	citingScan: "workspace",
 	layoutAnalyze: "workspace",
 	layoutTranslate: "workspace",
+	paperRead: "workspace",
+	paperReview: "workspace",
 } as const satisfies Record<RendererKind, "workspace" | "all">;
 
 export function verifyJobExecutors(workspace: boolean): void {
@@ -268,6 +270,7 @@ export async function jobReport(args: {
 	error?: string | null;
 	state?: JobState | null;
 	params?: Json | null;
+	result?: Json | null;
 }): Promise<void> {
 	const current = jobSnapshot(args.jobId);
 	if (current && isTerminalJobState(current.state)) return;
@@ -281,6 +284,7 @@ export async function jobReport(args: {
 				error: args.error ?? null,
 				state: args.state ?? null,
 				params: args.params ?? null,
+				result: args.result ?? null,
 			} satisfies JobReportArgs),
 		);
 	} catch (error) {
@@ -334,7 +338,17 @@ const LIFECYCLE_PHASES: ReadonlySet<string> = new Set([
 	"dependency failed",
 ]);
 
+export function isPaperReadDependencyFailure(job: JobChangedSnapshot): boolean {
+	return (
+		job.kind === "paperRead" &&
+		job.state === "skipped" &&
+		job.phase === "dependency failed"
+	);
+}
+
 export function jobFailureMessage(job: JobChangedSnapshot): string | undefined {
+	if (isPaperReadDependencyFailure(job))
+		return i18n.t("app:tasks.paperReadLayoutFailed");
 	const error = job.error?.trim();
 	if (error && job.kind === "downloadAssets" && job.phase) {
 		return i18n.t(`app:openreviewDownload.${job.phase}`, {
@@ -658,6 +672,11 @@ export function projectJobToBackgroundTask(
 		}
 		case "succeeded":
 		case "skipped":
+			if (isPaperReadDependencyFailure(job)) {
+				failBackgroundTask(job.id, jobFailureMessage(job) || title);
+				clearTaskSubject(job.id);
+				return;
+			}
 			completeBackgroundTask(
 				job.id,
 				joinTaskDetail(resolveTaskSubject(job.id), status ?? detail),

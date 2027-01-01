@@ -1696,6 +1696,7 @@ pub fn list_under_path(vault_root: &Path, path: &str) -> Result<Vec<PaperRecord>
 fn delete_one(tx: &rusqlite::Transaction<'_>, path: &str) -> Result<usize, AppError> {
     let n = tx.execute("DELETE FROM papers WHERE path = ?1", [path])?;
     if n > 0 {
+        tx.execute("DELETE FROM paper_layout_status WHERE path = ?1", [path])?;
         tx.execute("DELETE FROM pdf_page_counts WHERE path = ?1", [path])?;
         tx.execute("DELETE FROM paper_reading_progress WHERE path = ?1", [path])?;
     }
@@ -1757,6 +1758,10 @@ fn delete_checked(
             [&path],
         )?;
         tx.execute(
+            "DELETE FROM paper_layout_status WHERE path = ?1 OR instr(path, ?1 || '/') = 1",
+            [&path],
+        )?;
+        tx.execute(
             "DELETE FROM pdf_page_counts WHERE path = ?1 OR instr(path, ?1 || '/') = 1",
             [&path],
         )?;
@@ -1797,6 +1802,11 @@ pub fn move_under_path(vault_root: &Path, from: &str, to: &str) -> Result<usize,
                 "Destination already contains reading progress",
             ));
         }
+        tx.execute(
+            "UPDATE OR REPLACE paper_layout_status SET path = ?1 || substr(path, ?2)
+             WHERE path IN (SELECT path FROM papers WHERE path = ?3 OR instr(path, ?3 || '/') = 1)",
+            params![to, offset, from],
+        )?;
         tx.execute(
             "UPDATE paper_reading_progress SET path = ?1 || substr(path, ?2)
              WHERE path IN (SELECT path FROM papers WHERE path = ?3 OR instr(path, ?3 || '/') = 1)",

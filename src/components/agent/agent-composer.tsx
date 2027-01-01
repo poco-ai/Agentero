@@ -1,6 +1,7 @@
 import { ImageIcon } from "lucide-react";
 import {
 	type KeyboardEvent,
+	memo,
 	type DragEvent as ReactDragEvent,
 	type ReactNode,
 	type RefObject,
@@ -65,7 +66,10 @@ import {
 } from "@/hooks/use-agent-scope";
 import type { AgentSkill, PromptImage } from "@/lib/agent";
 import { annotationOrdinal } from "@/lib/agent/annotation-prompt";
-import { buildComposerAddMenuData } from "@/lib/agent/composer-add-menu";
+import {
+	buildComposerAddMenuData,
+	type ComposerAddMenuData,
+} from "@/lib/agent/composer-add-menu";
 import {
 	encodeImageToken,
 	extractImageIds,
@@ -341,7 +345,9 @@ type ReferenceHover = {
 	anchor: HTMLElement;
 };
 
-export function AgentComposer(props: AgentComposerProps) {
+export const AgentComposer = memo(function AgentComposer(
+	props: AgentComposerProps,
+) {
 	const {
 		autoFocus,
 		heightPx,
@@ -386,16 +392,26 @@ export function AgentComposer(props: AgentComposerProps) {
 		props.skillOptions.find((skill) => skill.id === skillId);
 	const commandDescription = (name: string) =>
 		findCommandDescription(props.slashCommands, name);
+	// Keyed by content: these ids feed the attachments context, and a fresh array
+	// per keystroke would re-render every consumer, including the "+" menu.
+	const inlineImageKey = extractImageIds(composerText).join("\n");
 	const inlineImageIds = useMemo(
-		() => extractImageIds(composerText),
-		[composerText],
+		() => (inlineImageKey ? inlineImageKey.split("\n") : []),
+		[inlineImageKey],
 	);
 	const hasComposerText = Boolean(composerText.trim());
+	// IME text reaches `composerText` only once the composition ends. Until then
+	// an otherwise empty draft is still sendable: pressing Send commits it first.
+	const [isComposing, setIsComposing] = useState(false);
+	const composingEmptyDraft = isComposing && !hasComposerText;
 	const hasVisualDrafts = extractVisualIds(composerText).some((id) =>
 		visualDrafts.some((draft) => draft.id === id),
 	);
+	/** IME text committed by the submit itself, newer than this render's draft. */
+	const flushedTextRef = useRef<string | null>(null);
 	// Attachments live inside PromptInput; base gate ignores them (see ComposerSubmitControl).
-	const canSubmitBase = hasComposerText || hasVisualDrafts;
+	const canSubmitBase =
+		hasComposerText || hasVisualDrafts || composingEmptyDraft;
 	const composerMenuOpen = showMentionMenu || showSkillMenu || showSlashMenu;
 	const hasQueuedMessages = props.messageQueue.length > 0;
 
@@ -428,9 +444,11 @@ export function AgentComposer(props: AgentComposerProps) {
 			/>
 		</div>
 	);
-	const addMenuData = useMemo(
-		() =>
-			buildComposerAddMenuData({
+	// Labels and sorts every Vault path, so only an open section list reads it.
+	const getAddMenuData = useMemo(() => {
+		let data: ComposerAddMenuData | null = null;
+		return () => {
+			data ??= buildComposerAddMenuData({
 				mentionCandidates: props.mentionCandidates,
 				paperPathSet: props.paperPathSet,
 				labelForPath: props.labelForPath,
@@ -440,19 +458,20 @@ export function AgentComposer(props: AgentComposerProps) {
 				skills: props.skills,
 				commands: props.slashCommands,
 				selectedSkillIds: props.selectedSkills.map((skill) => skill.id),
-			}),
-		[
-			props.labelForPath,
-			props.mentionCandidates,
-			props.mentionChipPaths,
-			props.paperPathSet,
-			props.plazaMentionEntries,
-			props.recentMentionPaths,
-			props.selectedSkills,
-			props.skills,
-			props.slashCommands,
-		],
-	);
+			});
+			return data;
+		};
+	}, [
+		props.labelForPath,
+		props.mentionCandidates,
+		props.mentionChipPaths,
+		props.paperPathSet,
+		props.plazaMentionEntries,
+		props.recentMentionPaths,
+		props.selectedSkills,
+		props.skills,
+		props.slashCommands,
+	]);
 	const [customizeOpen, setCustomizeOpen] = useState(false);
 	const [customizeTab, setCustomizeTab] =
 		useState<ComposerCustomizeTab>("quickActions");
@@ -484,10 +503,19 @@ export function AgentComposer(props: AgentComposerProps) {
 		[onInsertPromptText],
 	);
 
+	const handleAttachmentError = useCallback(
+		(err: { code: string; message: string }) => {
+			notifyError(
+				err.code === "accept" ? t("composer.imageAcceptError") : err.message,
+			);
+		},
+		[t],
+	);
+
 	const addMenu = (
 		<ComposerAddMenu
 			disabled={switching}
-			data={addMenuData}
+			getData={getAddMenuData}
 			directoryPaths={props.directoryPathSet}
 			paperPaths={props.paperPathSet}
 			labelForPath={props.labelForPath}
@@ -603,7 +631,7 @@ export function AgentComposer(props: AgentComposerProps) {
 			className={bottomMode === "compact" ? "hidden" : undefined}
 			disabled={switching}
 			compact
-			data={addMenuData}
+			getData={getAddMenuData}
 			directoryPaths={props.directoryPathSet}
 			paperPaths={props.paperPathSet}
 			imagePicking={imagePicking}
@@ -684,21 +712,24 @@ export function AgentComposer(props: AgentComposerProps) {
 						maxFileSize={COMPOSER_IMAGE_MAX_BYTES}
 						draftKey={props.draftKey}
 						submitFileIds={inlineImageIds}
-						onError={(err) => {
-							if (err.code === "accept") {
-								notifyError(t("composer.imageAcceptError"));
-								return;
-							}
-							notifyError(err.message);
-						}}
+						onError={handleAttachmentError}
 						onDragEnter={onFileDragEnter}
 						onDragLeave={onFileDragLeave}
 						onDragOver={onFileDragOver}
 						onDrop={onFileDropHighlightEnd}
+						onSubmitCapture={() => {
+							flushedTextRef.current =
+								props.composerInputRef.current?.flushComposition() ?? null;
+						}}
 						onSubmit={async ({ files }) => {
+							const flushedText = flushedTextRef.current;
+							flushedTextRef.current = null;
 							const images = fileUiPartsToPromptImages(files);
 							// Prefer controlled draft (includes inline token markers).
-							await onSubmit(composerText, images.length ? images : undefined);
+							await onSubmit(
+								flushedText ?? composerText,
+								images.length ? images : undefined,
+							);
 						}}
 					>
 						<PublishHandoffImages />
@@ -812,6 +843,7 @@ export function AgentComposer(props: AgentComposerProps) {
 											compact={bottomDock}
 											value={composerText}
 											onValueChange={onComposerTextChange}
+											onComposingChange={setIsComposing}
 											onCaretChange={props.onComposerCaretChange}
 											onKeyDown={onComposerKeyDown}
 											disabled={switching}
@@ -921,4 +953,4 @@ export function AgentComposer(props: AgentComposerProps) {
 			) : null}
 		</div>
 	);
-}
+});

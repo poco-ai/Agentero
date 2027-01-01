@@ -198,6 +198,15 @@ export function createSwarmSlashCommand(options: {
 	};
 }
 
+export function createPaperReviewSlashCommand(description: string): AcpCommand {
+	return {
+		...createSwarmSlashCommand({ description }),
+		id: "agentero:paper-review",
+		name: "paper-review",
+		title: "paper-review",
+	};
+}
+
 /**
  * Merge built-in Agentero slash commands with agent-advertised ACP commands.
  * If the active ACP agent already advertises a command with the same name,

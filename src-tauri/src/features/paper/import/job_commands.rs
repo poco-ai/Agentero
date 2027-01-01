@@ -317,7 +317,7 @@ pub async fn job_layout_translate_enqueue(
     Ok(center.snapshot(&job.id).await.unwrap_or(job))
 }
 
-async fn enqueue_layout_translation(
+pub(crate) async fn enqueue_layout_translation(
     center: &JobCenter,
     vault: PathBuf,
     path: String,
@@ -1096,6 +1096,86 @@ pub async fn job_download_assets_enqueue(
             center.enqueue_download_assets(&vault, &path, lane, args.force)
         })
         .await)
+}
+
+/// A reader needs both the page walk and the index consumed by `paper regions`.
+/// An intact layout with a missing index only needs the analyzer's cache path.
+fn paper_read_needs_layout(vault: &Path, path: &str) -> bool {
+    let dir = vault.join(path);
+    if !agentero_core::features::paper::capabilities::has_local_pdf(&dir) {
+        return false;
+    }
+    if read_layout_input_readiness(&dir).needs_layout_analysis() {
+        return true;
+    }
+    let Ok(index) =
+        agentero_core::features::pdf::layout_index::list_regions(vault, path, &[], None)
+    else {
+        return true;
+    };
+    index.items.iter().any(|item| {
+        item.image.as_deref().is_none_or(|image| {
+            !agentero_core::features::pdf::layout_images::existing_region_image_file(&dir, image)
+        })
+    })
+}
+
+/// Desktop and CLI reads share the same dependency and never trigger automatic translation.
+pub(crate) async fn submit_paper_read(
+    app: &tauri::AppHandle,
+    center: &JobCenter,
+    vault: &Path,
+    path: &str,
+    lane: JobLane,
+    force: bool,
+) -> JobSnapshot {
+    let active = center.list_filtered(Some(vault), Some(path), true).await;
+    if let Some(read) = active.iter().find(|job| job.kind == JobKind::PaperRead) {
+        return read.clone();
+    }
+
+    // A forced reparse can leave a valid old index on disk. Wait for it
+    // regardless of its force flag, without announcing the same job twice.
+    let dependency = if let Some(layout) = active
+        .into_iter()
+        .find(|job| job.kind == JobKind::LayoutAnalyze)
+    {
+        Some(JobId(layout.id))
+    } else {
+        let root = vault.to_owned();
+        let rel = path.to_owned();
+        let needs_layout =
+            tokio::task::spawn_blocking(move || paper_read_needs_layout(&root, &rel))
+                .await
+                .unwrap_or(true);
+        if needs_layout {
+            center.refresh_layout_backend().await;
+            let layout = center
+                .enqueue_layout_analyze(vault, path, lane, false)
+                .await;
+            let id = JobId(layout.id.clone());
+            emit_job_changed(app, layout);
+            Some(id)
+        } else {
+            None
+        }
+    };
+    center
+        .submit_and_spawn(app, || {
+            center.enqueue_paper_read(vault, path, lane, force, dependency)
+        })
+        .await
+}
+
+#[tauri::command]
+pub async fn job_paper_read_enqueue(
+    app: tauri::AppHandle,
+    center: State<'_, JobCenter>,
+    args: JobEnqueueArgs,
+) -> Result<JobSnapshot, CommandError> {
+    let (vault, path) = validate_job_paper(&args.vault_path, &args.path)?;
+    let lane = parse_lane(args.lane);
+    Ok(submit_paper_read(&app, &center, &vault, &path, lane, args.force).await)
 }
 
 #[tauri::command]

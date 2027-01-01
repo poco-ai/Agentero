@@ -739,219 +739,245 @@ export function useAgentHistory({
 		sessionHistoryRef,
 	]);
 
-	const openHistorySession = (
-		row: ChatSessionHistoryItem,
-		onLoadFailed?: (item: ChatSessionHistoryItem, error: unknown) => void,
-	): boolean => {
-		if (submittingRef.current) return false;
-		const item = currentHistorySession(sessionStore, row);
-		const state = sessionStore.getState();
-		setHistoryOpen(false);
-		// Choosing the current conversation must leave its queue, live stream
-		// and any in-flight session/load untouched.
-		if (
-			state.activeTabId === item.id &&
-			(item.lines.length > 0 ||
-				item.status === "running" ||
-				state.hydratingSessionId === item.id)
-		)
-			return true;
-		if (focusOwnedAgentSession(item, scope)) return true;
-		const providerSessionId = providerSessionIdForHistoryLoad(item);
-		const hydrationGeneration = ++historyHydrationGenRef.current;
+	const openHistorySession = useCallback(
+		(
+			row: ChatSessionHistoryItem,
+			onLoadFailed?: (item: ChatSessionHistoryItem, error: unknown) => void,
+		): boolean => {
+			if (submittingRef.current) return false;
+			const item = currentHistorySession(sessionStore, row);
+			const state = sessionStore.getState();
+			setHistoryOpen(false);
+			// Choosing the current conversation must leave its queue, live stream
+			// and any in-flight session/load untouched.
+			if (
+				state.activeTabId === item.id &&
+				(item.lines.length > 0 ||
+					item.status === "running" ||
+					state.hydratingSessionId === item.id)
+			)
+				return true;
+			if (focusOwnedAgentSession(item, scope)) return true;
+			const providerSessionId = providerSessionIdForHistoryLoad(item);
+			const hydrationGeneration = ++historyHydrationGenRef.current;
 
-		if (item.lines.length > 0 || item.resumeable === false) {
-			const localLines = sanitizeChatLines(item.lines);
-			setHydratingSessionId(null);
-			activateComposerSession(item.id);
-			activeTabRef.current = item.id;
-			hydrateAndActivateSession(
-				item,
-				localLines.length > 0
-					? localLines
-					: [
-							{
-								id: nextLineId("sys"),
-								kind: "system",
-								text: t("messages.sessionEmpty"),
-							},
-						],
-			);
-			// Visual-trace (and other non-resumeable) sessions keep multi-turn
-			// context in local lines; never set an ACP resume id for them.
-			if (supportsResume && item.resumeable !== false) {
-				activeConversationRef.current = providerSessionId;
-			} else {
-				activeConversationRef.current = null;
-			}
-			return true;
-		}
-		// No local transcript: always ask the agent, even before the history
-		// probe settles. Gating this on `supportsResume` turned a failed probe
-		// into an empty conversation instead of loading the session.
-		const requestAgentId = selectedAgentId;
-		const requestVaultPath = vaultPath;
-		if (!requestAgentId) return false;
-		setHydratingSessionId(item.id);
-		activateComposerSession(item.id);
-		activeTabRef.current = item.id;
-		activeConversationRef.current = providerSessionId;
-		sessionStore.getState().upsertSession(
-			{
-				...item,
-				lines: [],
-			},
-			{ activate: true },
-		);
-		const stillLoading = () => {
-			const current = sessionStore.getState();
-			return (
-				hydrationGeneration === historyHydrationGenRef.current &&
-				selectedAgentIdRef.current === requestAgentId &&
-				(requestVaultPath === null
-					? vaultPathRef.current === null
-					: matchesVault(requestVaultPath, vaultPathRef.current)) &&
-				current.hydratingSessionId === item.id &&
-				current.activeTabId === item.id
-			);
-		};
-		void (async () => {
-			try {
-				const history = await loadSession({
-					agentId: requestAgentId,
-					sessionId: providerSessionId,
-					vaultPath: requestVaultPath ?? undefined,
-				});
-				if (!stillLoading()) return;
-				const savedTurnMarkups = lookupSessionMeta(
-					sessionMetaStore.getState().entries,
-					requestAgentId,
-					providerSessionId,
-				)?.turnMarkups;
-				const nextLines = sanitizeChatLines(
-					history.lines.map((line) => {
-						if (line.kind === "user") {
-							return {
-								id: line.id,
-								kind: "user" as const,
-								text: line.text,
-								...(line.visualAnnotations?.length
-									? { visualAnnotations: line.visualAnnotations }
-									: {}),
-								...(line.images?.length ? { images: line.images } : {}),
-							};
-						}
-						const parts: AgentPart[] = [];
-						if (line.parts && line.parts.length > 0) {
-							line.parts.forEach((part, index) => {
-								const partId = `${line.id}:part-${index}`;
-								if (part.type === "reasoning" || part.type === "text") {
-									if (part.text.trim().length > 0) {
-										parts.push({
-											type: part.type,
-											id: partId,
-											text: part.text,
-										});
-									}
-									return;
-								}
-								if (part.type === "tool") {
-									parts.push({
-										type: "tool",
-										id: partId,
-										tool: {
-											id: part.tool.id,
-											title: part.tool.title,
-											kind: part.tool.kind,
-											status: mapToolStatus(part.tool.status),
-											input: part.tool.input,
-											output: part.tool.output,
-											subagent: part.tool.subagent,
-										},
-									});
-									return;
-								}
-								if (part.entries.length > 0) {
-									parts.push({
-										type: "plan",
-										id: partId,
-										entries: part.entries,
-									});
-								}
-							});
-						} else {
-							if (line.reasoning && line.reasoning.trim().length > 0) {
-								parts.push({
-									type: "reasoning",
-									id: `${line.id}:reasoning`,
-									text: line.reasoning,
-								});
-							}
-							parts.push({
-								type: "text",
-								id: `${line.id}:text`,
-								text: line.text,
-							});
-						}
-						return {
-							id: line.id,
-							kind: "agent" as const,
-							artifacts: line.artifacts,
-							changedFiles:
-								line.changedFiles && line.changedFiles.length > 0
-									? line.changedFiles
-									: undefined,
-							parts,
-							sources:
-								line.sources && line.sources.length > 0
-									? line.sources
-									: undefined,
-						};
-					}),
-					savedTurnMarkups,
-				);
-				if (nextLines.length === 0) {
-					nextLines.push({
-						id: nextLineId("sys"),
-						kind: "system",
-						text: t("messages.sessionEmpty"),
-					});
-				}
-				const overridden = getOverriddenHistoryTitle(
-					requestAgentId,
-					item.id,
-					providerSessionId,
-				);
-				const loadedTitle =
-					titleFromSessionLines(nextLines) || titleFromLoadedHistory(history);
-				// Opening it with a transcript clears any earlier "empty" mark, so
-				// the row can come back to history.
-				if (history.lines.length > 0) {
-					forgetEmptyAcpSession(requestAgentId, providerSessionId);
-				}
-				const titleFromBody =
-					overridden ||
-					(item.titleLocked ? item.title : loadedTitle || item.title);
-				if (
-					loadedTitle &&
-					!isSessionIdPrefixTitle(loadedTitle, providerSessionId) &&
-					!overridden
-				)
-					setCachedHistoryTitle(requestAgentId, providerSessionId, loadedTitle);
-				activeConversationRef.current = providerSessionId;
+			if (item.lines.length > 0 || item.resumeable === false) {
+				const localLines = sanitizeChatLines(item.lines);
+				setHydratingSessionId(null);
 				activateComposerSession(item.id);
 				activeTabRef.current = item.id;
-				hydrateAndActivateSession(item, nextLines, titleFromBody);
-			} catch (error) {
-				if (!stillLoading()) return;
-				setHydratingSessionId(null);
-				setLines((prev) => [...prev, errorChatLine(errorText(error))]);
-				onLoadFailed?.(item, error);
-				onOpenHistoryError?.(item, error);
+				hydrateAndActivateSession(
+					item,
+					localLines.length > 0
+						? localLines
+						: [
+								{
+									id: nextLineId("sys"),
+									kind: "system",
+									text: t("messages.sessionEmpty"),
+								},
+							],
+				);
+				// Visual-trace (and other non-resumeable) sessions keep multi-turn
+				// context in local lines; never set an ACP resume id for them.
+				if (supportsResume && item.resumeable !== false) {
+					activeConversationRef.current = providerSessionId;
+				} else {
+					activeConversationRef.current = null;
+				}
+				return true;
 			}
-		})();
-		return true;
-	};
+			// No local transcript: always ask the agent, even before the history
+			// probe settles. Gating this on `supportsResume` turned a failed probe
+			// into an empty conversation instead of loading the session.
+			const requestAgentId = selectedAgentId;
+			const requestVaultPath = vaultPath;
+			if (!requestAgentId) return false;
+			setHydratingSessionId(item.id);
+			activateComposerSession(item.id);
+			activeTabRef.current = item.id;
+			activeConversationRef.current = providerSessionId;
+			sessionStore.getState().upsertSession(
+				{
+					...item,
+					lines: [],
+				},
+				{ activate: true },
+			);
+			const stillLoading = () => {
+				const current = sessionStore.getState();
+				return (
+					hydrationGeneration === historyHydrationGenRef.current &&
+					selectedAgentIdRef.current === requestAgentId &&
+					(requestVaultPath === null
+						? vaultPathRef.current === null
+						: matchesVault(requestVaultPath, vaultPathRef.current)) &&
+					current.hydratingSessionId === item.id &&
+					current.activeTabId === item.id
+				);
+			};
+			void (async () => {
+				try {
+					const history = await loadSession({
+						agentId: requestAgentId,
+						sessionId: providerSessionId,
+						vaultPath: requestVaultPath ?? undefined,
+					});
+					if (!stillLoading()) return;
+					const savedTurnMarkups = lookupSessionMeta(
+						sessionMetaStore.getState().entries,
+						requestAgentId,
+						providerSessionId,
+					)?.turnMarkups;
+					const nextLines = sanitizeChatLines(
+						history.lines.map((line) => {
+							if (line.kind === "user") {
+								return {
+									id: line.id,
+									kind: "user" as const,
+									text: line.text,
+									...(line.visualAnnotations?.length
+										? { visualAnnotations: line.visualAnnotations }
+										: {}),
+									...(line.images?.length ? { images: line.images } : {}),
+								};
+							}
+							const parts: AgentPart[] = [];
+							if (line.parts && line.parts.length > 0) {
+								line.parts.forEach((part, index) => {
+									const partId = `${line.id}:part-${index}`;
+									if (part.type === "reasoning" || part.type === "text") {
+										if (part.text.trim().length > 0) {
+											parts.push({
+												type: part.type,
+												id: partId,
+												text: part.text,
+											});
+										}
+										return;
+									}
+									if (part.type === "tool") {
+										parts.push({
+											type: "tool",
+											id: partId,
+											tool: {
+												id: part.tool.id,
+												title: part.tool.title,
+												kind: part.tool.kind,
+												status: mapToolStatus(part.tool.status),
+												input: part.tool.input,
+												output: part.tool.output,
+												subagent: part.tool.subagent,
+											},
+										});
+										return;
+									}
+									if (part.entries.length > 0) {
+										parts.push({
+											type: "plan",
+											id: partId,
+											entries: part.entries,
+										});
+									}
+								});
+							} else {
+								if (line.reasoning && line.reasoning.trim().length > 0) {
+									parts.push({
+										type: "reasoning",
+										id: `${line.id}:reasoning`,
+										text: line.reasoning,
+									});
+								}
+								parts.push({
+									type: "text",
+									id: `${line.id}:text`,
+									text: line.text,
+								});
+							}
+							return {
+								id: line.id,
+								kind: "agent" as const,
+								artifacts: line.artifacts,
+								changedFiles:
+									line.changedFiles && line.changedFiles.length > 0
+										? line.changedFiles
+										: undefined,
+								parts,
+								sources:
+									line.sources && line.sources.length > 0
+										? line.sources
+										: undefined,
+							};
+						}),
+						savedTurnMarkups,
+					);
+					if (nextLines.length === 0) {
+						nextLines.push({
+							id: nextLineId("sys"),
+							kind: "system",
+							text: t("messages.sessionEmpty"),
+						});
+					}
+					const overridden = getOverriddenHistoryTitle(
+						requestAgentId,
+						item.id,
+						providerSessionId,
+					);
+					const loadedTitle =
+						titleFromSessionLines(nextLines) || titleFromLoadedHistory(history);
+					// Opening it with a transcript clears any earlier "empty" mark, so
+					// the row can come back to history.
+					if (history.lines.length > 0) {
+						forgetEmptyAcpSession(requestAgentId, providerSessionId);
+					}
+					const titleFromBody =
+						overridden ||
+						(item.titleLocked ? item.title : loadedTitle || item.title);
+					if (
+						loadedTitle &&
+						!isSessionIdPrefixTitle(loadedTitle, providerSessionId) &&
+						!overridden
+					)
+						setCachedHistoryTitle(
+							requestAgentId,
+							providerSessionId,
+							loadedTitle,
+						);
+					activeConversationRef.current = providerSessionId;
+					activateComposerSession(item.id);
+					activeTabRef.current = item.id;
+					hydrateAndActivateSession(item, nextLines, titleFromBody);
+				} catch (error) {
+					if (!stillLoading()) return;
+					setHydratingSessionId(null);
+					setLines((prev) => [...prev, errorChatLine(errorText(error))]);
+					onLoadFailed?.(item, error);
+					onOpenHistoryError?.(item, error);
+				}
+			})();
+			return true;
+		},
+		[
+			activateComposerSession,
+			activeConversationRef,
+			activeTabRef,
+			historyHydrationGenRef,
+			hydrateAndActivateSession,
+			onOpenHistoryError,
+			scope,
+			selectedAgentId,
+			selectedAgentIdRef,
+			sessionStore,
+			setHistoryOpen,
+			setHydratingSessionId,
+			setLines,
+			submittingRef,
+			supportsResume,
+			t,
+			vaultPath,
+			vaultPathRef,
+		],
+	);
 
 	const removeHistorySession = useCallback(
 		async (item: ChatSessionHistoryItem) => {
@@ -997,10 +1023,15 @@ export function useAgentHistory({
 		],
 	);
 
+	const refreshHistory = useCallback(
+		() => loadAgentHistory({ force: true }),
+		[loadAgentHistory],
+	);
+
 	return {
 		openHistorySession,
 		removeHistorySession,
-		refreshHistory: () => loadAgentHistory({ force: true }),
+		refreshHistory,
 		historyStatus,
 	};
 }

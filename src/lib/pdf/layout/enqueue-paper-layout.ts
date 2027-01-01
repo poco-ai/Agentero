@@ -13,9 +13,11 @@ import {
 	type JobSnapshot,
 	registerTaskHandler,
 	type TaskExecutorContext,
+	type TaskHandlerOutcome,
 	type TaskReportArgs,
 } from "@/lib/jobs/tasks";
 import { findCanonicalPaperPdfPath } from "@/lib/paper/media";
+import { assessLayoutReadiness } from "@/lib/pdf/layout/completeness";
 import { analyzePaperLayoutHeadless } from "@/lib/pdf/layout/headless-analyze";
 import {
 	layoutIndexPath,
@@ -47,9 +49,22 @@ export function registerLayoutTaskExecutor(): void {
 	registerTaskHandler("layoutAnalyze", runLayoutAnalyzeExecutor);
 }
 
+function layoutProviderFromMode(mode: string | undefined): string {
+	switch (mode) {
+		case "paddle-layout":
+			return "paddle";
+		case "mineru-layout":
+			return "mineru";
+		case "llamaparse-layout":
+			return "llamaparse";
+		default:
+			return "local";
+	}
+}
+
 async function runLayoutAnalyzeExecutor(
 	ctx: TaskExecutorContext,
-): Promise<undefined | { skipped: string }> {
+): Promise<undefined | TaskHandlerOutcome> {
 	const { jobId, vaultPath, paperPath, signal } = ctx;
 	const paperAbsPath = paperPath
 		? joinVaultPath(vaultPath, paperPath)
@@ -86,7 +101,36 @@ async function runLayoutAnalyzeExecutor(
 			force: ctx.force,
 			onJobProgress: progress.update,
 		});
-		if (result.skipped) return { skipped: result.skipped };
+		if (result.skipped) {
+			return {
+				skipped: result.skipped,
+				result: {
+					status: result.skipped,
+					from_cache: false,
+					warning_pages: [],
+				},
+			};
+		}
+		const sidecar = await readLayoutSidecar(paperAbsPath).catch(() => null);
+		const readiness = assessLayoutReadiness(sidecar?.source.completeness);
+		const warningPages = Array.from(
+			new Set(
+				(sidecar?.source.completeness?.warnings ?? []).flatMap((w) =>
+					w.pages.map((p) => p + 1),
+				),
+			),
+		).sort((a, b) => a - b);
+		return {
+			result: {
+				provider: layoutProviderFromMode(sidecar?.source.mode),
+				...(sidecar?.source.model ? { model: sidecar.source.model } : {}),
+				status: readiness.status,
+				from_cache: result.fromCache,
+				layout: paperPath ? `${paperPath}/source/layout.json` : null,
+				index: paperPath ? `${paperPath}/source/layout-index.json` : null,
+				warning_pages: warningPages,
+			},
+		};
 	} finally {
 		// Drain queued reports before the handler reports the terminal state.
 		await progress.dispose();

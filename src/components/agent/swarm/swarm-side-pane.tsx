@@ -1,16 +1,23 @@
-import { useSwarmStore } from "@/hooks/use-app-stores";
 /**
  * Right-side Swarm Panel (`SwarmSidePane`) modeled after Antigravity's
  * 4-tab Swarm UI:
  * - Calm 1-row header (Title, subtle Live/status indicator, icon-only
  *   Interrupt/Stop when active, Close ×)
- * - Crisp underline 4-tab bar (`Overview | Board N | Members M | Graph`)
+ * - Keyboard-accessible 4-tab bar (`Overview | Board N | Members M | Graph`)
  * - Zero horizontal overflow at any pane width
  * - Preserves window-targeted `AgentPermissionDialog` queue tagged `[memberName]`
  */
 
 import { OctagonX, PauseCircle, X } from "lucide-react";
-import { memo, useCallback, useEffect, useMemo, useState } from "react";
+import {
+	Activity,
+	memo,
+	useCallback,
+	useEffect,
+	useId,
+	useMemo,
+	useState,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { AgentPermissionDialog } from "@/components/agent/agent-permission-dialog";
 import { SwarmBoardTab } from "@/components/agent/swarm/swarm-board-tab";
@@ -22,14 +29,28 @@ import {
 	SwarmStatusDot,
 } from "@/components/agent/swarm/swarm-primitives";
 import {
+	AlertDialog,
+	AlertDialogAction,
+	AlertDialogCancel,
+	AlertDialogContent,
+	AlertDialogDescription,
+	AlertDialogFooter,
+	AlertDialogHeader,
+	AlertDialogTitle,
+	AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
+import { Button } from "@/components/ui/button";
+import {
 	Tooltip,
 	TooltipContent,
 	TooltipProvider,
 	TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { events } from "@/generated/bindings";
+import { useSwarmStore } from "@/hooks/use-app-stores";
 import type { PermissionRequest } from "@/lib/agent/api";
 import { claimInteractiveRequest } from "@/lib/agent/interactive-claims";
+import { isPaperReview, reviewProse } from "@/lib/agent/paper-review";
 import {
 	type SwarmSidePaneTab,
 	subscribeSwarmEvents,
@@ -38,6 +59,8 @@ import {
 import {
 	isActiveSwarmStatus,
 	parseSwarmSessionId,
+	stripSwarmControlMarkup,
+	swarmMemberStreamKey,
 } from "@/lib/agent/swarm-types";
 import { cn } from "@/lib/core/utils";
 import { errorMessage, notifyError } from "@/lib/platform/notify";
@@ -70,14 +93,29 @@ export const SwarmSidePane = memo(function SwarmSidePane({
 	handlePermissions = true,
 	className,
 }: SwarmSidePaneProps) {
-	const { t } = useTranslation("agent");
+	const { t } = useTranslation(["agent", "common"]);
 
 	const swarm = useSwarmStore((s) =>
 		swarmId ? (s.swarms[swarmId] ?? null) : null,
 	);
+	const tabsId = useId();
+	const review = !!swarm && isPaperReview(swarm);
 	const sidePaneTab = useSwarmStore((s) => s.sidePaneTab);
 	const selectedMemberName = useSwarmStore((s) => s.selectedMemberName);
-	const streams = useSwarmStore((s) => s.streams);
+	const live = useSwarmStore((s) => s.streams);
+	const streams = useMemo(() => {
+		const visible: typeof live = {};
+		if (!swarm) return visible;
+		const review = isPaperReview(swarm);
+		for (const member of swarm.members) {
+			const key = swarmMemberStreamKey(swarm.swarmId, member.name);
+			const stream = live[key];
+			if (!stream) continue;
+			const text = stripSwarmControlMarkup(stream.text);
+			visible[key] = { ...stream, text: review ? reviewProse(text) : text };
+		}
+		return visible;
+	}, [swarm, live]);
 	const sending = useSwarmStore((s) => s.sending);
 	const mutating = useSwarmStore((s) => s.mutating);
 
@@ -202,6 +240,14 @@ export const SwarmSidePane = memo(function SwarmSidePane({
 
 	const handleTabKeyDown = useCallback(
 		(e: React.KeyboardEvent<HTMLButtonElement>, currentIndex: number) => {
+			if (
+				e.defaultPrevented ||
+				e.altKey ||
+				e.metaKey ||
+				e.ctrlKey ||
+				e.shiftKey
+			)
+				return;
 			let nextIndex: number | null = null;
 			if (e.key === "ArrowRight") {
 				nextIndex = (currentIndex + 1) % TAB_ORDER.length;
@@ -214,6 +260,10 @@ export const SwarmSidePane = memo(function SwarmSidePane({
 			}
 			if (nextIndex !== null) {
 				e.preventDefault();
+				e.stopPropagation();
+				e.currentTarget.parentElement
+					?.querySelectorAll<HTMLButtonElement>("[role=tab]")
+					[nextIndex]?.focus();
 				swarmStore.getState().setSidePaneTab(TAB_ORDER[nextIndex]);
 			}
 		},
@@ -246,9 +296,11 @@ export const SwarmSidePane = memo(function SwarmSidePane({
 							<span className="inline-flex shrink-0 items-center gap-1.5 px-1.5 text-caption font-medium text-muted-foreground">
 								<SwarmStatusDot status={swarm.status} />
 								<span className="whitespace-nowrap">
-									{isLiveSwarm
+									{swarm.status === "running"
 										? t("swarm.live")
-										: t(`swarm.status.${swarm.status}`)}
+										: swarm.status === "waiting" && review
+											? t("paperReview.yourTurn")
+											: t(`swarm.status.${swarm.status}`)}
 								</span>
 							</span>
 						) : null}
@@ -256,7 +308,9 @@ export const SwarmSidePane = memo(function SwarmSidePane({
 						{swarm?.status === "running" ? (
 							<Tooltip>
 								<TooltipTrigger asChild>
-									<button
+									<Button
+										variant="ghost"
+										size="icon-sm"
 										type="button"
 										disabled={mutating}
 										aria-label={t("swarm.header.interrupt")}
@@ -264,7 +318,7 @@ export const SwarmSidePane = memo(function SwarmSidePane({
 										className="apple-press flex size-7 shrink-0 items-center justify-center rounded-lg text-warning outline-none transition-colors hover:bg-warning/12 focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-40"
 									>
 										<PauseCircle className="size-3.5" aria-hidden />
-									</button>
+									</Button>
 								</TooltipTrigger>
 								<TooltipContent side="bottom" className="text-xs">
 									{t("swarm.header.interrupt")}
@@ -272,36 +326,65 @@ export const SwarmSidePane = memo(function SwarmSidePane({
 							</Tooltip>
 						) : null}
 
-						{swarm && isLiveSwarm ? (
-							<Tooltip>
-								<TooltipTrigger asChild>
-									<button
-										type="button"
-										disabled={mutating}
-										aria-label={t("swarm.header.stop")}
-										onClick={() => void handleStop()}
-										className="apple-press flex size-7 shrink-0 items-center justify-center rounded-lg text-muted-foreground outline-none transition-colors hover:bg-destructive/12 hover:text-destructive focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-40"
-									>
-										<OctagonX className="size-3.5" aria-hidden />
-									</button>
-								</TooltipTrigger>
-								<TooltipContent side="bottom" className="text-xs">
-									{t("swarm.header.stop")}
-								</TooltipContent>
-							</Tooltip>
-						) : null}
+						{swarm && isLiveSwarm && (
+							<AlertDialog>
+								<Tooltip>
+									<TooltipTrigger asChild>
+										<AlertDialogTrigger asChild>
+											<Button
+												variant="ghost"
+												size="icon-sm"
+												disabled={mutating}
+												aria-label={t("swarm.header.stop")}
+												className="text-muted-foreground hover:text-destructive"
+											>
+												<OctagonX aria-hidden />
+											</Button>
+										</AlertDialogTrigger>
+									</TooltipTrigger>
+									<TooltipContent side="bottom">
+										{t("swarm.header.stop")}
+									</TooltipContent>
+								</Tooltip>
+								<AlertDialogContent size="sm">
+									<AlertDialogHeader>
+										<AlertDialogTitle>
+											{t("swarm.header.stop")}
+										</AlertDialogTitle>
+										<AlertDialogDescription>
+											{t(
+												review
+													? "paperReview.stopHint"
+													: "swarm.header.stopHint",
+											)}
+										</AlertDialogDescription>
+									</AlertDialogHeader>
+									<AlertDialogFooter>
+										<AlertDialogCancel>{t("common:cancel")}</AlertDialogCancel>
+										<AlertDialogAction
+											variant="destructive"
+											onClick={() => void handleStop()}
+										>
+											{t("swarm.header.stop")}
+										</AlertDialogAction>
+									</AlertDialogFooter>
+								</AlertDialogContent>
+							</AlertDialog>
+						)}
 
 						{!embedded ? (
 							<Tooltip>
 								<TooltipTrigger asChild>
-									<button
+									<Button
+										variant="ghost"
+										size="icon-sm"
 										type="button"
 										aria-label={t("swarm.close")}
 										onClick={onClose}
 										className="apple-press flex size-7 shrink-0 items-center justify-center rounded-lg text-muted-foreground outline-none transition-colors hover:bg-foreground/[0.07] hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring"
 									>
 										<X className="size-3.5" aria-hidden />
-									</button>
+									</Button>
 								</TooltipTrigger>
 								<TooltipContent side="bottom" className="text-xs">
 									{t("swarm.close")}
@@ -311,11 +394,11 @@ export const SwarmSidePane = memo(function SwarmSidePane({
 					</div>
 				</header>
 
-				{/* Crisp Underline 4-Tab Bar */}
+				{/* The four views share a single active tabpanel. */}
 				<div
 					role="tablist"
 					aria-label={t("swarm.title")}
-					className="flex shrink-0 min-w-0 items-center gap-4 overflow-x-auto border-b border-foreground/[0.08] px-3.5"
+					className="flex shrink-0 min-w-0 items-center gap-1 overflow-x-auto border-b px-2 py-1"
 				>
 					{TAB_ORDER.map((tab, index) => {
 						const active = sidePaneTab === tab;
@@ -326,47 +409,66 @@ export const SwarmSidePane = memo(function SwarmSidePane({
 									? activeMembersCount
 									: null;
 						return (
-							<button
+							<Button
+								variant="ghost"
+								size="xs"
 								key={tab}
 								type="button"
 								role="tab"
+								id={`${tabsId}-${tab}`}
+								aria-controls={`${tabsId}-body`}
 								aria-selected={active}
 								tabIndex={active ? 0 : -1}
 								onClick={() => handleSelectTab(tab)}
 								onKeyDown={(e) => handleTabKeyDown(e, index)}
 								className={cn(
-									"relative inline-flex shrink-0 items-center gap-1.5 py-2.5 text-xs whitespace-nowrap transition-colors outline-none focus-visible:text-foreground",
+									"gap-1",
 									active
-										? "font-medium text-foreground after:absolute after:inset-x-0 after:bottom-0 after:h-[1.5px] after:rounded-full after:bg-foreground"
-										: "text-muted-foreground hover:text-foreground/85",
+										? "bg-background text-foreground shadow-xs"
+										: "text-muted-foreground",
 								)}
 							>
-								<span>{t(`swarm.tabs.${tab}`)}</span>
+								<span>
+									{tab === "overview" && review
+										? t("paperReview.ledger")
+										: t(`swarm.tabs.${tab}`)}
+								</span>
 								{count !== null ? (
 									<span className="text-caption tabular-nums text-muted-foreground/80">
 										{count}
 									</span>
 								) : null}
-							</button>
+							</Button>
 						);
 					})}
 				</div>
 
 				{/* Tab Body */}
-				<div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+				<div
+					role="tabpanel"
+					id={`${tabsId}-body`}
+					aria-labelledby={`${tabsId}-${sidePaneTab}`}
+					className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
+				>
 					{!swarm ? (
 						<div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2.5 px-6 text-center text-xs text-muted-foreground">
 							<SwarmHiveIcon className="size-6 opacity-45" />
 							<span>{t("swarm.overview.planning")}</span>
 						</div>
-					) : sidePaneTab === "overview" ? (
-						<SwarmOverviewTab
-							swarm={swarm}
-							streams={streams}
-							onSelectMember={handleNavigateToMember}
-							onViewAllMembers={handleViewAllMembers}
-						/>
-					) : sidePaneTab === "board" ? (
+					) : null}
+					{swarm && (review || sidePaneTab === "overview") && (
+						<Activity mode={sidePaneTab === "overview" ? "visible" : "hidden"}>
+							<SwarmOverviewTab
+								key={swarm.swarmId}
+								swarm={swarm}
+								streams={streams}
+								onSelectMember={handleNavigateToMember}
+								onViewAllMembers={handleViewAllMembers}
+							/>
+						</Activity>
+					)}
+					{!swarm || sidePaneTab === "overview" ? null : sidePaneTab ===
+						"board" ? (
 						<SwarmBoardTab
 							swarm={swarm}
 							sending={sending}

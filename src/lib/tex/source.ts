@@ -82,7 +82,7 @@ export function declaredTexBibliographies(source: string): string[] {
 	return targets;
 }
 
-function texGroup(
+export function texGroup(
 	code: string,
 	start: number,
 	open: string,

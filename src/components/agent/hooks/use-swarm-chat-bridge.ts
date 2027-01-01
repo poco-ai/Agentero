@@ -15,31 +15,30 @@ import { useStore } from "zustand";
 import { events } from "@/generated/bindings";
 import { useAgentSessionScope } from "@/hooks/use-agent-scope";
 import { useSwarmStore, useUiStore } from "@/hooks/use-app-stores";
-import { agentRolesStore } from "@/lib/agent/agent-roles";
-import type { AgentSessionRecord } from "@/lib/agent/agent-session-store";
-import {
-	listAgents,
-	loadModelPref,
-	type PermissionRequest,
-} from "@/lib/agent/api";
+import { listAgents, type PermissionRequest } from "@/lib/agent/api";
 import type { AgentPart, ChatLine, ToolUiState } from "@/lib/agent/chat-state";
 import { hasTranscriptChips } from "@/lib/agent/composer-inline-tokens";
 import { nextLineId } from "@/lib/agent/ids";
 import { claimInteractiveRequest } from "@/lib/agent/interactive-claims";
 import {
-	normalizeVaultKey,
-	sessionMetaKey,
-	sessionMetaStore,
-} from "@/lib/agent/session-meta-store";
+	isPaperReview,
+	reviewPostText,
+	reviewProse,
+} from "@/lib/agent/paper-review";
+import { normalizeVaultKey } from "@/lib/agent/session-meta-store";
+import {
+	createSwarmConversation,
+	swarmLaunchOptions,
+} from "@/lib/agent/swarm-launch";
 import { subscribeSwarmEvents, swarmStore } from "@/lib/agent/swarm-store";
 import {
 	isActiveSwarmStatus,
 	isSwarmMemberActive,
 	parseSwarmSessionId,
-	rolePresetToSwarmHint,
 	type SwarmMemberStreamState,
 	type SwarmPost,
 	type SwarmSnapshot,
+	stripSwarmControlMarkup,
 	swarmMemberStreamKey,
 } from "@/lib/agent/swarm-types";
 import { errorMessage, notifyError } from "@/lib/platform/notify";
@@ -55,23 +54,7 @@ import {
 
 type PermissionMode = "auto" | "ask" | "restricted";
 
-const SWARM_CONTROL_BLOCK_RE =
-	/<swarm-(title|add|post|kill|done)\b[^>]*>[\s\S]*?<\/swarm-\1>/gi;
-const SWARM_SELF_CLOSING_RE = /<swarm-kill\b[^>]*\/>/gi;
-const SWARM_OPEN_TAIL_RE =
-	/<swarm-(?:title|add|post|kill|done)(?:\b[\s\S]*)?$/i;
 const SYSTEM_ERROR_RE = /\b(failed|error|exceeded|stalled)\b/i;
-
-/** Strip completed or partially-streamed `<swarm-*>` control blocks for clean chat mirroring. */
-export function stripSwarmControlMarkup(raw: string): string {
-	if (!raw) return "";
-	return raw
-		.replace(SWARM_CONTROL_BLOCK_RE, "")
-		.replace(SWARM_SELF_CLOSING_RE, "")
-		.replace(SWARM_OPEN_TAIL_RE, "")
-		.replace(/\n{3,}/g, "\n\n")
-		.trim();
-}
 
 function normalizeToolStatus(
 	status: string | null | undefined,
@@ -102,10 +85,13 @@ function shouldMirrorPostToChat(post: SwarmPost): boolean {
 }
 
 function buildMirroredPostLine(
-	swarmId: string,
+	swarm: SwarmSnapshot,
 	post: SwarmPost,
 ): ChatLine | null {
-	const content = post.content.trim();
+	const { swarmId } = swarm;
+	const content = (
+		isPaperReview(swarm) ? reviewPostText(post) : post.content
+	).trim();
 	if (!content) return null;
 	const id = `swarm-post:${swarmId}:${post.id}`;
 	if (post.from === "coordinator") {
@@ -153,7 +139,8 @@ function buildMirroredLiveLine(
 			});
 		}
 	}
-	const cleanedText = stripSwarmControlMarkup(stream?.text ?? "");
+	const raw = stripSwarmControlMarkup(stream?.text ?? "");
+	const cleanedText = isPaperReview(swarm) ? reviewProse(raw) : raw;
 	if (cleanedText) {
 		parts.push({
 			type: "text",
@@ -225,7 +212,7 @@ export function reconcileSwarmChatLines(
 	const postLines: ChatLine[] = [];
 	for (const post of swarm.posts) {
 		if (!shouldMirrorPostToChat(post)) continue;
-		const line = buildMirroredPostLine(swarm.swarmId, post);
+		const line = buildMirroredPostLine(swarm, post);
 		if (line) postLines.push(line);
 	}
 	const liveLine = buildMirroredLiveLine(swarm, coordinatorStream);
@@ -442,35 +429,19 @@ export function useSwarmChatBridge({
 				};
 			}
 
-			const newSessionId = `swarm-chat-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
 			const priorLines = state.draftLines;
 			const initialLines = opts.userLine
 				? [...priorLines, opts.userLine]
 				: [...priorLines];
-			const now = new Date().toISOString();
-			const record: AgentSessionRecord = {
-				id: newSessionId,
-				agentId: opts.agentId,
-				agentName: opts.agentName,
-				source: "local",
-				title: opts.title.slice(0, 80) || t("swarm.title"),
-				startedAt: now,
-				updatedAt: now,
-				lines: initialLines,
-				status: "completed",
-				providerSessionId: null,
-				resumeable: false,
-			};
+			const record = createSwarmConversation(
+				vaultPath,
+				opts.title || t("swarm.title"),
+				opts.agentId,
+				opts.agentName,
+				initialLines,
+			);
 			state.hydrateAndActivateSession(record, initialLines, record.title);
-			if (vaultPath) {
-				sessionMetaStore
-					.getState()
-					.setSessionVault(
-						sessionMetaKey(opts.agentId, newSessionId),
-						vaultPath,
-					);
-			}
-			return { sessionId: newSessionId, providerSessionId: null };
+			return { sessionId: record.id, providerSessionId: null };
 		},
 		[sessionStore, t, vaultPath],
 	);
@@ -536,7 +507,9 @@ export function useSwarmChatBridge({
 									? {
 											id: `swarm-goal:${latestSwarmId}`,
 											kind: "user",
-											text: `/swarm ${latestSwarm.goal.trim()}`,
+											text: isPaperReview(latestSwarm)
+												? latestSwarm.title
+												: `/swarm ${latestSwarm.goal.trim()}`,
 										}
 									: undefined,
 						});
@@ -557,64 +530,24 @@ export function useSwarmChatBridge({
 			if (startingRef.current) return false;
 			startingRef.current = true;
 			try {
-				const res = await listAgents();
-				const usable = res.agents.filter((agent) => agent.available);
-				if (usable.length === 0) {
+				const launch = swarmLaunchOptions(
+					await listAgents(),
+					selectedAgentId,
+					modelId,
+				);
+				if (!launch) {
 					notifyError(t("swarm.errors.noAgent"));
 					return false;
 				}
-
-				const healthy = usable.filter((agent) => agent.lastProbeOk !== false);
-				const selectedUsable = selectedAgentId
-					? usable.find((agent) => agent.id === selectedAgentId)
-					: undefined;
-				const defaultUsable = res.defaultId
-					? usable.find((agent) => agent.id === res.defaultId)
-					: undefined;
-				const coordinator =
-					selectedUsable ??
-					(defaultUsable && defaultUsable.lastProbeOk !== false
-						? defaultUsable
-						: undefined) ??
-					healthy[0] ??
-					defaultUsable ??
-					usable[0];
-
-				const defaultModels: Record<string, string> = {};
-				for (const agent of usable) {
-					const pref = loadModelPref(agent.id)?.trim();
-					if (pref) defaultModels[agent.id] = pref;
-				}
-				const coordinatorModelId =
-					(coordinator.id === selectedAgentId ? modelId?.trim() : null) ||
-					loadModelPref(coordinator.id)?.trim() ||
-					null;
-				if (coordinatorModelId) {
-					defaultModels[coordinator.id] = coordinatorModelId;
-				}
-
-				const allowedAgentIds = (healthy.length > 0 ? healthy : usable).map(
-					(agent) => agent.id,
-				);
-				if (!allowedAgentIds.includes(coordinator.id)) {
-					allowedAgentIds.unshift(coordinator.id);
-				}
-
-				const rolePresets = agentRolesStore
-					.getState()
-					.roles.map((role) => rolePresetToSwarmHint(role));
+				const { coordinator, options } = launch;
 				const permissionMode = normalizePermissionMode(
 					loadSettings().agentPermissionMode,
 				);
 
 				const snapshot = await swarmStore.getState().startSwarm({
 					goal,
-					coordinatorAgentId: coordinator.id,
-					coordinatorModelId,
+					...options,
 					vaultPath,
-					allowedAgentIds,
-					defaultModels,
-					rolePresets,
 					permissionMode,
 				});
 

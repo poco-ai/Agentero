@@ -127,7 +127,7 @@
 			"section": "Browser",
 			"linkTarget": "Open links in",
 			"linkTargetHint": "Hold {{key}} when clicking a link or the Open button to use the other browser just this once.",
-			"external": "System browser",
+			"external": "External browser",
 			"sidebar": "Sidebar browser",
 			"importLabel": "Import cookies",
 			"fromFile": "From file",

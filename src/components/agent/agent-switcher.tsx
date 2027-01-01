@@ -1,5 +1,5 @@
 import { Check, ChevronDown, Settings } from "lucide-react";
-import type { ReactNode } from "react";
+import { memo, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import {
@@ -13,7 +13,7 @@ import {
 import type { AgentOption } from "@/lib/agent/chat-state";
 import { AgentLogo } from "./agent-logo";
 
-export function AgentSwitcher({
+export const AgentSwitcher = memo(function AgentSwitcher({
 	options,
 	selected,
 	selectedAgentId,
@@ -116,4 +116,4 @@ export function AgentSwitcher({
 			</DropdownMenuContent>
 		</DropdownMenu>
 	);
-}
+});

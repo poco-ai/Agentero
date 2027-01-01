@@ -5,6 +5,7 @@ import {
 } from "@/lib/jobs/job-center";
 import { startTaskRuntime } from "@/lib/jobs/tasks";
 import { registerLibraryTaskExecutors } from "@/lib/paper/library-tasks";
+import { registerPaperReadTaskExecutor } from "@/lib/paper/reader";
 import { registerLayoutTaskExecutor } from "@/lib/pdf/layout/enqueue-paper-layout";
 import { registerLayoutTranslateTaskExecutor } from "@/lib/pdf/layout/headless-translate";
 import { isTauri } from "@/lib/platform/tauri";
@@ -14,6 +15,7 @@ import {
 } from "@/lib/platform/window-label";
 import { notifySystem } from "@/lib/system/notifications";
 import { getVaultPath } from "@/lib/vault/store";
+import { registerPaperReviewTaskExecutor } from "@/lib/workspace/agent/paper-review";
 import { registerImportTaskExecutor } from "@/lib/workspace/papers/import-tasks";
 
 /**
@@ -39,6 +41,8 @@ export function useInteractiveTasks(workspace = false) {
 			registerLibraryTaskExecutors();
 			registerLayoutTaskExecutor();
 			registerLayoutTranslateTaskExecutor();
+			registerPaperReadTaskExecutor();
+			registerPaperReviewTaskExecutor();
 		}
 		verifyJobExecutors(isWorkspace);
 		return startTaskRuntime({

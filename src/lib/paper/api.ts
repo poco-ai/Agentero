@@ -468,6 +468,7 @@ export type CitationRefreshResult = {
 	unchanged: number;
 	empty: number;
 	failed: number;
+	failedPaths: string[];
 };
 
 /**
@@ -481,9 +482,16 @@ export async function refreshPaperCitations(
 	options?: { onlyMissing?: boolean },
 ): Promise<CitationRefreshResult> {
 	if (!isTauri()) {
-		return { total: 0, updated: 0, unchanged: 0, empty: 0, failed: 0 };
+		return {
+			total: 0,
+			updated: 0,
+			unchanged: 0,
+			empty: 0,
+			failed: 0,
+			failedPaths: [],
+		};
 	}
-	const report = await callCommand(
+	return callCommand(
 		() =>
 			commands.paperRefreshCitations({
 				vaultPath,
@@ -492,13 +500,6 @@ export async function refreshPaperCitations(
 			}),
 		{ fallback: i18n.t("sidebar:papersLibrary.refreshCitationsFailed") },
 	);
-	return {
-		total: report.total,
-		updated: report.updated,
-		unchanged: report.unchanged,
-		empty: report.empty,
-		failed: report.failed,
-	};
 }
 
 /**

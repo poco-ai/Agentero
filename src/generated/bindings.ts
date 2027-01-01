@@ -162,6 +162,7 @@ export const commands = {
 	jobLayoutAnalyzeEnqueue: (args: JobLayoutAnalyzeEnqueueArgs_Deserialize, options?: InvokeOptions) => typedError<JobSnapshot_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("job_layout_analyze_enqueue", { args }, options)),
 	/** Request a document translation through the same queue used by imports. */
 	jobLayoutTranslateEnqueue: (args: JobLayoutTranslateEnqueueArgs_Deserialize, options?: InvokeOptions) => typedError<JobSnapshot_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("job_layout_translate_enqueue", { args }, options)),
+	jobPaperReadEnqueue: (args: JobEnqueueArgs_Deserialize, options?: InvokeOptions) => typedError<JobSnapshot_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("job_paper_read_enqueue", { args }, options)),
 	jobRendererClaim: (args: JobRendererClaimArgs, options?: InvokeOptions) => typedError<JobRendererClaim_Serialize | null, ErrorBody_Serialize>(__TAURI_INVOKE("job_renderer_claim", { args }, options)),
 	jobRendererRelease: (instance: string, options?: InvokeOptions) => typedError<null, ErrorBody_Serialize>(__TAURI_INVOKE("job_renderer_release", { instance }, options)),
 	jobDownloadAssetsEnqueue: (args: JobEnqueueArgs_Deserialize, options?: InvokeOptions) => typedError<JobSnapshot_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("job_download_assets_enqueue", { args }, options)),
@@ -361,6 +362,8 @@ export const commands = {
 	 * origin was unreachable or behind a WAF.
 	 */
 	paperRecaptureWebpage: (vaultPath: string, path: string, options?: InvokeOptions) => typedError<WebpageSnapshotResult, ErrorBody_Serialize>(__TAURI_INVOKE("paper_recapture_webpage", { vaultPath, path }, options)),
+	/** Read public OpenReview notes. Only the explicit verification action opens a window. */
+	paperOpenreviewReviews: (forumUrl: string, verify: boolean, options?: InvokeOptions) => typedError<OpenReviewForum_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("paper_openreview_reviews", { forumUrl, verify }, options)),
 	/** Verify access to a PDF on the catalog entry the user chose to retry. */
 	paperVerifyOpenreviewPdf: (vaultPath: string, path: string, options?: InvokeOptions) => typedError<OpenReviewPdfVerification, ErrorBody_Serialize>(__TAURI_INVOKE("paper_verify_openreview_pdf", { vaultPath, path }, options)),
 	/**
@@ -445,6 +448,7 @@ export const commands = {
 	 * entries when the same paper was imported under multiple paths (#248).
 	 */
 	paperList: (args: PaperListArgs, options?: InvokeOptions) => typedError<PaperListRow_Serialize[], ErrorBody_Serialize>(__TAURI_INVOKE("paper_list", { args }, options)),
+	paperResources: (args: PaperResourcesArgs, options?: InvokeOptions) => typedError<PaperResources_Serialize[], ErrorBody_Serialize>(__TAURI_INVOKE("paper_resources", { args }, options)),
 	/**
 	 * Move an item into another `papers/` folder on disk and rewrite matching
 	 * catalog path prefixes. Never overwrites an existing target.
@@ -3358,6 +3362,8 @@ export type CitationRefreshReport = {
 	empty: number,
 	/**  Papers with no citation count resolved because an upstream request failed. */
 	failed: number,
+	/**  Vault-relative paths whose upstream lookup failed. */
+	failedPaths: string[],
 };
 
 export type CitationTarget = CitationTarget_Serialize | CitationTarget_Deserialize;
@@ -4910,7 +4916,7 @@ export type JobFocusPaperArgs = {
 	path: string,
 };
 
-export type JobKind = "parseRefs" | "parseBody" | "downloadAssets" | "recognizeMetadata" | "modelDownload" | "latexCompile" | "jevSmartHighlights" | "citationCheck" | "zoteroMigrate" | "nodeInstall" | "latexInstall" | "layoutAnalyze" | "layoutTranslate" | "import" | "citingScan" | "libraryIo" | "metadataRefresh";
+export type JobKind = "parseRefs" | "parseBody" | "downloadAssets" | "recognizeMetadata" | "modelDownload" | "latexCompile" | "jevSmartHighlights" | "citationCheck" | "zoteroMigrate" | "nodeInstall" | "latexInstall" | "layoutAnalyze" | "layoutTranslate" | "import" | "citingScan" | "libraryIo" | "metadataRefresh" | "paperRead" | "paperReview";
 
 export type JobLane = "focus" | "normal" | "idle";
 
@@ -5125,6 +5131,7 @@ export type JobReportArgs_Deserialize = {
 	error?: string | null,
 	state?: JobState | null,
 	params?: Json | null,
+	result?: Json | null,
 };
 
 export type JobReportArgs_Serialize = {
@@ -5135,6 +5142,7 @@ export type JobReportArgs_Serialize = {
 	error: string | null,
 	state: JobState | null,
 	params: Json | null,
+	result: Json | null,
 };
 
 export type JobSnapshot = JobSnapshot_Serialize | JobSnapshot_Deserialize;
@@ -5170,6 +5178,7 @@ export type JobSnapshot_Deserialize = {
 	error?: string | null,
 	force: boolean,
 	params?: Json | null,
+	result?: Json | null,
 	host: ExecHost,
 };
 
@@ -5204,6 +5213,7 @@ export type JobSnapshot_Serialize = {
 	error: string | null,
 	force: boolean,
 	params: Json | null,
+	result: Json | null,
 	host: ExecHost,
 };
 
@@ -5270,7 +5280,7 @@ export type JobWindowEnqueueArgs_Deserialize = {
 	kind: JobKind,
 	instance: string,
 	vaultPath: string,
-	/**  Only imports have a destination folder before the paper exists. */
+	/**  Import destination or review manuscript relative to the vault. */
 	path?: string | null,
 	lane?: JobLane | null,
 	force?: boolean,
@@ -5281,7 +5291,7 @@ export type JobWindowEnqueueArgs_Serialize = {
 	kind: JobKind,
 	instance: string,
 	vaultPath: string,
-	/**  Only imports have a destination folder before the paper exists. */
+	/**  Import destination or review manuscript relative to the vault. */
 	path: string | null,
 	lane: JobLane | null,
 	force: boolean,
@@ -6329,6 +6339,60 @@ export type OpenInTerminalResult = {
 	cwd: string,
 };
 
+export type OpenReviewForum = OpenReviewForum_Serialize | OpenReviewForum_Deserialize;
+
+export type OpenReviewForum_Deserialize = {
+	url: string,
+	fetchedAt: string,
+	title?: string | null,
+	venue?: string | null,
+	notes: OpenReviewNote_Deserialize[],
+};
+
+export type OpenReviewForum_Serialize = {
+	url: string,
+	fetchedAt: string,
+	title: string | null,
+	venue: string | null,
+	notes: OpenReviewNote_Serialize[],
+};
+
+export type OpenReviewKind = "review" | "metaReview" | "decision" | "authorResponse" | "reviewerComment" | "comment";
+
+export type OpenReviewNote = OpenReviewNote_Serialize | OpenReviewNote_Deserialize;
+
+export type OpenReviewNote_Deserialize = {
+	id: string,
+	replyTo?: string | null,
+	kind: OpenReviewKind,
+	/**  Local number of the matching public review. Never expose a signature. */
+	reviewerNumber?: number | null,
+	rating?: string | null,
+	confidence?: string | null,
+	decision?: string | null,
+	summary?: string | null,
+	strengths?: string | null,
+	weaknesses?: string | null,
+	questions?: string | null,
+	text?: string | null,
+};
+
+export type OpenReviewNote_Serialize = {
+	id: string,
+	replyTo: string | null,
+	kind: OpenReviewKind,
+	/**  Local number of the matching public review. Never expose a signature. */
+	reviewerNumber?: number,
+	rating: string | null,
+	confidence: string | null,
+	decision: string | null,
+	summary: string | null,
+	strengths: string | null,
+	weaknesses: string | null,
+	questions: string | null,
+	text: string | null,
+};
+
 /**  Why the OpenReview PDF is still missing after trying available sources. */
 export type OpenReviewPdfIssue = "verificationRequired" | "rateLimited" | "network" | "unavailable" | "downloadFailed";
 
@@ -6683,6 +6747,32 @@ export type PaperIngestReconcileArgs = {
  *  the wire form matches the frontend's `PaperMetadata["type"]` union exactly.
  */
 export type PaperKind = "arxiv" | "pdf" | "html" | "doi" | "other";
+
+export type PaperLayoutState = "no_pdf" | "missing" | "queued" | "running" | "ready" | "warning" | "incomplete" | "failed";
+
+export type PaperLayoutStatus = PaperLayoutStatus_Serialize | PaperLayoutStatus_Deserialize;
+
+export type PaperLayoutStatus_Deserialize = {
+	status: PaperLayoutState,
+	path?: string | null,
+	provider?: string | null,
+	model?: string | null,
+	mode?: string | null,
+	generated_at?: string | null,
+	warning_pages: number[],
+	error?: string | null,
+};
+
+export type PaperLayoutStatus_Serialize = {
+	status: PaperLayoutState,
+	path?: string,
+	provider?: string,
+	model?: string,
+	mode?: string,
+	generated_at?: string,
+	warning_pages?: number[],
+	error?: string,
+};
 
 export type PaperListArgs = {
 	vaultPath: string,
@@ -7091,6 +7181,27 @@ export type PaperResolveIdentifierArgs = {
 	text: string,
 };
 
+export type PaperResources = PaperResources_Serialize | PaperResources_Deserialize;
+
+export type PaperResourcesArgs = {
+	vaultPath: string,
+	paths: string[],
+};
+
+export type PaperResources_Deserialize = {
+	path: string,
+	notes: boolean,
+	translation: PaperTranslation,
+	layout: PaperLayoutStatus_Deserialize,
+};
+
+export type PaperResources_Serialize = {
+	path: string,
+	notes: boolean,
+	translation: PaperTranslation,
+	layout: PaperLayoutStatus_Serialize,
+};
+
 /**  Frontend-facing title/keyword search candidate. */
 export type PaperSearchCandidate = PaperSearchCandidate_Serialize | PaperSearchCandidate_Deserialize;
 
@@ -7207,6 +7318,8 @@ export type PaperTag_Serialize = {
 	name: string,
 	color: string | null,
 };
+
+export type PaperTranslation = "missing" | "partial" | "ready" | "available";
 
 export type PaperUpdateMetaArgs = PaperUpdateMetaArgs_Serialize | PaperUpdateMetaArgs_Deserialize;
 
@@ -7908,7 +8021,7 @@ export type RemoteWriteTextArgs = {
 	content: string,
 };
 
-export type RendererJobKind = "layoutAnalyze" | "layoutTranslate" | "import" | "citingScan" | "libraryIo" | "metadataRefresh";
+export type RendererJobKind = "layoutAnalyze" | "layoutTranslate" | "import" | "citingScan" | "libraryIo" | "metadataRefresh" | "paperRead" | "paperReview";
 
 /**  A parsed occurrence enriched with one deterministic resolution result. */
 export type ResolvedLink = ResolvedLink_Serialize | ResolvedLink_Deserialize;
@@ -8265,7 +8378,7 @@ export type SidebarBrowserBounds = {
 	height: number | null,
 };
 
-export type SidebarBrowserCommand = { kind: "show"; url: string; bounds: SidebarBrowserBounds } | { kind: "hide" } | { kind: "close" } | { kind: "navigate"; url: string } | { kind: "back" } | { kind: "forward" } | { kind: "reload" } | { kind: "read" };
+export type SidebarBrowserCommand = { kind: "show"; url: string; bounds: SidebarBrowserBounds } | { kind: "hide" } | { kind: "close" } | { kind: "navigate"; url: string } | { kind: "focusOpenReview"; url: string } | { kind: "back" } | { kind: "forward" } | { kind: "reload" } | { kind: "read" };
 
 export type SidebarBrowserState = {
 	url: string,
@@ -8673,6 +8786,8 @@ export type SwarmSnapshot_Deserialize = {
 	swarmId: string,
 	title: string,
 	goal: string,
+	skillIds?: string[],
+	sourcePaths?: string[],
 	vaultPath?: string | null,
 	status: SwarmStatus,
 	permissionMode: string,
@@ -8692,6 +8807,8 @@ export type SwarmSnapshot_Serialize = {
 	swarmId: string,
 	title: string,
 	goal: string,
+	skillIds?: string[],
+	sourcePaths?: string[],
 	vaultPath?: string,
 	status: SwarmStatus,
 	permissionMode: string,
@@ -8713,6 +8830,9 @@ export type SwarmStartRequest = SwarmStartRequest_Serialize | SwarmStartRequest_
 export type SwarmStartRequest_Deserialize = {
 	title?: string | null,
 	goal: string,
+	skillIds?: string[],
+	sourcePaths?: string[],
+	isolatedInput?: string | null,
 	coordinatorAgentId?: string | null,
 	coordinatorModelId?: string | null,
 	vaultPath?: string | null,
@@ -8730,6 +8850,9 @@ export type SwarmStartRequest_Deserialize = {
 export type SwarmStartRequest_Serialize = {
 	title?: string,
 	goal: string,
+	skillIds?: string[],
+	sourcePaths?: string[],
+	isolatedInput?: string,
 	coordinatorAgentId?: string,
 	coordinatorModelId?: string,
 	vaultPath?: string,
