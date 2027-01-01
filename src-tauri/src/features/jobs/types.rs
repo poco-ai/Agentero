@@ -137,6 +137,7 @@ define_job_kinds!(
         (CitingScan, "citingScan", 1, false),
         (LibraryIo, "libraryIo", 1, false),
         (MetadataRefresh, "metadataRefresh", 1, false),
+        (PaperRead, "paperRead", 2, false),
     ]
 );
 

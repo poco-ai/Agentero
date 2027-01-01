@@ -16,11 +16,17 @@ import {
 	runOnce,
 	waitForAgentTerminal,
 } from "@/lib/agent";
-import { updateBackgroundTask } from "@/lib/jobs/background-tasks";
-import { runLocalActivity } from "@/lib/jobs/tasks";
+import { errorText } from "@/lib/core/error";
+import {
+	enqueueTaskSettled,
+	registerTaskHandler,
+	reportTaskPhase,
+	type TaskExecutorContext,
+	type TaskHandlerOutcome,
+	TaskResultError,
+} from "@/lib/jobs/tasks";
 import { setLibraryPaperIsRead } from "@/lib/paper/library-store";
 import { setPaperReading } from "@/lib/paper/resources";
-import { paperTaskLabel } from "@/lib/paper/task-label";
 import { fireCommand } from "@/lib/platform/ipc";
 import { isTauri } from "@/lib/platform/tauri";
 import { loadSettings } from "@/lib/settings";
@@ -61,9 +67,6 @@ export function paperReaderNotesProblem(input: {
 	}
 	return null;
 }
-
-/** Prevent concurrent reads of the same paper. */
-const inflightReads = new Set<string>();
 
 /**
  * Language line for paper-reader NOTES.md body, based on the resolved App
@@ -131,9 +134,138 @@ function planDetail(entries: AgentPlanEntry[]): string {
 	);
 }
 
+/** Register the renderer-side `paperRead` executor before `startTaskRuntime`. */
+export function registerPaperReadTaskExecutor(): void {
+	registerTaskHandler("paperRead", runPaperReadExecutor);
+}
+
+async function runPaperReadExecutor(
+	ctx: TaskExecutorContext,
+): Promise<TaskHandlerOutcome> {
+	const paperRel = (ctx.paperPath ?? "")
+		.replace(/\\/g, "/")
+		.replace(/^\/+|\/+$/g, "");
+	if (!paperRel) {
+		throw new Error(i18n.t("sidebar:fileTree.readFailed"));
+	}
+	const { vaultPath, signal } = ctx;
+	setPaperReading(vaultPath, paperRel, true);
+	let activeSessionId: string | null = null;
+	try {
+		await reportTaskPhase(ctx, i18n.t("app:tasks.paperReadStarting"));
+
+		const notesRel = `${paperRel}/NOTES.md`;
+		const notesAbs = joinVaultPath(vaultPath, notesRel);
+		// An unchanged NOTES.md means the agent did not write any notes.
+		const notesBefore = await readVaultFile(notesAbs).catch(() => null);
+
+		const userPrompt = buildPaperReaderUserPrompt(paperRel);
+		const seat = await resolvePaperReaderSeat();
+
+		const cancelAgent = () => {
+			if (activeSessionId) {
+				void fireCommand(
+					() => commands.agentCancelRun(activeSessionId as string),
+					"agentCancelRun",
+				);
+			}
+		};
+		signal.addEventListener("abort", cancelAgent, { once: true });
+		try {
+			await waitForAgentTerminal(
+				() =>
+					runOnce({
+						agentId: seat.agentId,
+						modelId: seat.modelId,
+						vaultPath,
+						workflow: "paper_reader",
+						target: paperRel,
+						prompt: userPrompt,
+						skillIds: [PAPER_READER_SKILL_ID],
+						permissionMode: "auto",
+						// Background workflow — never surface in Agent chat history.
+						hideFromChatHistory: true,
+					}),
+				{
+					signal,
+					abortedError: i18n.t("app:tasks.cancelled"),
+					fallbackError: i18n.t("app:tasks.paperReadFailed"),
+					onAccepted: (accepted) => {
+						activeSessionId = accepted.sessionId;
+						if (signal.aborted) {
+							cancelAgent();
+							return;
+						}
+						void reportTaskPhase(ctx, i18n.t("app:tasks.paperReadRunning"));
+					},
+					onPlan: (ev) => {
+						void reportTaskPhase(ctx, planDetail(ev.entries ?? []));
+					},
+					onTool: (ev) => {
+						const title = ev.title?.trim();
+						if (title) {
+							void reportTaskPhase(ctx, title);
+						}
+					},
+				},
+			);
+		} finally {
+			signal.removeEventListener("abort", cancelAgent);
+		}
+
+		// Completed ≠ useful: verify NOTES.md actually changed and is not
+		// mojibake before flipping the catalog read state (#958).
+		const notesAfter = await readVaultFile(notesAbs).catch(() => null);
+		const expectChinese = (i18n.language || "en")
+			.toLowerCase()
+			.startsWith("zh");
+		const problem = paperReaderNotesProblem({
+			before: notesBefore,
+			after: notesAfter,
+			expectChinese,
+		});
+		if (problem) {
+			// A failed run must not undo an explicit mark made while it ran.
+			const message =
+				problem === "garbled"
+					? i18n.t("app:tasks.paperReadGarbled")
+					: i18n.t("app:tasks.paperReadNoNotes");
+			throw new TaskResultError(message, {
+				notes: notesRel,
+				session_id: activeSessionId,
+				problem,
+				is_read: false,
+			});
+		}
+
+		await reportTaskPhase(ctx, i18n.t("app:tasks.paperReadMarking"));
+		try {
+			await setLibraryPaperIsRead(vaultPath, paperRel, true);
+		} catch (error) {
+			throw new TaskResultError(errorText(error), {
+				notes: notesRel,
+				session_id: activeSessionId,
+				problem: "mark_read_failed",
+				is_read: false,
+			});
+		}
+		await reportTaskPhase(ctx, i18n.t("app:tasks.paperReadDone"));
+		return {
+			result: {
+				notes: notesRel,
+				session_id: activeSessionId,
+				is_read: true,
+			},
+		};
+	} finally {
+		setPaperReading(vaultPath, paperRel, false);
+	}
+}
+
 /**
- * Start paper-reader for a Vault-relative paper path.
- * Reports progress in the bottom-left background task floater.
+ * Start paper-reader for a Vault-relative paper path via the shared
+ * `paperRead` JobCenter queue. Duplicate active submissions dedupe on
+ * `(vault, paper)`.
  */
 export async function runPaperReaderWorkflow(opts: {
 	vaultRoot: string;
@@ -147,111 +279,9 @@ export async function runPaperReaderWorkflow(opts: {
 	if (!paperRel) {
 		throw new Error(i18n.t("sidebar:fileTree.readFailed"));
 	}
-	if (inflightReads.has(paperRel)) {
-		return;
-	}
-	inflightReads.add(paperRel);
-	setPaperReading(opts.vaultRoot, paperRel, true);
-
-	try {
-		await runLocalActivity(
-			{
-				kind: "paperRead",
-				title: i18n.t("app:tasks.paperRead"),
-				detail: paperTaskLabel(paperRel),
-			},
-			async ({ id, signal, setDetail }) => {
-				setDetail(i18n.t("app:tasks.paperReadStarting"));
-
-				const notesAbs = joinVaultPath(opts.vaultRoot, `${paperRel}/NOTES.md`);
-				// An unchanged NOTES.md means the agent did not write any notes.
-				const notesBefore = await readVaultFile(notesAbs).catch(() => null);
-
-				const userPrompt = buildPaperReaderUserPrompt(paperRel);
-				const seat = await resolvePaperReaderSeat();
-
-				let activeSessionId: string | null = null;
-				const cancelAgent = () => {
-					if (activeSessionId) {
-						void fireCommand(
-							() => commands.agentCancelRun(activeSessionId as string),
-							"agentCancelRun",
-						);
-					}
-				};
-				signal.addEventListener("abort", cancelAgent, { once: true });
-				try {
-					await waitForAgentTerminal(
-						() =>
-							runOnce({
-								agentId: seat.agentId,
-								modelId: seat.modelId,
-								vaultPath: opts.vaultRoot,
-								workflow: "paper_reader",
-								target: paperRel,
-								prompt: userPrompt,
-								skillIds: [PAPER_READER_SKILL_ID],
-								permissionMode: "auto",
-								// Background workflow — never surface in Agent chat history.
-								hideFromChatHistory: true,
-							}),
-						{
-							signal,
-							abortedError: i18n.t("app:tasks.cancelled"),
-							fallbackError: i18n.t("app:tasks.paperReadFailed"),
-							onAccepted: (accepted) => {
-								activeSessionId = accepted.sessionId;
-								if (signal.aborted) {
-									cancelAgent();
-									return;
-								}
-								setDetail(i18n.t("app:tasks.paperReadRunning"));
-							},
-							onPlan: (ev) => {
-								updateBackgroundTask(id, {
-									detail: planDetail(ev.entries ?? []),
-								});
-							},
-							onTool: (ev) => {
-								const title = ev.title?.trim();
-								if (title) {
-									updateBackgroundTask(id, { detail: title });
-								}
-							},
-						},
-					);
-				} finally {
-					signal.removeEventListener("abort", cancelAgent);
-				}
-
-				// Completed ≠ useful: verify NOTES.md actually changed and is not
-				// mojibake before flipping the catalog read state (#958).
-				const notesAfter = await readVaultFile(notesAbs).catch(() => null);
-				const expectChinese = (i18n.language || "en")
-					.toLowerCase()
-					.startsWith("zh");
-				const problem = paperReaderNotesProblem({
-					before: notesBefore,
-					after: notesAfter,
-					expectChinese,
-				});
-				if (problem) {
-					// A failed run must not undo an explicit mark made while it ran.
-					throw new Error(
-						problem === "garbled"
-							? i18n.t("app:tasks.paperReadGarbled")
-							: i18n.t("app:tasks.paperReadNoNotes"),
-					);
-				}
-
-				setDetail(i18n.t("app:tasks.paperReadMarking"));
-				await setLibraryPaperIsRead(opts.vaultRoot, paperRel, true);
-				setDetail(i18n.t("app:tasks.paperReadDone"));
-			},
-			{ concurrency: 2 },
-		);
-	} finally {
-		inflightReads.delete(paperRel);
-		setPaperReading(opts.vaultRoot, paperRel, false);
-	}
+	await enqueueTaskSettled({
+		kind: "paperRead",
+		vaultPath: opts.vaultRoot,
+		path: paperRel,
+	});
 }

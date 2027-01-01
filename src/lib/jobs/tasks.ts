@@ -264,7 +264,7 @@ export type HostOnlyJobKind =
 
 export type TaskSpec =
 	| ({
-			kind: "parseRefs" | "downloadAssets" | "jevSmartHighlights";
+			kind: "parseRefs" | "downloadAssets" | "jevSmartHighlights" | "paperRead";
 	  } & JobEnqueueArgs)
 	| ({
 			kind: "citationCheck";
@@ -301,12 +301,14 @@ export async function enqueueTask(spec: TaskSpec): Promise<JobSnapshot> {
 					});
 				case "parseRefs":
 				case "downloadAssets":
-				case "jevSmartHighlights": {
+				case "jevSmartHighlights":
+				case "paperRead": {
 					const { kind, ...args } = spec;
 					return {
 						parseRefs: commands.jobParseRefsEnqueue,
 						downloadAssets: commands.jobDownloadAssetsEnqueue,
 						jevSmartHighlights: commands.jobJevSmartHighlightsEnqueue,
+						paperRead: commands.jobPaperReadEnqueue,
 					}[kind](args);
 				}
 				case "citationCheck": {

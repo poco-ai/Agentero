@@ -528,6 +528,18 @@ impl JobCenter {
         .await
     }
 
+    /// Enqueue a `PaperRead` job for one paper (capped at 2 concurrent reads).
+    pub async fn enqueue_paper_read(
+        &self,
+        vault: impl Into<PathBuf>,
+        path: impl Into<String>,
+        lane: JobLane,
+        force: bool,
+    ) -> JobSnapshot {
+        self.enqueue_core(JobKind::PaperRead, vault, path, lane, force, None, None)
+            .await
+    }
+
     /// Enqueue a jEV smart-highlight pass for one paper.
     pub async fn enqueue_jev_smart_highlights(
         &self,
