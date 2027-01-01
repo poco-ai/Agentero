@@ -362,6 +362,8 @@ export const commands = {
 	 * origin was unreachable or behind a WAF.
 	 */
 	paperRecaptureWebpage: (vaultPath: string, path: string, options?: InvokeOptions) => typedError<WebpageSnapshotResult, ErrorBody_Serialize>(__TAURI_INVOKE("paper_recapture_webpage", { vaultPath, path }, options)),
+	/** Read public OpenReview notes. Only the explicit verification action opens a window. */
+	paperOpenreviewReviews: (forumUrl: string, verify: boolean, options?: InvokeOptions) => typedError<OpenReviewForum_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("paper_openreview_reviews", { forumUrl, verify }, options)),
 	/** Verify access to a PDF on the catalog entry the user chose to retry. */
 	paperVerifyOpenreviewPdf: (vaultPath: string, path: string, options?: InvokeOptions) => typedError<OpenReviewPdfVerification, ErrorBody_Serialize>(__TAURI_INVOKE("paper_verify_openreview_pdf", { vaultPath, path }, options)),
 	/**
@@ -6343,6 +6345,60 @@ export type OpenInTerminalResult = {
 	cwd: string,
 };
 
+export type OpenReviewForum = OpenReviewForum_Serialize | OpenReviewForum_Deserialize;
+
+export type OpenReviewForum_Deserialize = {
+	url: string,
+	fetchedAt: string,
+	title?: string | null,
+	venue?: string | null,
+	notes: OpenReviewNote_Deserialize[],
+};
+
+export type OpenReviewForum_Serialize = {
+	url: string,
+	fetchedAt: string,
+	title: string | null,
+	venue: string | null,
+	notes: OpenReviewNote_Serialize[],
+};
+
+export type OpenReviewKind = "review" | "metaReview" | "decision" | "authorResponse" | "reviewerComment" | "comment";
+
+export type OpenReviewNote = OpenReviewNote_Serialize | OpenReviewNote_Deserialize;
+
+export type OpenReviewNote_Deserialize = {
+	id: string,
+	replyTo?: string | null,
+	kind: OpenReviewKind,
+	/**  Local number of the matching public review. Never expose a signature. */
+	reviewerNumber?: number | null,
+	rating?: string | null,
+	confidence?: string | null,
+	decision?: string | null,
+	summary?: string | null,
+	strengths?: string | null,
+	weaknesses?: string | null,
+	questions?: string | null,
+	text?: string | null,
+};
+
+export type OpenReviewNote_Serialize = {
+	id: string,
+	replyTo: string | null,
+	kind: OpenReviewKind,
+	/**  Local number of the matching public review. Never expose a signature. */
+	reviewerNumber?: number,
+	rating: string | null,
+	confidence: string | null,
+	decision: string | null,
+	summary: string | null,
+	strengths: string | null,
+	weaknesses: string | null,
+	questions: string | null,
+	text: string | null,
+};
+
 /**  Why the OpenReview PDF is still missing after trying available sources. */
 export type OpenReviewPdfIssue = "verificationRequired" | "rateLimited" | "network" | "unavailable" | "downloadFailed";
 
@@ -8328,7 +8384,7 @@ export type SidebarBrowserBounds = {
 	height: number | null,
 };
 
-export type SidebarBrowserCommand = { kind: "show"; url: string; bounds: SidebarBrowserBounds } | { kind: "hide" } | { kind: "close" } | { kind: "navigate"; url: string } | { kind: "back" } | { kind: "forward" } | { kind: "reload" } | { kind: "read" };
+export type SidebarBrowserCommand = { kind: "show"; url: string; bounds: SidebarBrowserBounds } | { kind: "hide" } | { kind: "close" } | { kind: "navigate"; url: string } | { kind: "focusOpenReview"; url: string } | { kind: "back" } | { kind: "forward" } | { kind: "reload" } | { kind: "read" };
 
 export type SidebarBrowserState = {
 	url: string,

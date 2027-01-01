@@ -91,6 +91,19 @@
 	--brand-border: color-mix(in oklab, var(--primary) 28%, transparent);
 }
 
+/* The muted button fill is almost identical to the sidebar. An overlay
+ * also works over the recessed search field and expanded controls. */
+@media (hover: hover) {
+	.openreview-action:not(:disabled):hover {
+		background-color: color-mix(in oklab, var(--foreground) 10%, transparent);
+		color: var(--foreground);
+	}
+}
+
+.openreview-action:not(:disabled):active {
+	background-color: color-mix(in oklab, var(--foreground) 16%, transparent);
+}
+
 /* Reading states keep their semantic blue and green across presets. */
 :root:not(.dark):has(> head > #agentero-ui-theme)
 	:is([data-reading-status], [data-paper-resources]) {

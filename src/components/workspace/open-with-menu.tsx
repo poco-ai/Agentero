@@ -4,6 +4,7 @@ import {
 	FileCode2,
 	FileText,
 	FolderOpen,
+	PanelRightOpen,
 	SquareTerminal,
 } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
@@ -26,7 +27,7 @@ import {
 import { errorText } from "@/lib/core/error";
 import type { PaperMetadata } from "@/lib/paper";
 import {
-	openReviewSourceHref,
+	openReviewDiscussionHref,
 	paperLinkTargets,
 } from "@/lib/paper/external-links";
 import { notifyError } from "@/lib/platform/notify";
@@ -37,11 +38,13 @@ import {
 	openPaperFolderWith,
 	probeOpenWithApps,
 } from "@/lib/system/open-with";
+import { supportsSidebarBrowser } from "@/lib/web-view/sidebar-browser-url";
 import {
 	openFilePathInTerminal,
 	revealFilePath,
 } from "@/lib/workspace/file-path-actions";
 import { openWebLink } from "@/lib/workspace/open-web-link";
+import { canOpenSidebarTab } from "@/lib/workspace/sidebar-tabs";
 
 type OpenWithMenuProps = {
 	/** Paper body path; the Host opens its containing folder. */
@@ -160,6 +163,9 @@ export function OpenWithMenu({ path, meta, htmlUrl }: OpenWithMenuProps) {
 				: "";
 
 	const targets = paperLinkTargets(meta);
+	const resolvedForum = openReviewDiscussionHref(htmlUrl);
+	const openreviewUrl = targets.openreviewUrl ?? resolvedForum;
+	const discussion = openReviewDiscussionHref(openreviewUrl);
 	const links: LinkRow[] = [];
 	const pushLink = (
 		id: string,
@@ -176,7 +182,7 @@ export function OpenWithMenu({ path, meta, htmlUrl }: OpenWithMenuProps) {
 		"html",
 		"HTML",
 		<FileCode2 className="size-4 shrink-0 text-[#E34F26]" aria-hidden />,
-		targets.htmlUrl ?? (openReviewSourceHref(htmlUrl) ? null : htmlUrl),
+		targets.htmlUrl ?? (resolvedForum ? null : htmlUrl),
 	);
 	pushLink(
 		"arxiv",
@@ -229,7 +235,7 @@ export function OpenWithMenu({ path, meta, htmlUrl }: OpenWithMenuProps) {
 		"openreview",
 		tSidebar("paperInfo.openreview"),
 		<OpenReviewIcon className="size-4 shrink-0" />,
-		targets.openreviewUrl,
+		openreviewUrl,
 	);
 
 	return (
@@ -304,10 +310,23 @@ export function OpenWithMenu({ path, meta, htmlUrl }: OpenWithMenuProps) {
 							{links.map((link) => (
 								<DropdownMenuItem
 									key={link.id}
-									onClick={(event) => openWebLink(link.href, event)}
+									onClick={(event) => {
+										if (link.id === "openreview" && discussion)
+											openWebLink(discussion, event, "sidebar");
+										else openWebLink(link.href, event);
+									}}
 								>
 									{link.icon}
 									<span className="min-w-0 flex-1 truncate">{link.label}</span>
+									{link.id === "openreview" &&
+										discussion &&
+										supportsSidebarBrowser() &&
+										canOpenSidebarTab() && (
+											<PanelRightOpen
+												className="size-3.5 text-muted-foreground"
+												aria-hidden
+											/>
+										)}
 								</DropdownMenuItem>
 							))}
 						</>

@@ -8,7 +8,7 @@ import type {
 	SerializedDockview,
 } from "dockview-react";
 import { createStore } from "zustand/vanilla";
-import type { Json } from "@/generated/bindings";
+import { commands, type Json } from "@/generated/bindings";
 import { isAgentDockPath } from "@/lib/agent/agent-dock-path";
 import type { AgentSessionRef } from "@/lib/agent/session-ref";
 import {
@@ -27,9 +27,15 @@ import {
 	setBottomAgentView,
 } from "@/lib/layout";
 import { isPaperNoteDocPath } from "@/lib/paper/children";
+import {
+	openReviewBrowserUrl,
+	openReviewDiscussionHref,
+	openReviewTabForum,
+} from "@/lib/paper/external-links";
 import { libraryStore } from "@/lib/paper/library-store";
 import { notesPathForPaper } from "@/lib/paper/paths";
 import { cancelPdfNavigationForTab } from "@/lib/pdf/pending-pdf-page";
+import { callCommandResult } from "@/lib/platform/ipc";
 import { isWorkspaceWindowLabel } from "@/lib/platform/window-label";
 import { layout, setLayoutMode, uiStore } from "@/lib/shell/ui-store";
 import { paperDirFromPath } from "@/lib/vault/paper-folders";
@@ -43,6 +49,7 @@ import {
 import {
 	type SidebarBrowserTarget,
 	sidebarBrowserUrl,
+	supportsSidebarBrowser,
 } from "@/lib/web-view/sidebar-browser-url";
 import { isCrossDockTransfer } from "@/lib/workspace/dock-transfer-registry";
 import {
@@ -109,6 +116,8 @@ type SidebarSnapshot = {
 
 export type SidebarPanelParams = {
 	target: SidebarPanelTarget;
+	/** An explicit jump within an open forum. Never replay on restore or polling. */
+	browserNavigation?: { url: string };
 	file?: SidebarFileData;
 	/** Canonical notes path for a paper-note target, not for other paper files. */
 	paperNotes?: string | null;
@@ -194,11 +203,11 @@ function sameTarget(left: SidebarPanelTarget, right: SidebarPanelTarget) {
 		);
 	}
 	if (left.kind === "browser" || right.kind === "browser") {
+		if (left.kind !== "browser" || right.kind !== "browser") return false;
+		if (!left.url || !right.url) return false;
 		return (
-			left.kind === "browser" &&
-			right.kind === "browser" &&
-			left.url !== null &&
-			left.url === right.url
+			left.url === right.url ||
+			openReviewBrowserUrl(left.url) === openReviewBrowserUrl(right.url)
 		);
 	}
 	if (left.kind === "files" || right.kind === "files") {
@@ -495,8 +504,63 @@ function createSidebarDock(
 		api.layout(width, api.height, true);
 		return true;
 	};
+	// Blank pages keep their last address for recovery, but cannot display it.
+	const blankBrowsers = new WeakSet<IDockviewPanel>();
 	const find = (target: SidebarPanelTarget) =>
-		panels().find((panel) => sameTarget(targetOf(panel), target));
+		panels().find(
+			(panel) =>
+				!blankBrowsers.has(panel) && sameTarget(targetOf(panel), target),
+		);
+	// Reuse a forum only on explicit discussion opens. Restoring a saved layout
+	// must keep distinct tabs, even for posts on the same paper.
+	const findPost = (target: SidebarPanelTarget) => {
+		if (target.kind !== "browser" || !target.url) return;
+		const forum = openReviewTabForum(target.url);
+		if (!forum) return;
+		const url = openReviewBrowserUrl(target.url);
+		if (openReviewDiscussionHref(url) !== url) return;
+		let match: IDockviewPanel | undefined;
+		for (const panel of panels()) {
+			const tab = targetOf(panel);
+			if (
+				tab.kind !== "browser" ||
+				blankBrowsers.has(panel) ||
+				openReviewTabForum(tab.url) !== forum
+			)
+				continue;
+			if (sameTarget(tab, target)) {
+				match = panel;
+				break;
+			}
+			if (!match || api.activePanel === panel) match = panel;
+		}
+		return match && { panel: match, forum, url };
+	};
+	const openingPosts = new WeakMap<
+		IDockviewPanel,
+		ReturnType<typeof findPost>
+	>();
+	// Prefer an open discussion over a pending sign-in. Never collapse
+	// the two views when restoring a saved layout.
+	const findSignIn = (target: SidebarPanelTarget) => {
+		if (target.kind !== "browser" || !target.url) return;
+		const requested = openReviewBrowserUrl(target.url);
+		const forum = openReviewTabForum(target.url);
+		return panels().find((panel) => {
+			const tab = targetOf(panel);
+			if (tab.kind !== "browser" || !tab.url || blankBrowsers.has(panel))
+				return false;
+			const destination = openReviewBrowserUrl(tab.url, "match");
+			// A different note of the same paper still needs the same verification.
+			// Reveal the pending form without navigating it or opening another one.
+			return (
+				destination === requested ||
+				(forum &&
+					!openReviewTabForum(tab.url) &&
+					openReviewTabForum(destination) === forum)
+			);
+		});
+	};
 	const translationFor = (sourceViewId: string) =>
 		panels().find((panel) => {
 			const target = targetOf(panel);
@@ -924,6 +988,11 @@ function createSidebarDock(
 			if (!panel) return;
 			const target = targetOf(panel);
 			if (target.kind !== "browser") return;
+			if (!url) {
+				blankBrowsers.add(panel);
+				return;
+			}
+			blankBrowsers.delete(panel);
 			if (target.url !== url)
 				panel.api.updateParameters({
 					target: { kind: "browser", url } satisfies SidebarBrowserTarget,
@@ -1015,12 +1084,42 @@ function createSidebarDock(
 					: (index + delta + tabs.length) % tabs.length;
 			tabs[next].api.setActive();
 		},
-		openOrActivate(
+		async openOrActivate(
 			target: SidebarPanelTarget,
-			{ replace, file, onOpen }: OpenOptions,
+			{ replace, file, onOpen, canOpen }: OpenOptions,
 		) {
+			let post = findPost(target);
+			if (post && supportsSidebarBrowser()) {
+				// Hidden tabs are not polled. The site may have redirected to a
+				// sign-in form or another page since the last visible frame.
+				const { panel, forum } = post;
+				openingPosts.set(panel, post);
+				const live = await callCommandResult(() =>
+					commands.sidebarBrowserCommand(panel.id, { kind: "read" }),
+				);
+				if (
+					openingPosts.get(panel) !== post ||
+					!current() ||
+					api.getPanel(panel.id) !== panel ||
+					(canOpen && !canOpen())
+				)
+					return;
+				openingPosts.delete(panel);
+				if (live.status === "error") post = undefined;
+				else if (live.data && openReviewTabForum(live.data.url) !== forum) {
+					this.updateBrowser(panel.id, live.data.url, live.data.title);
+					post = undefined;
+				}
+			}
+			if (post) {
+				const tab = targetOf(post.panel);
+				post.panel.api.updateParameters({
+					target: sameTarget(tab, target) ? tab : target,
+					browserNavigation: { url: post.url },
+				} satisfies SidebarPanelParams);
+			}
 			const replaced = replace ? api.getPanel(replace) : undefined;
-			const existing = find(target);
+			const existing = post?.panel ?? find(target) ?? findSignIn(target);
 			const replacedGroup = replaced?.api.group;
 			const panel =
 				existing ??
@@ -1193,7 +1292,7 @@ export function openOrActivateSidebarTarget(
 	const { canOpen = () => true } = options;
 	if (!vaultPath || !canOpen()) return Promise.resolve(undefined);
 	if (dock?.ready && matchesVault(vaultPath, dock.vaultPath)) {
-		return Promise.resolve(dock.openOrActivate(target, options));
+		return dock.openOrActivate(target, options);
 	}
 	const generation = vaultLoadGeneration();
 	return new Promise((resolve) => {
