@@ -472,6 +472,24 @@ impl JobCenter {
         .await
     }
 
+    /// Enqueue a vault-scoped renderer job with no fixed owner window so any
+    /// ready workspace holding `vault` can claim and execute it.
+    pub async fn enqueue_vault_job(
+        &self,
+        kind: JobKind,
+        vault: impl Into<PathBuf>,
+        lane: JobLane,
+        force: bool,
+        params: Option<serde_json::Value>,
+    ) -> JobSnapshot {
+        self.enqueue_request(JobRequest {
+            force,
+            params,
+            ..JobRequest::new(kind, vault, lane)
+        })
+        .await
+    }
+
     /// Interactive jobs retain the originating window's dialogs and local callbacks.
     #[allow(clippy::too_many_arguments)]
     pub(super) async fn enqueue_window_job(

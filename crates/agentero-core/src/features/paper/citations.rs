@@ -38,6 +38,8 @@ pub struct CitationRefreshReport {
     pub empty: usize,
     /// Papers with no citation count resolved because an upstream request failed.
     pub failed: usize,
+    /// Vault-relative paths whose upstream lookup failed.
+    pub failed_paths: Vec<String>,
 }
 
 /// Normalize a raw DOI (`https://doi.org/...`, `doi:...`, mixed case) into a
@@ -541,6 +543,7 @@ pub async fn refresh_citations(
             None => {
                 if had_error[idx] {
                     report.failed += 1;
+                    report.failed_paths.push(target.record.path.clone());
                 } else {
                     report.empty += 1;
                 }
