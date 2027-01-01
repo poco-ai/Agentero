@@ -107,7 +107,13 @@ fn write_cache(path: &Path, mut sidecar: Value, preserve: bool) -> Result<(), Ap
         std::cmp::Ordering::Equal
     });
     sidecar["items"] = Value::Array(items);
-    crate::core::fs::json_store(path, &sidecar).map_err(|e| AppError::message(e.to_string()))
+    store_cache(path, &sidecar).map_err(|e| AppError::message(e.to_string()))
+}
+
+fn store_cache(path: &Path, sidecar: &Value) -> Result<(), AppError> {
+    let bytes = serde_json::to_vec(sidecar)?;
+    crate::core::fs::atomic_write(path, &bytes)?;
+    Ok(())
 }
 
 #[tauri::command]
