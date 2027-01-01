@@ -8327,7 +8327,7 @@ export type SidebarBrowserBounds = {
 	height: number | null,
 };
 
-export type SidebarBrowserCommand = { kind: "show"; url: string; bounds: SidebarBrowserBounds } | { kind: "hide" } | { kind: "close" } | { kind: "navigate"; url: string } | { kind: "back" } | { kind: "forward" } | { kind: "reload" } | { kind: "read" };
+export type SidebarBrowserCommand = { kind: "show"; url: string; bounds: SidebarBrowserBounds } | { kind: "hide" } | { kind: "close" } | { kind: "navigate"; url: string } | { kind: "focusOpenReview"; url: string } | { kind: "back" } | { kind: "forward" } | { kind: "reload" } | { kind: "read" };
 
 export type SidebarBrowserState = {
 	url: string,

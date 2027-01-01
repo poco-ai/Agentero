@@ -275,7 +275,10 @@ export function SidebarBrowserPanel({
 			.catch((failure: unknown) => setError(errorText(failure)));
 	};
 
-	const navigate = (next: string) => {
+	const navigate = (
+		next: string,
+		kind: "navigate" | "focusOpenReview" = "navigate",
+	) => {
 		if (!supported) {
 			openExternalUrl(next);
 			return;
@@ -284,23 +287,24 @@ export function SidebarBrowserPanel({
 		// Publish the destination before that frame, even if native navigation
 		// is still pending. Do not let the previous page restore its old URL.
 		urlRef.current = next;
-		setPage(null);
+		setPage((old) =>
+			kind === "focusOpenReview" && old ? { ...old, url: next } : null,
+		);
 		setUrl(next);
 		setInvalidAddress(false);
 		setDraft(undefined);
 		setError(undefined);
-		if (page || url) send({ kind: "navigate", url: next });
+		if (page || url) send({ kind, url: next });
 	};
-	// A new tab already opens at savedUrl. Once mounted, only explicit
-	// requests should navigate the WebView, including reselecting a post
-	// after scrolling away. Do not feed the URL reported by polling back in.
+	// New tabs already load savedUrl. Re-selecting a post in a mounted
+	// forum should scroll again, without sending the WebView to a new URL.
 	const lastNavigation = useRef(params.browserNavigation);
 	const followRequest = useEffectEvent(navigate);
 	useEffect(() => {
 		const request = params.browserNavigation;
 		if (!request || request === lastNavigation.current) return;
 		lastNavigation.current = request;
-		followRequest(request.url);
+		followRequest(request.url, "focusOpenReview");
 	}, [params.browserNavigation]);
 
 	return (

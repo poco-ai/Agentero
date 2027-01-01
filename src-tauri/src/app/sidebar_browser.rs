@@ -34,6 +34,9 @@ pub enum SidebarBrowserCommand {
     Navigate {
         url: String,
     },
+    FocusOpenReview {
+        url: String,
+    },
     Back,
     Forward,
     Reload,
@@ -79,6 +82,24 @@ fn web_url(raw: &str) -> Option<Url> {
         && url.username().is_empty()
         && url.password().is_none())
     .then_some(url)
+}
+
+// Only accept the canonical destinations produced by the reader. A jump
+// never forwards arbitrary query parameters or executable input to a page.
+#[cfg(any(test, target_os = "macos", target_os = "windows", target_os = "linux"))]
+fn openreview_target(url: &str) -> Option<(&str, Option<&str>)> {
+    let query = url.strip_prefix("https://openreview.net/forum?id=")?;
+    let (forum, note) = match query.split_once("&noteId=") {
+        Some((forum, note)) => (forum, Some(note)),
+        None => (query, None),
+    };
+    let valid = |id: &str| {
+        !id.is_empty()
+            && id
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-'))
+    };
+    (valid(forum) && note.is_none_or(valid)).then_some((forum, note))
 }
 
 // Wry also asks about documents created by iframes. Turnstile needs both
@@ -141,6 +162,7 @@ struct PageStatus {
 #[cfg(any(test, target_os = "macos", target_os = "windows", target_os = "linux"))]
 trait BrowserSurface {
     fn load_url(&self, url: &str) -> Result<(), String>;
+    fn focus_openreview(&self, forum: &str, note: Option<&str>) -> Result<(), String>;
     fn reload(&self) -> Result<(), String>;
     fn go_back(&self) -> Result<(), String>;
     fn go_forward(&self) -> Result<(), String>;
@@ -310,6 +332,19 @@ impl<V: BrowserSurface> BrowserRegistry<V> {
                             entry.hide(now)?;
                         }
                         None
+                    }
+                    SidebarBrowserCommand::FocusOpenReview { url } => {
+                        let (forum, note) =
+                            openreview_target(&url).ok_or("Invalid OpenReview address")?;
+                        if let Some(view) = &entry.view {
+                            view.focus_openreview(forum, note)?;
+                            // Evaluation is asynchronous. The next read reports
+                            // the actual address once the post is in the DOM.
+                            None
+                        } else {
+                            entry.url = url;
+                            Some(entry.snapshot())
+                        }
                     }
                     SidebarBrowserCommand::Navigate { url } => {
                         let url = web_url(&url).ok_or("Invalid web address")?;
@@ -649,6 +684,23 @@ mod native {
     impl BrowserSurface for BrowserView {
         fn load_url(&self, url: &str) -> Result<(), String> {
             self.webview.load_url(url).map_err(explain)
+        }
+
+        fn focus_openreview(&self, forum: &str, note: Option<&str>) -> Result<(), String> {
+            // The document can change between the tab lookup and evaluation.
+            // The script checks the live forum again before touching the page.
+            if !self
+                .webview
+                .url()
+                .is_ok_and(|url| url.starts_with("https://openreview.net/forum?"))
+            {
+                return Ok(());
+            }
+            let script = include_str!("sidebar_browser/openreview.js");
+            let target = serde_json::json!([forum, note]);
+            self.webview
+                .evaluate_script(&format!("({script})({target})"))
+                .map_err(explain)
         }
 
         fn reload(&self) -> Result<(), String> {
@@ -1580,6 +1632,14 @@ mod tests {
     }
 
     impl BrowserSurface for MockSurface {
+        fn focus_openreview(&self, forum: &str, note: Option<&str>) -> Result<(), String> {
+            self.state
+                .borrow_mut()
+                .ops
+                .push(format!("focus:{forum}:{}", note.unwrap_or_default()));
+            Ok(())
+        }
+
         fn load_url(&self, url: &str) -> Result<(), String> {
             let mut state = self.state.borrow_mut();
             state.url = url.to_owned();

@@ -116,7 +116,7 @@ type SidebarSnapshot = {
 
 export type SidebarPanelParams = {
 	target: SidebarPanelTarget;
-	/** Explicit navigation only. Browser state updates and snapshots carry just the target. */
+	/** An explicit jump within an open forum. Never replay on restore or polling. */
 	browserNavigation?: { url: string };
 	file?: SidebarFileData;
 	/** Canonical notes path for a paper-note target, not for other paper files. */
@@ -511,14 +511,14 @@ function createSidebarDock(
 			(panel) =>
 				!blankBrowsers.has(panel) && sameTarget(targetOf(panel), target),
 		);
-	// Reuse a forum only on explicit post opens. Restoring a saved layout
+	// Reuse a forum only on explicit discussion opens. Restoring a saved layout
 	// must keep distinct tabs, even for posts on the same paper.
 	const findPost = (target: SidebarPanelTarget) => {
 		if (target.kind !== "browser" || !target.url) return;
 		const forum = openReviewTabForum(target.url);
 		if (!forum) return;
 		const url = openReviewBrowserUrl(target.url);
-		if (url === forum || openReviewDiscussionHref(url) !== url) return;
+		if (openReviewDiscussionHref(url) !== url) return;
 		let match: IDockviewPanel | undefined;
 		for (const panel of panels()) {
 			const tab = targetOf(panel);
@@ -545,13 +545,19 @@ function createSidebarDock(
 	const findSignIn = (target: SidebarPanelTarget) => {
 		if (target.kind !== "browser" || !target.url) return;
 		const requested = openReviewBrowserUrl(target.url);
+		const forum = openReviewTabForum(target.url);
 		return panels().find((panel) => {
 			const tab = targetOf(panel);
+			if (tab.kind !== "browser" || !tab.url || blankBrowsers.has(panel))
+				return false;
+			const destination = openReviewBrowserUrl(tab.url, "match");
+			// A different note of the same paper still needs the same verification.
+			// Reveal the pending form without navigating it or opening another one.
 			return (
-				tab.kind === "browser" &&
-				tab.url &&
-				!blankBrowsers.has(panel) &&
-				openReviewBrowserUrl(tab.url, "match") === requested
+				destination === requested ||
+				(forum &&
+					!openReviewTabForum(tab.url) &&
+					openReviewTabForum(destination) === forum)
 			);
 		});
 	};

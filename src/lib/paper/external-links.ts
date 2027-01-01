@@ -107,8 +107,9 @@ export function openReviewBrowserUrl(
 export function openReviewTabForum(value?: string | null): string | null {
 	if (!value?.startsWith("https://openreview.net/forum?")) return null;
 	const url = new URL(value);
-	// A referrer is presentation metadata. Preserve other workflows such
-	// as editing a submission or composing a response in a different tab.
+	// OpenReview sets a fragment when it selects a discussion tab. Ignore
+	// it for matching only. Never take over an editor or reply form.
+	url.hash = "";
 	url.searchParams.delete("referrer");
 	const normalized = openReviewBrowserUrl(url.href);
 	return openReviewDiscussionHref(normalized) === normalized
