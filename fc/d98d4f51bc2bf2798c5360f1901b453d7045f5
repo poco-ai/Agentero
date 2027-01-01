@@ -1,0 +1,19 @@
+crates/agentero-remote/src/blob_cache.rs
+  s_68a6159c574443::t_4cd0f4988ccdcb 187-189
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "fcd98d4f51bc2bf2798c5360f1901b453d7045f5",
+  "prompts": {},
+  "sessions": {
+    "s_68a6159c574443": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2ccac-32eb-75d3-9a12-b45af132150a",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  }
+}
