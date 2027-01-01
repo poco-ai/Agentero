@@ -297,7 +297,7 @@ async function writeSidecar(
 	sidecar: PdfLayoutSidecar | LayoutIndexSidecar,
 	index = false,
 ): Promise<void> {
-	const content = `${JSON.stringify(sidecar, null, 2)}\n`;
+	const content = `${JSON.stringify(sidecar)}\n`;
 	if (isTauri() && !paper.startsWith("remote:")) {
 		await callCommand(() =>
 			commands.layoutSidecarWrite(paper, target ?? null, index, content),
