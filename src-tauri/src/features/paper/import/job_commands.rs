@@ -317,7 +317,7 @@ pub async fn job_layout_translate_enqueue(
     Ok(center.snapshot(&job.id).await.unwrap_or(job))
 }
 
-async fn enqueue_layout_translation(
+pub(crate) async fn enqueue_layout_translation(
     center: &JobCenter,
     vault: PathBuf,
     path: String,
