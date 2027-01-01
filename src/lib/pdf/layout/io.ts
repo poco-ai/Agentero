@@ -187,6 +187,7 @@ export function parseLayoutSidecar(raw: unknown): PdfLayoutSidecar | null {
 		mode: raw.source.mode as LayoutSidecarMode,
 		generatedAt: raw.source.generatedAt,
 	};
+	if (typeof raw.source.model === "string") source.model = raw.source.model;
 	if (raw.source.textLayerExtracted === true) source.textLayerExtracted = true;
 	if (raw.source.sourceStylesExtracted === true)
 		source.sourceStylesExtracted = true;
@@ -315,6 +316,7 @@ export async function writeLayoutSidecar(
 	regions: PdfLayoutRegion[],
 	mode: LayoutSidecarMode = "embedpdf-layout",
 	options: {
+		model?: string;
 		textLayerExtracted?: boolean;
 		target?: LayoutWriteTarget;
 		completeness?: LayoutCompleteness;
@@ -342,7 +344,10 @@ export async function writeLayoutSidecar(
 		mode,
 		generatedAt: new Date().toISOString(),
 	};
-	if (mode === "embedpdf-layout") source.formulaClasses = true;
+	if (mode === "embedpdf-layout") {
+		source.formulaClasses = true;
+		source.model = "PP-DocLayoutV3";
+	} else if (options.model) source.model = options.model;
 	if (options.completeness) source.completeness = options.completeness;
 	if (
 		options.completeness?.textLayerComplete === true ||

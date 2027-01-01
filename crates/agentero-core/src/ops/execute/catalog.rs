@@ -607,10 +607,7 @@ pub(super) async fn network(
         .await?;
         host.after_import(vault, &r.preparation);
         let layout_status =
-            crate::features::pdf::layout_region::inspect_layout_status(vault, &r.path)["status"]
-                .as_str()
-                .unwrap_or("missing")
-                .to_owned();
+            crate::features::pdf::layout_region::inspect_layout_status(vault, &r.path).status;
         let outcome = match r.status {
             Some(
                 import::paper_import::CommitStatus::Deduped
