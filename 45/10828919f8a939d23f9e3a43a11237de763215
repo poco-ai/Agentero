@@ -1,0 +1,21 @@
+crates/agentero-core/src/features/paper/capabilities.rs
+  s_68a6159c574443::t_47d5c189cf061f 65-68,73-74,82
+crates/agentero-core/src/features/paper/catalog/query.rs
+  s_68a6159c574443::t_558a5b5b781a42 39-41,44-47
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "4510828919f8a939d23f9e3a43a11237de763215",
+  "prompts": {},
+  "sessions": {
+    "s_68a6159c574443": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2ccac-32eb-75d3-9a12-b45af132150a",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  }
+}
