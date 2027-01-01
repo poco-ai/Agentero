@@ -81,6 +81,12 @@
 	}
 }
 
+/* Reading states keep their semantic blue and green across presets. */
+:root:not(.dark):has(> head > #agentero-ui-theme) [data-reading-status] {
+	--success-ink: color-mix(in oklab, var(--success) 82%, var(--foreground));
+	--brand-ink: color-mix(in oklab, var(--brand) 82%, var(--foreground));
+}
+
 /* Settings search jump: hold the row highlight, then fade out (~1.5s). */
 @keyframes settings-search-flash {
 	0%,

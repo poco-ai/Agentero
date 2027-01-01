@@ -235,13 +235,13 @@
 			"inferred": "由模板推断"
 		},
 		"colCitations": "被引量",
+		"progressHeader": "状态",
 		"colProgress": "阅读状态",
 		"progressState": {
 			"unread": "未读",
 			"reading": "在读",
 			"read": "已读"
 		},
-		"progressPages": "{{read}}/{{total}} 页",
 		"progressMarkRead": "标记为已读",
 		"progressMarkUnread": "取消已读标记",
 		"progressShowText": "显示文字",

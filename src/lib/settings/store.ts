@@ -834,7 +834,9 @@ function normalizeLibraryColumns(raw: unknown): LibraryColumnPref[] {
 				...(k === "date" && dateFormat === "year"
 					? { dateFormat: "year" as const }
 					: {}),
-				...(k === "progress" && showText === true ? { showText: true } : {}),
+				...(k === "progress" && typeof showText === "boolean"
+					? { showText }
+					: {}),
 			});
 		}
 	}

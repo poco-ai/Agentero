@@ -496,8 +496,8 @@ pub(super) fn normalize(s: &mut AppSettings) {
         } else {
             None
         };
-        let show_text = if key == "progress" && col.show_text == Some(true) {
-            Some(true)
+        let show_text = if key == "progress" {
+            col.show_text
         } else {
             None
         };

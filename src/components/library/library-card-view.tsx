@@ -36,7 +36,7 @@ import {
 	folderSelectionKey,
 	paperSelectionKey,
 } from "@/components/library/library-selection";
-import { ReadingStatusIcon } from "@/components/library/reading-status-icon";
+import { ReadingStatus } from "@/components/library/reading-status-icon";
 import { PaperTitle } from "@/components/paper/paper-title";
 import { Button } from "@/components/ui/button";
 import {
@@ -60,11 +60,7 @@ import {
 	type CustomProperty,
 	customPropertiesStore,
 } from "@/lib/paper/custom-properties-store";
-import {
-	type PaperReadingProgress,
-	readingFraction,
-	readingState,
-} from "@/lib/paper/reading-progress";
+import type { PaperReadingProgress } from "@/lib/paper/reading-progress";
 import { loadLibraryThumbnail } from "@/lib/pdf/library-thumbnail";
 import { notifyError } from "@/lib/platform/notify";
 import { readJsonStorage, writeJsonStorage } from "@/lib/platform/storage";
@@ -598,27 +594,6 @@ const PaperCard = memo(function PaperCard({
 	const paper = row.paper;
 	const title = paper.title?.trim() || paper.id;
 	const date = addedDate(paper.added_at);
-	const state = readingState(progress, paper.is_read);
-	const fraction = readingFraction(progress, paper.is_read);
-	const pages =
-		state === "reading" && progress && progress.pageCount > 0
-			? t("papersLibrary.progressPages", {
-					read: Math.min(progress.furthestPage, progress.pageCount),
-					total: progress.pageCount,
-				})
-			: null;
-	const stateLabel = t(`papersLibrary.progressState.${state}`);
-	const actionLabel = t(
-		state === "read"
-			? "papersLibrary.progressMarkUnread"
-			: "papersLibrary.progressMarkRead",
-	);
-	const statusTone =
-		state === "read"
-			? "text-success-ink"
-			: state === "reading"
-				? "text-brand-ink"
-				: "text-muted-foreground";
 	const path =
 		vaultPath && paper.path && paper.has_pdf !== false
 			? joinVaultPath(vaultPath, paper.path)
@@ -680,19 +655,6 @@ const PaperCard = memo(function PaperCard({
 
 	const cardDrag = flipped ? undefined : drag;
 	const fallback = <FileText className="size-8 text-muted-foreground/65" />;
-	const statusContent = (
-		<>
-			<span className="inline-flex size-3.5 shrink-0 items-center justify-center [&>svg]:size-3.5">
-				<ReadingStatusIcon state={state} fraction={fraction} />
-			</span>
-			<span className="truncate text-caption font-medium">{stateLabel}</span>
-			{pages ? (
-				<span className="shrink-0 text-micro text-muted-foreground tabular-nums">
-					{pages}
-				</span>
-			) : null}
-		</>
-	);
 	return (
 		<li
 			ref={ref}
@@ -841,29 +803,12 @@ const PaperCard = memo(function PaperCard({
 				/>
 			</button>
 			<div className="mt-1 flex min-w-0 items-center justify-between gap-2">
-				{onToggleFinished ? (
-					<button
-						type="button"
-						className={cn(
-							"apple-press inline-flex min-w-0 cursor-pointer items-center gap-1 rounded-full px-1.5 py-0.5 -ml-1.5 outline-none hover:bg-foreground/[0.06] focus-visible:ring-2 focus-visible:ring-ring/45",
-							statusTone,
-						)}
-						aria-label={`${actionLabel} · ${pages ? `${stateLabel} · ${pages}` : stateLabel}`}
-						title={`${actionLabel} · ${pages ? `${stateLabel} · ${pages}` : stateLabel}`}
-						onClick={(event) => {
-							event.stopPropagation();
-							onToggleFinished(paper, state !== "read");
-						}}
-					>
-						{statusContent}
-					</button>
-				) : (
-					<span
-						className={cn("inline-flex min-w-0 items-center gap-1", statusTone)}
-					>
-						{statusContent}
-					</span>
-				)}
+				<ReadingStatus
+					paper={paper}
+					progress={progress}
+					mode="card"
+					onToggleFinished={onToggleFinished}
+				/>
 				{date ? (
 					<time
 						dateTime={date.toISOString()}

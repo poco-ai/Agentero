@@ -389,7 +389,7 @@ export function PapersLibrary({
 		(paper: PaperLibraryRow, finished: boolean) => {
 			if (!vaultPath || !paper.path) return;
 			void setLibraryPaperIsRead(vaultPath, paper.path, finished).catch(
-				(error) => notifyError(error),
+				(error) => notifyError(errorText(error)),
 			);
 		},
 		[vaultPath],

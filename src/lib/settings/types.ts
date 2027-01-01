@@ -60,7 +60,7 @@ export type LibraryColumnPref = {
 	widthRem?: number;
 	/** Date column display format (`date` only; omitted = `"full"`). */
 	dateFormat?: LibraryDateFormat;
-	/** Progress column only: show the reading-state label beside the icon. */
+	/** Progress column only: show the reading-state label beside the icon unless explicitly hidden. */
 	showText?: boolean;
 };
 

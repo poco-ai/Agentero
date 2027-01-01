@@ -245,13 +245,13 @@
 			"inferred": "Inferred from template"
 		},
 		"colCitations": "Citations",
+		"progressHeader": "Status",
 		"colProgress": "Reading status",
 		"progressState": {
 			"unread": "Unread",
 			"reading": "Reading",
 			"read": "Read"
 		},
-		"progressPages": "{{read}}/{{total}} pages",
 		"progressMarkRead": "Mark as read",
 		"progressMarkUnread": "Remove read mark",
 		"progressShowText": "Show text",
