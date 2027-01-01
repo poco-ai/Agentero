@@ -158,7 +158,9 @@ fn settle_exit(snapshot: Value) -> Result<Value, CliError> {
             if phase == "dependency failed" {
                 return Err(CliError::with_details(
                     "dependency_failed",
-                    "workflow skipped because a prerequisite job failed or was cancelled",
+                    snapshot["error"]["message"].as_str().unwrap_or(
+                        "workflow skipped because a prerequisite job failed or was cancelled",
+                    ),
                     json!({
                         "id": snapshot["id"],
                         "workflow": snapshot["workflow"],

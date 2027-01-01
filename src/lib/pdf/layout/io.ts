@@ -505,9 +505,12 @@ export async function writeLayoutIndex(
 	const existing = await readLayoutIndex(paperAbsPath);
 	if (existing && layoutIndexContentEqual(existing, index)) {
 		if (isTauri() && !paperAbsPath.startsWith("remote:")) {
-			void callCommand(() =>
+			const ensure = callCommand(() =>
 				commands.layoutEnsureImages(paperAbsPath, target ?? null),
-			).catch(() => {});
+			);
+			// A dependent reader can request crops as soon as the job settles.
+			if (target?.jobId) await ensure;
+			else void ensure.catch(() => {});
 		}
 		return existing;
 	}

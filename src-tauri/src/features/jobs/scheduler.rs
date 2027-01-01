@@ -553,9 +553,15 @@ impl JobCenter {
         path: impl Into<String>,
         lane: JobLane,
         force: bool,
+        layout: Option<JobId>,
     ) -> JobSnapshot {
-        self.enqueue_core(JobKind::PaperRead, vault, path, lane, force, None, None)
-            .await
+        self.enqueue_request(JobRequest {
+            path: Some(path.into()),
+            force,
+            depends_on: layout.into_iter().collect(),
+            ..JobRequest::new(JobKind::PaperRead, vault, lane)
+        })
+        .await
     }
 
     /// Enqueue a jEV smart-highlight pass for one paper.

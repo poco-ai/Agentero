@@ -544,6 +544,7 @@
 		"paperReadRunning": "Agent 正在精读…",
 		"paperReadMarking": "正在标记为已读…",
 		"paperReadDone": "精读完成",
+		"paperReadLayoutFailed": "PDF 版面解析失败或已取消，未开始精读。",
 		"paperReadFailed": "精读失败",
 		"paperReadNoNotes": "精读未写入笔记，已保持未读，可重试",
 		"paperReadGarbled": "精读结果疑似乱码，已保持未读；可重试或更换 Agent/模型",
