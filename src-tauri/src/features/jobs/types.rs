@@ -138,6 +138,7 @@ define_job_kinds!(
         (LibraryIo, "libraryIo", 1, false),
         (MetadataRefresh, "metadataRefresh", 1, false),
         (PaperRead, "paperRead", 2, false),
+        (PaperReview, "paperReview", 1, false),
     ]
 );
 
@@ -490,7 +491,14 @@ impl Job {
             } else {
                 self.params.clone()
             },
-            result: self.result.clone(),
+            // Review findings may quote the manuscript. Read them only on a scoped status request.
+            result: if self.kind == JobKind::PaperReview {
+                self.result
+                    .as_ref()
+                    .map(|r| serde_json::json!({"swarm_id": r["swarm_id"]}))
+            } else {
+                self.result.clone()
+            },
             host: self.host,
         }
     }

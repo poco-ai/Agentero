@@ -276,6 +276,7 @@ export type TaskSpec =
 	| (Omit<JobWindowEnqueueArgs, "kind" | "instance" | "path"> &
 			(
 				| { kind: "import"; path?: string | null }
+				| { kind: "paperReview"; path: string }
 				| { kind: "citingScan" | "libraryIo" | "metadataRefresh" }
 			))
 	| ({ kind: "latexCompile" } & JobLatexCompileEnqueueArgs);
@@ -291,6 +292,7 @@ export async function enqueueTask(spec: TaskSpec): Promise<JobSnapshot> {
 	return callCommand(
 		() => {
 			switch (spec.kind) {
+				case "paperReview":
 				case "import":
 				case "citingScan":
 				case "libraryIo":

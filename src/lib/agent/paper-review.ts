@@ -163,7 +163,10 @@ export function isReviewReport(post: SwarmPost) {
 
 /** The existing Swarm board is an append-only journal. An agent cannot
  * approve an edit, replace the original findings or settle a newer request. */
-export function reviewLedger(swarm: SwarmSnapshot): ReviewLedger | null {
+export function reviewLedger(
+	swarm: SwarmSnapshot,
+	initialOnly = false,
+): ReviewLedger | null {
 	if (!isPaperReview(swarm)) return null;
 	let ledger: ReviewLedger | null = null;
 	const reports = new Map<number, string>();
@@ -198,6 +201,7 @@ export function reviewLedger(swarm: SwarmSnapshot): ReviewLedger | null {
 						applied: false,
 					})),
 				};
+				if (initialOnly) return ledger;
 			} else if (ledger && data.kind === "comment") {
 				if (new Set(data.checks.map((c) => c.id)).size !== data.checks.length)
 					continue;

@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { createStore } from "zustand/vanilla";
 import i18n from "@/i18n";
 import {
@@ -7,6 +8,7 @@ import {
 import { listAgentSkills, listAgents } from "@/lib/agent/api";
 import {
 	canRecheck,
+	isReviewReport,
 	PAPER_REVIEW_SKILL,
 	type ReviewDecision,
 	type ReviewFinding,
@@ -19,9 +21,17 @@ import {
 	createSwarmConversation,
 	swarmLaunchOptions,
 } from "@/lib/agent/swarm-launch";
-import { swarmStore } from "@/lib/agent/swarm-store";
+import { subscribeSwarmEvents, swarmStore } from "@/lib/agent/swarm-store";
 import type { SwarmSnapshot } from "@/lib/agent/swarm-types";
 import { basenameOf, matchesVault } from "@/lib/core/path";
+import { waitForTerminal } from "@/lib/jobs/job-store";
+import {
+	enqueueTask,
+	registerTaskHandler,
+	reportTaskPhase,
+	type TaskExecutorContext,
+	TaskResultError,
+} from "@/lib/jobs/tasks";
 import { findLocalPdfPath } from "@/lib/paper/media";
 import { errorMessage, notifyError } from "@/lib/platform/notify";
 import { isTexPath } from "@/lib/tex/project";
@@ -79,6 +89,77 @@ async function activeManuscript() {
 	return tab?.texRoot ?? tab?.path;
 }
 
+async function prepareReview(
+	vault: string,
+	path: string,
+	signal: AbortSignal,
+	agentId?: string | null,
+	modelId?: string | null,
+) {
+	const [source, registry, skills] = await Promise.all([
+		reviewSource(vault, path, signal),
+		listAgents(),
+		listAgentSkills(vault),
+	]);
+	const launch = swarmLaunchOptions(registry, agentId, modelId);
+	if (!launch) throw new Error(i18n.t("agent:swarm.errors.noAgent"));
+	const install = !skills.some((s) => s.id === PAPER_REVIEW_SKILL);
+	if (install) {
+		const plan = await vaultInstructions(vault, "inspect");
+		if (
+			!plan.packages.some(
+				(p) => p.id === PAPER_REVIEW_SKILL && p.status === "new",
+			)
+		)
+			throw new Error(i18n.t("agent:paperReview.missingSkill"));
+	}
+
+	return { source, registry, launch, install };
+}
+
+const reviewInput = z.object({
+	paths: z.array(z.string()).min(1),
+	input: z.string(),
+	agentId: z.string(),
+	agentName: z.string(),
+	modelId: z.string().nullable(),
+	install: z.boolean(),
+	focus: z.string(),
+	goal: z.string(),
+	sessionKey: z.string().optional(),
+});
+type ReviewInput = z.infer<typeof reviewInput>;
+// Slash-command sessions belong to the originating window, never the job payload.
+const sessions = new Map<string, AgentSessionStoreApi>();
+
+function reviewRequest(
+	source: Awaited<ReturnType<typeof reviewSource>>,
+	launch: NonNullable<ReturnType<typeof swarmLaunchOptions>>,
+	install: boolean,
+	focus: string,
+	input: string,
+	audit: boolean,
+) {
+	validateReviewInput(input);
+	return {
+		paths: source.paths,
+		input,
+		install,
+		focus,
+		agentId: launch.coordinator.id,
+		agentName: launch.coordinator.name,
+		modelId: launch.options.coordinatorModelId,
+		goal: [
+			i18n.t("agent:paperReview.goal"),
+			focus,
+			audit && source.audit && `Citation Audit · ${source.audit}`,
+			source.skipped && `Excluded empty sources: ${source.skipped}`,
+		]
+			.filter(Boolean)
+			.join("\n"),
+	};
+}
+
 export async function preparePaperReview(options: Options = {}) {
 	const session = currentVaultSession();
 	const vault = session.vaultPath;
@@ -103,28 +184,16 @@ export async function preparePaperReview(options: Options = {}) {
 		}
 		if (!path) throw new Error(i18n.t("agent:paperReview.sourceError"));
 		const state = swarmStore.getState();
-		const [source, registry, skills] = await Promise.all([
-			reviewSource(vault, path, controller.signal),
-			listAgents(),
-			listAgentSkills(vault),
+		const [{ source, registry, launch, install }] = await Promise.all([
+			prepareReview(
+				vault,
+				path,
+				controller.signal,
+				options.agentId,
+				options.modelId,
+			),
 			state.hydrated ? undefined : state.hydrate(),
 		]);
-		const launch = swarmLaunchOptions(
-			registry,
-			options.agentId,
-			options.modelId,
-		);
-		if (!launch) throw new Error(i18n.t("agent:swarm.errors.noAgent"));
-		const install = !skills.some((s) => s.id === PAPER_REVIEW_SKILL);
-		if (install) {
-			const plan = await vaultInstructions(vault, "inspect");
-			if (
-				!plan.packages.some(
-					(p) => p.id === PAPER_REVIEW_SKILL && p.status === "new",
-				)
-			)
-				throw new Error(i18n.t("agent:paperReview.missingSkill"));
-		}
 		const { swarms, swarmOrder } = swarmStore.getState();
 		const history = swarmOrder
 			.filter((id) => {
@@ -188,7 +257,6 @@ export async function launchPaperReview(form: FormData) {
 		);
 		if (!launch || launch.coordinator.id !== agentId)
 			throw new Error(i18n.t("agent:swarm.errors.noAgent"));
-		const { options, coordinator } = launch;
 		const focus = [
 			...form.getAll("focusArea"),
 			String(form.get("focus") ?? "").trim(),
@@ -196,32 +264,87 @@ export async function launchPaperReview(form: FormData) {
 			.filter(Boolean)
 			.join(" · ");
 		const input = String(form.get("input") ?? source.input).trim();
-		validateReviewInput(input);
+		const request: ReviewInput = reviewRequest(
+			source,
+			launch,
+			install,
+			focus,
+			input,
+			form.has("audit"),
+		);
 		controller.signal.throwIfAborted();
 		session.signal.throwIfAborted();
-		if (install) {
-			const plan = await vaultInstructions(vault, "inspect");
-			if (
-				plan.packages.some(
-					(p) => p.id === PAPER_REVIEW_SKILL && p.status === "new",
-				)
-			)
-				await vaultInstructions(vault, "apply", plan, [PAPER_REVIEW_SKILL]);
-			if (
-				!(await listAgentSkills(vault)).some((s) => s.id === PAPER_REVIEW_SKILL)
-			)
-				throw new Error(i18n.t("agent:paperReview.missingSkill"));
+		const key = draft.session ? crypto.randomUUID() : undefined;
+		if (key && draft.session) {
+			request.sessionKey = key;
+			sessions.set(key, draft.session);
 		}
-		const goal = [
-			i18n.t("agent:paperReview.goal"),
-			focus,
-			form.has("audit") && source.audit && `Citation Audit · ${source.audit}`,
-			source.skipped && `Excluded empty sources: ${source.skipped}`,
-		]
-			.filter(Boolean)
-			.join("\n");
-		const title = `${i18n.t("agent:paperReview.title")} · ${basenameOf(source.paths[0])}`;
-		controller.signal.throwIfAborted();
+		try {
+			const job = await enqueueTask({
+				kind: "paperReview",
+				vaultPath: vault,
+				path: source.paths[0],
+				params: request,
+			});
+			if (key) {
+				const release = () => sessions.delete(key);
+				void waitForTerminal(job).then(release, release);
+			}
+		} catch (error) {
+			if (key) sessions.delete(key);
+			throw error;
+		}
+		if (controller.signal.aborted || !session.isActive()) return;
+		draft.onOpen?.();
+		cancelPaperReview();
+	} catch (err) {
+		if (controller.signal.aborted) return;
+		paperReviewStore.setState({ draft: { ...draft, busy: false } });
+		notifyError(i18n.t("agent:swarm.errors.startFailed"), {
+			description: errorMessage(err),
+		});
+	}
+}
+
+export function registerPaperReviewTaskExecutor() {
+	registerTaskHandler("paperReview", runPaperReview);
+}
+
+async function runPaperReview(ctx: TaskExecutorContext) {
+	const { paths, input, install, focus, goal, agentId, modelId, sessionKey } =
+		reviewInput.parse(ctx.params);
+	const vault = ctx.vaultPath;
+	const session = currentVaultSession();
+	if (!matchesVault(vault, session.vaultPath))
+		throw new Error(i18n.t("agent:paperReview.sourceError"));
+	await reportTaskPhase(ctx, i18n.t("agent:paperReview.start"));
+	const launch = swarmLaunchOptions(await listAgents(), agentId, modelId);
+	if (
+		!launch ||
+		launch.coordinator.id !== agentId ||
+		launch.options.coordinatorModelId !== modelId
+	)
+		throw new Error(i18n.t("agent:swarm.errors.noAgent"));
+	const { options, coordinator } = launch;
+	ctx.signal.throwIfAborted();
+	session.signal.throwIfAborted();
+	if (install) {
+		const plan = await vaultInstructions(vault, "inspect");
+		if (
+			plan.packages.some(
+				(p) => p.id === PAPER_REVIEW_SKILL && p.status === "new",
+			)
+		)
+			await vaultInstructions(vault, "apply", plan, [PAPER_REVIEW_SKILL]);
+		if (
+			!(await listAgentSkills(vault)).some((s) => s.id === PAPER_REVIEW_SKILL)
+		)
+			throw new Error(i18n.t("agent:paperReview.missingSkill"));
+	}
+	const release = subscribeSwarmEvents();
+	try {
+		const title = `${i18n.t("agent:paperReview.title")} · ${basenameOf(paths[0])}`;
+		ctx.signal.throwIfAborted();
 		session.signal.throwIfAborted();
 		const swarm = await swarmStore.getState().startSwarm({
 			...options,
@@ -236,37 +359,108 @@ export async function launchPaperReview(form: FormData) {
 			permissionMode: "restricted",
 			rolePresets: options.rolePresets.filter((role) => role.readOnly),
 			skillIds: [PAPER_REVIEW_SKILL],
-			sourcePaths: source.paths,
+			sourcePaths: paths,
 			isolatedInput: input,
 			maxTurns: 24,
 			turnTimeoutSecs: 900,
 		});
-		if (!session.isActive() || controller.signal.aborted) return;
-		const store = draft.session ?? agentSessionStore;
-		const chat = createSwarmConversation(
-			vault,
-			title,
-			coordinator.id,
-			coordinator.name,
-			[
-				{
-					id: `swarm-goal:${swarm.swarmId}`,
-					kind: "user",
-					text: `/paper-review ${basenameOf(source.paths[0])} ${focus}`.trim(),
-				},
-			],
+		const store = (sessionKey && sessions.get(sessionKey)) || agentSessionStore;
+		if (session.isActive() && !ctx.signal.aborted) {
+			const chat = createSwarmConversation(
+				vault,
+				title,
+				coordinator.id,
+				coordinator.name,
+				[
+					{
+						id: `swarm-goal:${swarm.swarmId}`,
+						kind: "user",
+						text: `/paper-review ${basenameOf(paths[0])} ${focus}`.trim(),
+					},
+				],
+			);
+			store.getState().upsertSession(chat, { activate: !!sessionKey });
+			swarmStore.getState().bindSessionSwarm(chat.id, swarm.swarmId);
+			openReviewSwarm(swarm.swarmId);
+		}
+		return await waitForFirstReview(swarm.swarmId, ctx);
+	} finally {
+		release();
+	}
+}
+
+// The author can continue on the same board after the initial review job settles.
+async function waitForFirstReview(id: string, ctx: TaskExecutorContext) {
+	const { signal } = ctx;
+	let readers = -1;
+	const check = () => {
+		signal.throwIfAborted();
+		const swarm = swarmStore.getState().swarms[id];
+		if (!swarm)
+			throw new TaskResultError(i18n.t("agent:paperReview.missing"), {
+				swarm_id: id,
+			});
+		const ledger = reviewLedger(swarm, true);
+		if (ledger) {
+			const { summary, reviews, findings } = ledger;
+			return { result: { swarm_id: id, summary, reviews, findings } };
+		}
+		if (swarm.status !== "running") {
+			throw new TaskResultError(i18n.t("agent:paperReview.missing"), {
+				swarm_id: id,
+				status: swarm.status,
+			});
+		}
+		const reports = new Set(
+			swarm.posts
+				.filter(
+					(p) =>
+						isReviewReport(p) && p.from !== "coordinator" && p.from !== "user",
+				)
+				.map((p) => p.from),
 		);
-		store.getState().upsertSession(chat, { activate: !!draft.session });
-		swarmStore.getState().bindSessionSwarm(chat.id, swarm.swarmId);
-		draft.onOpen?.();
-		cancelPaperReview();
-		openReviewSwarm(swarm.swarmId);
-	} catch (err) {
-		if (controller.signal.aborted) return;
-		paperReviewStore.setState({ draft: { ...draft, busy: false } });
-		notifyError(i18n.t("agent:swarm.errors.startFailed"), {
-			description: errorMessage(err),
-		});
+		if (readers !== reports.size) {
+			readers = reports.size;
+			void ctx
+				.report({
+					phase: i18n.t(
+						readers >= 2
+							? "agent:paperReview.synthesis"
+							: "agent:paperReview.readers",
+					),
+					progress: 10 + Math.min(readers, 2) * 35,
+				})
+				.catch(() => {});
+		}
+	};
+	try {
+		return await new Promise<NonNullable<ReturnType<typeof check>>>(
+			(resolve, reject) => {
+				const update = () => {
+					try {
+						const result = check();
+						if (!result) return;
+						cleanup();
+						resolve(result);
+					} catch (error) {
+						cleanup();
+						reject(error);
+					}
+				};
+				const unsubscribe = swarmStore.subscribe((state, prev) => {
+					if (state.swarms[id] !== prev.swarms[id]) update();
+				});
+				const cleanup = () => {
+					unsubscribe();
+					signal.removeEventListener("abort", update);
+				};
+				signal.addEventListener("abort", update, { once: true });
+				update();
+				if (!signal.aborted) void swarmStore.getState().refreshSwarm(id);
+			},
+		);
+	} finally {
+		if (signal.aborted) await swarmStore.getState().interruptSwarm(id);
 	}
 }
 
