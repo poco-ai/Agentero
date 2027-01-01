@@ -48,6 +48,15 @@ function sanitizeEntry(value: unknown): HarnessHistoryEntry | null {
 	};
 }
 
+function keepRecentEntries(cache: Map<string, HarnessHistoryEntry>) {
+	// Prefer the latest insertion when several requests finish in one tick.
+	const newest = [...cache]
+		.reverse()
+		.sort((a, b) => b[1].fetchedAt - a[1].fetchedAt);
+	for (const [key] of newest.splice(MAX_ENTRIES)) cache.delete(key);
+	return newest;
+}
+
 function load(): Map<string, HarnessHistoryEntry> {
 	if (entries) return entries;
 	const parsed = readJsonStorage<unknown>(STORAGE_KEY, null);
@@ -58,6 +67,7 @@ function load(): Map<string, HarnessHistoryEntry> {
 			if (entry) entries.set(key, entry);
 		}
 	}
+	if (entries.size > MAX_ENTRIES) keepRecentEntries(entries);
 	return entries;
 }
 
@@ -70,19 +80,16 @@ export function recentHarnessSessions(
 }
 
 function persist(): void {
-	const newest = [...load().entries()]
-		.sort((a, b) => b[1].fetchedAt - a[1].fetchedAt)
-		.slice(0, MAX_ENTRIES)
-		.map(([key, entry]) => [
-			key,
-			entry.sessions.length > MAX_RECENT_SESSIONS
-				? {
-						...entry,
-						sessions: recentHarnessSessions(entry.sessions),
-						limited: true,
-					}
-				: entry,
-		]);
+	const newest = keepRecentEntries(load()).map(([key, entry]) => [
+		key,
+		entry.sessions.length > MAX_RECENT_SESSIONS
+			? {
+					...entry,
+					sessions: recentHarnessSessions(entry.sessions),
+					limited: true,
+				}
+			: entry,
+	]);
 	writeJsonStorage(STORAGE_KEY, Object.fromEntries(newest));
 }
 
@@ -135,7 +142,9 @@ export function fetchHarnessHistory(request: {
 					fetchedAt: Date.now(),
 					limited: false,
 				};
-				load().set(key, entry);
+				const cache = load();
+				cache.delete(key);
+				cache.set(key, entry);
 				persist();
 				return entry;
 			} catch (error) {
