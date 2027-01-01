@@ -1,0 +1,21 @@
+patches/@embedpdf__engines@2.15.1.patch
+  s_68a6159c574443::t_9310e1bfc8a56d 152,155-163,182,200,213-245,248,250-253,255-261
+pnpm-lock.yaml
+  s_68a6159c574443::t_819f6a880b0a87 210,286,7235,7308
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "44d688dfbcf16fe934890f63ad9328e75c49779e",
+  "prompts": {},
+  "sessions": {
+    "s_68a6159c574443": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2ccac-32eb-75d3-9a12-b45af132150a",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  }
+}
