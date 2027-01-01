@@ -350,7 +350,7 @@ export function ReferencesPanel({
 		</PanelEmptyState>
 	) : (
 		<div className="flex min-h-0 flex-1 flex-col">
-			<div className="flex items-center gap-1.5 border-b border-border/60 px-2 py-1.5">
+			<div className="flex items-center gap-1.5 border-(--hairline) border-b px-2 py-1.5">
 				<div className="relative min-w-0 flex-1">
 					<Search
 						className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted-foreground/75"
@@ -424,7 +424,7 @@ export function ReferencesPanel({
 			aria-label={t("references.panelAria")}
 		>
 			{compact ? (
-				<div className="flex items-center justify-between gap-1 border-b border-border/60 px-2.5 py-1.5">
+				<div className="flex items-center justify-between gap-1 border-(--hairline) border-b px-2.5 py-1.5">
 					<span className="truncate font-medium text-xs text-foreground/85">
 						{t("references.title")}
 					</span>

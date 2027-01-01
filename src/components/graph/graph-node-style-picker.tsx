@@ -275,7 +275,7 @@ function YearBubblePreviewSvg() {
 function NodeStylePreviewBox({ style }: { style: GraphNodeStyle }) {
 	return (
 		<div
-			className="relative h-[44px] w-full overflow-hidden rounded-[6px] border border-border/60 bg-sidebar"
+			className="relative h-[44px] w-full overflow-hidden rounded-[6px] border border-(--hairline) bg-sidebar"
 			style={MINI_DOT_GRID_STYLE}
 		>
 			{style === "compact-pill" ? (
@@ -317,7 +317,7 @@ export function GraphNodeStylePicker({
 								"apple-press flex cursor-pointer flex-col gap-1 rounded-lg border p-1.5 text-left transition-[border-color,background-color,box-shadow,color] duration-(--motion-duration-fast) ease-(--motion-ease-out)",
 								selected
 									? "border-brand/70 bg-brand/[0.07] text-foreground ring-1 ring-brand/25"
-									: "border-border/70 bg-muted/35 text-muted-foreground hover:border-border hover:bg-muted/60 hover:text-foreground",
+									: "border-(--hairline) bg-muted/35 text-muted-foreground hover:border-border hover:bg-muted/60 hover:text-foreground",
 							)}
 						>
 							<NodeStylePreviewBox style={option.value} />

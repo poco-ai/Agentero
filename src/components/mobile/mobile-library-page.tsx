@@ -352,7 +352,7 @@ export function MobileLibraryPage({
 									<li
 										key={paper.path || paper.id}
 										className={cn(
-											"relative border-border/50 border-b last:border-0",
+											"relative border-(--hairline) border-b last:border-0",
 											selected &&
 												matchesCatalogPaper(paper, selected) &&
 												"bg-muted/60",

@@ -215,7 +215,7 @@ export function CreatePropertyDialog({
 										})}
 									</p>
 									{selectedExtra.duplicateCount > 0 ? (
-										<p className="mt-1 text-amber-600 dark:text-amber-400">
+										<p className="mt-1 text-warning-ink">
 											{t(
 												"papersLibrary.customProperties.extraSourceDuplicates",
 												{ count: selectedExtra.duplicateCount },

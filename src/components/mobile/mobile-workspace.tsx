@@ -133,7 +133,7 @@ export function MobileWorkspace({
 									<button
 										key={item.name}
 										type="button"
-										className="flex min-h-14 w-full items-center gap-3 border-border/60 border-b py-2 text-left"
+										className="flex min-h-14 w-full items-center gap-3 border-(--hairline) border-b py-2 text-left"
 										disabled={!connected}
 										onClick={() =>
 											onNavigate(
@@ -226,7 +226,7 @@ function JobList({ jobs }: { jobs: Job[] }) {
 						return (
 							<div
 								key={job.id}
-								className="space-y-2 border-border/60 border-b py-3 text-sm [overflow-wrap:anywhere]"
+								className="space-y-2 border-(--hairline) border-b py-3 text-sm [overflow-wrap:anywhere]"
 							>
 								<div className="flex flex-wrap justify-between gap-1">
 									<span className="font-medium text-base">{label}</span>

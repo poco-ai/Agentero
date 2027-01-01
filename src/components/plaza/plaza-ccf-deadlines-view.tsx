@@ -23,7 +23,11 @@ import {
 	DropdownMenuContent,
 	DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Input } from "@/components/ui/input";
+import {
+	InputGroup,
+	InputGroupAddon,
+	InputGroupInput,
+} from "@/components/ui/input-group";
 import {
 	Select,
 	SelectContent,
@@ -70,14 +74,14 @@ const CATEGORY_LABEL_KEY = {
 } as const satisfies Record<CcfCategory, string>;
 
 /**
- * Monochrome rank ramp (no colour): A carries the most weight, N the least, so
- * the list stays scannable without a rainbow of badges.
+ * Subtle semantic-tinted rank badges matching the quiet neutral grammar:
+ * A carries a soft destructive tint, B a soft brand tint, C/N stay neutral.
  */
 const RANK_CLASS: Record<CcfRank, string> = {
-	A: "bg-foreground text-background",
-	B: "bg-foreground/15 text-foreground",
-	C: "bg-foreground/5 text-muted-foreground",
-	N: "text-muted-foreground/70",
+	A: "border-destructive-border bg-destructive-surface text-destructive-ink",
+	B: "border-brand-border bg-brand-surface text-brand-ink",
+	C: "border-(--hairline) bg-muted/70 text-muted-foreground",
+	N: "border-transparent text-muted-foreground/70",
 };
 
 export function PlazaCcfDeadlinesView({ className }: { className?: string }) {
@@ -179,10 +183,10 @@ export function PlazaCcfDeadlinesView({ className }: { className?: string }) {
 						)}
 						onClick={() => setStarredOnly((previous) => !previous)}
 						className={cn(
-							"rounded-md",
+							"rounded-lg border",
 							starredOnly
-								? "bg-card text-foreground shadow-raised ring-1 ring-(--hairline-ring)"
-								: "bg-muted/70 text-muted-foreground hover:text-foreground",
+								? "border-foreground/15 bg-foreground/[0.075] text-foreground"
+								: "border-(--hairline) bg-card text-muted-foreground shadow-xs hover:border-border hover:text-foreground",
 						)}
 					>
 						<Star aria-hidden fill={starredOnly ? "currentColor" : "none"} />
@@ -214,20 +218,22 @@ export function PlazaCcfDeadlinesView({ className }: { className?: string }) {
 							</DropdownMenuCheckboxItem>
 						</DropdownMenuContent>
 					</DropdownMenu>
-					<div className="relative w-24 max-w-full shrink-0">
-						<Search
-							aria-hidden="true"
-							className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted-foreground"
-						/>
-						<Input
+					<InputGroup className="h-7 w-28 max-w-full shrink-0 border-(--hairline) bg-card shadow-xs">
+						<InputGroupAddon>
+							<Search
+								aria-hidden="true"
+								className="size-3.5 text-muted-foreground"
+							/>
+						</InputGroupAddon>
+						<InputGroupInput
 							type="search"
 							value={searchQuery}
 							onChange={(event) => setSearchQuery(event.target.value)}
 							placeholder={t("plaza.ccfDeadlines.searchPlaceholder")}
 							aria-label={t("plaza.ccfDeadlines.searchLabel")}
-							className="h-7 w-full border-transparent bg-muted/70 pr-2 pl-7 shadow-none [&::-webkit-search-cancel-button]:grayscale [&::-webkit-search-cancel-button]:opacity-50"
+							className="h-full pr-2 text-xs [&::-webkit-search-cancel-button]:grayscale [&::-webkit-search-cancel-button]:opacity-50"
 						/>
-					</div>
+					</InputGroup>
 					{categories.length > 0 ? (
 						<Select
 							value={category ?? CATEGORY_ALL}
@@ -239,7 +245,7 @@ export function PlazaCcfDeadlinesView({ className }: { className?: string }) {
 								size="sm"
 								aria-label={t("plaza.ccfDeadlines.categoryLabel")}
 								className={cn(
-									"ml-auto h-7 max-w-44 min-w-0 gap-1 rounded-md border-0 bg-muted/70 py-0 pr-1.5 pl-2 text-caption",
+									"ml-auto h-7 max-w-44 min-w-0 gap-1 rounded-lg border border-(--hairline) bg-card py-0 pr-1.5 pl-2 text-caption shadow-xs hover:border-border",
 									category === null && "text-muted-foreground",
 								)}
 							>
@@ -323,10 +329,10 @@ function DeadlineRow({
 				: t("plaza.ccfDeadlines.daysLeft", { days });
 
 	return (
-		<div className="group flex items-center gap-2 rounded-md px-2 py-1.5 transition-colors duration-(--motion-duration-micro) hover:bg-muted/60 motion-reduce:transition-none">
+		<div className="group flex items-center gap-2 border-(--hairline) border-b px-2 py-1.5 transition-colors duration-(--motion-duration-micro) last:border-b-0 hover:bg-muted/50 motion-reduce:transition-none">
 			<span
 				className={cn(
-					"inline-flex size-5 shrink-0 items-center justify-center rounded-md font-semibold text-caption tabular-nums",
+					"inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-md border px-1 font-mono font-semibold text-caption tabular-nums",
 					RANK_CLASS[item.rank],
 				)}
 				title={`CCF ${item.rank}`}
@@ -336,7 +342,7 @@ function DeadlineRow({
 			<span className="min-w-0 truncate text-sm font-medium">{item.title}</span>
 			{item.estimated ? (
 				<span
-					className="shrink-0 rounded border border-border/60 px-1 text-caption text-muted-foreground/70"
+					className="shrink-0 rounded border border-(--hairline) px-1 text-caption text-muted-foreground/75"
 					title={t("plaza.ccfDeadlines.estimatedHint")}
 				>
 					{t("plaza.ccfDeadlines.estimated")}

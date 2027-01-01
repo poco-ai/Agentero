@@ -127,7 +127,7 @@ export function WritingHistory() {
 
 	return (
 		<div className="flex h-full min-h-0 min-w-0">
-			<div className="flex w-56 shrink-0 flex-col border-r border-border">
+			<div className="flex w-56 shrink-0 flex-col border-(--hairline) border-r">
 				<div className="min-h-0 flex-1 overflow-auto p-2">
 					{loading ? (
 						<p className="text-muted-foreground px-2 py-1.5 text-xs">
@@ -215,7 +215,7 @@ function DiffDocument({ patch }: { patch: string }) {
 		<div className="flex flex-col">
 			{files.map((file) => (
 				<section key={file.path}>
-					<h2 className="sticky top-0 border-b border-border bg-muted/80 px-3 py-1.5 font-mono text-xs">
+					<h2 className="sticky top-0 border-(--hairline) border-b bg-muted/60 px-3 py-1.5 font-mono text-xs">
 						{file.path}
 					</h2>
 					<pre className="overflow-auto font-mono text-xs leading-5">

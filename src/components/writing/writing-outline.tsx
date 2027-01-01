@@ -695,8 +695,8 @@ function OutlineNodeRow({
 				className={cn(
 					"group relative flex min-h-6.5 w-full items-center gap-0.5 rounded-md pl-1 pr-1.5 transition-colors duration-(--motion-duration-micro) ease-(--motion-ease-out)",
 					isCurrent
-						? "bg-sidebar-accent text-foreground before:absolute before:inset-y-1 before:left-0 before:w-0.5 before:rounded-full before:bg-brand"
-						: "text-muted-foreground hover:bg-sidebar-accent/70 hover:text-foreground",
+						? "bg-(--selected-tint-bg) font-medium text-(--selected-tint-ink)"
+						: "text-muted-foreground hover:bg-(--selected-tint-bg) hover:text-foreground",
 				)}
 			>
 				{hasChildren ? (
@@ -789,7 +789,7 @@ function OutlineNodeRow({
 				</button>
 			</div>
 			{hasChildren && !isCollapsed ? (
-				<ul className="ml-3 flex flex-col gap-px border-l border-border/50 pl-1">
+				<ul className="ml-3 flex flex-col gap-px border-(--hairline) border-l pl-1">
 					{children.map((child) => (
 						<OutlineNodeRow
 							key={child.item.id}

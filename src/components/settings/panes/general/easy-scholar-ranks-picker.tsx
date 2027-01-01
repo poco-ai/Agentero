@@ -326,7 +326,7 @@ export function EasyScholarRanksPicker({
 							}}
 							aria-pressed={false}
 							className={cn(
-								"inline-flex h-6 shrink-0 cursor-pointer items-center rounded-md border border-dashed border-border bg-transparent px-2 text-muted-foreground/75 text-xs leading-none outline-none",
+								"inline-flex h-6 shrink-0 cursor-pointer items-center rounded-md border border-dashed border-(--hairline-strong) bg-transparent px-2 text-muted-foreground/75 text-xs leading-none outline-none",
 								"transition-[color,background-color,border-color,transform] duration-(--motion-duration-micro) ease-(--motion-ease-out) motion-reduce:transition-none",
 								"hover:border-foreground/30 hover:bg-muted/40 hover:text-foreground",
 								"focus-visible:border-ring/70 focus-visible:ring-2 focus-visible:ring-ring/45",

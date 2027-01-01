@@ -58,8 +58,8 @@ export function TexReviewPanel({
 	const visible = threads.filter((thread) => thread.resolved === showResolved);
 
 	return (
-		<aside className="@container/review flex h-full w-full min-w-0 flex-col overflow-hidden border-l border-border bg-background">
-			<div className="flex h-9 shrink-0 items-center justify-between gap-2 border-b border-border px-2">
+		<aside className="@container/review flex h-full w-full min-w-0 flex-col overflow-hidden border-(--hairline) border-l bg-background">
+			<div className="flex h-9 shrink-0 items-center justify-between gap-2 border-(--hairline) border-b px-2">
 				<Button
 					type="button"
 					size="xs"

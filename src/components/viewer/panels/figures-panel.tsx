@@ -125,7 +125,7 @@ function FigureCard({
 		<div
 			data-layout-region={region.id}
 			className={cn(
-				"group relative w-full overflow-hidden rounded-md border border-border/80 bg-background transition-colors",
+				"group relative w-full overflow-hidden rounded-md border border-(--hairline) bg-background transition-colors",
 				"hover:bg-muted/30",
 				selected && "border-foreground/40 ring-1 ring-foreground/20",
 			)}
@@ -654,7 +654,7 @@ export function FiguresPanel({
 				<div className="flex min-h-0 flex-1 flex-col">
 					{running ? (
 						<div
-							className="border-border/70 border-b bg-background/95 px-2 py-2"
+							className="border-(--hairline) border-b bg-background/95 px-2 py-2"
 							role="status"
 							aria-live="polite"
 						>

@@ -49,7 +49,11 @@ import {
 	ContextMenuSubTrigger,
 	ContextMenuTrigger,
 } from "@/components/ui/context-menu";
-import { Input } from "@/components/ui/input";
+import {
+	InputGroup,
+	InputGroupAddon,
+	InputGroupInput,
+} from "@/components/ui/input-group";
 import {
 	Popover,
 	PopoverContent,
@@ -358,29 +362,31 @@ export const LibraryTableHeader = memo(function LibraryTableHeader({
 											) : null}
 										</button>
 										{isTitle && searchEnabled ? (
-											<div
+											<InputGroup
 												className={cn(
-													"relative ml-1 min-w-0 flex-1 transition-opacity ease-out",
+													"ml-1 h-7 flex-1 border-(--hairline) bg-card shadow-xs transition-opacity ease-out",
 													chromeFadeClass,
 												)}
 												aria-hidden={!showActions}
+												onMouseDown={(e) => e.stopPropagation()}
+												onClick={(e) => e.stopPropagation()}
+												onKeyDown={(e) => e.stopPropagation()}
 											>
-												<Search
-													className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted-foreground"
-													aria-hidden
-												/>
-												<Input
+												<InputGroupAddon>
+													<Search
+														className="size-3.5 text-muted-foreground"
+														aria-hidden
+													/>
+												</InputGroupAddon>
+												<InputGroupInput
 													type="search"
 													value={inputValue}
 													onChange={(e) => onInputChange(e.target.value)}
 													aria-label={t("papersLibrary.search")}
 													tabIndex={showActions ? undefined : -1}
-													className="h-7 border-transparent bg-muted/70 pl-7 pr-2 text-xs shadow-none placeholder:text-muted-foreground/70 focus-visible:bg-card"
-													onMouseDown={(e) => e.stopPropagation()}
-													onClick={(e) => e.stopPropagation()}
-													onKeyDown={(e) => e.stopPropagation()}
+													className="h-full pr-2 text-xs placeholder:text-muted-foreground/70"
 												/>
-											</div>
+											</InputGroup>
 										) : null}
 										{isPublication && canSyncPublication ? (
 											<Tooltip>
@@ -494,7 +500,7 @@ export const LibraryTableHeader = memo(function LibraryTableHeader({
 													)}
 													{tagFilterActive ? (
 														<>
-															<div className="my-1.5 h-px bg-border" />
+															<div className="my-1.5 h-px bg-(--hairline)" />
 															<button
 																type="button"
 																className="flex w-full items-center gap-1.5 rounded-md px-1.5 py-1 text-muted-foreground text-xs hover:bg-muted/60 hover:text-foreground"

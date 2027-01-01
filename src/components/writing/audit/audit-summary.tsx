@@ -282,7 +282,7 @@ export function ReferenceAuditSummaryHeader({
 		active !== "all" && !filterable.some((chip) => chip.id === active);
 
 	return (
-		<div className="shrink-0 border-b border-border">
+		<div className="shrink-0 border-(--hairline) border-b">
 			<TooltipProvider delayDuration={250}>
 				<div className="flex min-h-9 items-center gap-1.5 px-2.5 py-1.5">
 					<div className="flex min-w-0 flex-1 flex-wrap items-center gap-1 text-caption leading-4">

@@ -252,7 +252,7 @@ export function MobileReaderControls({
 		<div
 			data-no-swipe
 			data-pdf-chrome
-			className="z-10 shrink-0 border-border/60 border-t bg-background text-sm shadow-[0_-4px_16px_rgb(0_0_0/0.04)]"
+			className="z-10 shrink-0 border-(--hairline) border-t bg-background text-sm shadow-[0_-4px_16px_rgb(0_0_0/0.04)]"
 		>
 			{passage && !quote && (
 				<div className="mx-auto max-w-xl px-4 pt-3">

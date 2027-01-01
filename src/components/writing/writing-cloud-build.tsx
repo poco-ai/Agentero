@@ -298,7 +298,7 @@ function CloudBuild({
 
 	return (
 		<div className="flex h-full min-h-0 min-w-0 flex-col">
-			<div className="flex h-9 shrink-0 items-center gap-1 border-b border-border bg-muted/70 px-1">
+			<div className="flex h-9 shrink-0 items-center gap-1 border-(--hairline) border-b bg-(--tab-strip-bg) px-1">
 				<Button
 					variant="ghost"
 					size="icon-sm"
@@ -363,7 +363,7 @@ function CloudBuild({
 			</div>
 			{latest ? (
 				<div
-					className="flex shrink-0 flex-wrap gap-x-2 border-b border-border px-2 py-1 text-xs text-muted-foreground"
+					className="flex shrink-0 flex-wrap gap-x-2 border-(--hairline) border-b px-2 py-1 text-xs text-muted-foreground"
 					aria-live="polite"
 				>
 					{t(`writing.cloudBuildStatus.${latest.status}`)}

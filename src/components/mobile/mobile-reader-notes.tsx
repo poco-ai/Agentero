@@ -286,7 +286,7 @@ function NoteConflict({
 		[],
 	);
 	return (
-		<div className="flex shrink-0 items-center gap-3 bg-amber-500/10 px-4 py-2 text-sm">
+		<div className="flex shrink-0 items-center gap-3 bg-warning-surface px-4 py-2 text-sm text-warning-ink">
 			<p role="alert" className="min-w-0 flex-1">
 				{t("readerExtra.conflict")}
 			</p>
@@ -323,7 +323,7 @@ function NoteConflict({
 										className={cn(
 											"flex gap-2 px-3 py-1 whitespace-pre-wrap [overflow-wrap:anywhere]",
 											line.kind === "insert"
-												? "bg-emerald-500/10"
+												? "bg-success-surface"
 												: "bg-destructive/10",
 										)}
 									>

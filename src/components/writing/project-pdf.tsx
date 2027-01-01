@@ -296,7 +296,7 @@ function MissingLatexEmptyState({
 							) : null}
 						</div>
 						{manualCommand ? (
-							<div className="flex items-center gap-1.5 rounded-md border border-border bg-muted/50 px-2.5 py-1.5 text-left">
+							<div className="flex items-center gap-1.5 rounded-md border border-(--hairline) bg-muted/50 px-2.5 py-1.5 text-left">
 								<code className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap font-mono text-[11px] text-muted-foreground">
 									{manualCommand}
 								</code>

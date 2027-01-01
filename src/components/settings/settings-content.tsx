@@ -41,7 +41,12 @@ import type {
 	SettingsSection,
 } from "@/components/settings/types";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import {
+	InputGroup,
+	InputGroupAddon,
+	InputGroupButton,
+	InputGroupInput,
+} from "@/components/ui/input-group";
 import { Skeleton } from "@/components/ui/skeleton";
 import { accountSurfaceEnabled } from "@/lib/account/visibility";
 import { cn } from "@/lib/core/utils";
@@ -468,7 +473,7 @@ export function SettingsContent({
 			{/* Sidebar — macOS System Settings weight (heavier material). */}
 			<nav
 				data-settings-sidebar
-				className="flex w-12 sm:w-[11.5rem] shrink-0 select-none flex-col border-r border-sidebar-border bg-sidebar text-sidebar-foreground"
+				className="flex w-12 sm:w-[11.5rem] shrink-0 select-none flex-col border-(--hairline) border-r bg-sidebar text-sidebar-foreground"
 				aria-label={t("title")}
 			>
 				{/* Modal fallback only: native window already shows the title in its title bar. */}
@@ -495,16 +500,15 @@ export function SettingsContent({
 						onClose ? "pt-2" : "pt-3",
 					)}
 				>
-					<div className="relative">
-						<Search
-							aria-hidden
-							className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
-						/>
-						<Input
+					<InputGroup className="border-(--hairline) bg-card shadow-xs">
+						<InputGroupAddon className="pl-2.5">
+							<Search aria-hidden className="size-3.5 text-muted-foreground" />
+						</InputGroupAddon>
+						<InputGroupInput
 							value={searchQuery}
 							placeholder={t("search.placeholder")}
 							aria-label={t("search.placeholder")}
-							className="h-8 border-sidebar-border bg-sidebar-accent/40 pr-8 pl-8"
+							className="h-full pr-1 text-xs"
 							onChange={(event) => {
 								setSearchQuery(event.target.value);
 								setPendingSearchTarget(null);
@@ -523,19 +527,21 @@ export function SettingsContent({
 							}}
 						/>
 						{searchQuery ? (
-							<button
-								type="button"
-								aria-label={t("search.clear")}
-								className="absolute top-1/2 right-1 flex size-6 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground outline-none transition-[color,background-color] duration-[var(--motion-duration-micro)] ease-[var(--motion-ease-out)] hover:bg-sidebar-accent hover:text-sidebar-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring/45"
-								onClick={() => {
-									setSearchQuery("");
-									setPendingSearchTarget(null);
-								}}
-							>
-								<X aria-hidden className="size-3.5" />
-							</button>
+							<InputGroupAddon align="inline-end" className="pr-1">
+								<InputGroupButton
+									size="icon-xs"
+									aria-label={t("search.clear")}
+									className="text-muted-foreground hover:text-foreground"
+									onClick={() => {
+										setSearchQuery("");
+										setPendingSearchTarget(null);
+									}}
+								>
+									<X aria-hidden className="size-3.5" />
+								</InputGroupButton>
+							</InputGroupAddon>
 						) : null}
-					</div>
+					</InputGroup>
 				</div>
 				<ul
 					ref={navListRef}
@@ -547,7 +553,7 @@ export function SettingsContent({
 					{navIndicator ? (
 						<span
 							aria-hidden
-							className="pointer-events-none absolute inset-x-2 top-0 z-0 rounded-md bg-sidebar-accent ring-1 ring-(--hairline-ring) transition-[transform,height] duration-[var(--motion-duration-fast)] ease-[var(--motion-ease-out)] motion-reduce:transition-none will-change-transform"
+							className="pointer-events-none absolute inset-x-2 top-0 z-0 rounded-md bg-(--selected-tint-bg) transition-[transform,height] duration-[var(--motion-duration-fast)] ease-[var(--motion-ease-out)] motion-reduce:transition-none will-change-transform"
 							style={{
 								height: navIndicator.height,
 								transform: `translate3d(0, ${navIndicator.top}px, 0)`,
@@ -562,7 +568,7 @@ export function SettingsContent({
 								{item.dividerBefore ? (
 									<li
 										aria-hidden
-										className="relative z-10 mx-1 my-1.5 border-t border-sidebar-border/80"
+										className="relative z-10 mx-1 my-1.5 border-(--hairline) border-t"
 									/>
 								) : null}
 								<li className="relative z-10">
@@ -580,8 +586,8 @@ export function SettingsContent({
 											"focus-visible:ring-2 focus-visible:ring-sidebar-ring/45",
 											"active:scale-[0.98]",
 											active
-												? "font-medium text-sidebar-accent-foreground"
-												: "text-sidebar-foreground/85 hover:bg-sidebar-accent/60 hover:text-sidebar-accent-foreground",
+												? "font-medium text-(--selected-tint-ink)"
+												: "text-sidebar-foreground/85 hover:bg-(--selected-tint-bg) hover:text-foreground",
 										)}
 										onClick={() => selectSection(item.id)}
 										onPointerEnter={() => {
@@ -610,7 +616,7 @@ export function SettingsContent({
 				</ul>
 
 				{/* Sidebar footer: replay the first-run wizard / feature tour. */}
-				<div className="flex flex-col gap-1.5 border-t border-sidebar-border px-2 py-2">
+				<div className="flex flex-col gap-1.5 border-(--hairline) border-t px-2 py-2">
 					<Button
 						type="button"
 						variant="outline"

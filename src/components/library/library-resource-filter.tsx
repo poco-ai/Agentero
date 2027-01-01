@@ -110,7 +110,7 @@ function FilterSelect<T extends string>({
 						aria-label={`${label} ${summary}`}
 						title={summary}
 						className={cn(
-							"flex h-7 min-w-0 items-center justify-between gap-1.5 rounded-md bg-foreground/[0.045] px-2.5 text-xs outline-none transition-colors hover:bg-foreground/[0.08] focus-visible:ring-2 focus-visible:ring-ring/50 data-[state=open]:bg-foreground/[0.09] dark:bg-foreground/[0.08]",
+							"flex h-7 min-w-0 items-center justify-between gap-1.5 rounded-lg border border-(--hairline) bg-card px-2.5 text-xs shadow-xs outline-none transition-colors hover:border-border hover:bg-accent/70 focus-visible:ring-2 focus-visible:ring-ring/50 data-[state=open]:bg-accent/80",
 							!labels.length && "text-muted-foreground",
 						)}
 					>
@@ -293,7 +293,7 @@ export function LibraryResourceFilter({
 						["working", t("resources.working")],
 					]}
 				/>
-				<div className="mt-1 border-t pt-2">
+				<div className="mt-1 border-(--hairline) border-t pt-2">
 					<Button
 						className="w-full justify-start gap-2 px-0 text-xs hover:bg-transparent hover:text-brand-ink"
 						variant="ghost"

@@ -22,19 +22,33 @@ export function StatusBadge({
 	className?: string;
 	title?: string;
 }) {
+	const showDot = tone === "ok" || tone === "warn" || tone === "err";
 	return (
 		<span
 			title={title}
 			className={cn(
-				"inline-flex shrink-0 items-center justify-center gap-1 rounded-(--radius-chip) px-1.5 py-0.5 text-caption font-medium leading-none",
-				tone === "ok" && "bg-success-surface text-success-ink",
-				tone === "warn" && "bg-warning-surface text-warning-ink",
-				tone === "err" && "bg-destructive-surface text-destructive-ink",
-				tone === "muted" && "bg-muted text-muted-foreground",
-				tone === "primary" && "bg-brand-surface text-brand-ink",
+				"inline-flex shrink-0 items-center text-caption leading-none",
+				tone === "primary"
+					? "justify-center rounded-(--radius-chip) bg-foreground/[0.075] px-1.5 py-0.5 font-medium text-foreground"
+					: "gap-1.5",
+				tone === "muted" && "text-muted-foreground/75",
+				tone === "ok" && "text-muted-foreground",
+				tone === "warn" && "text-warning-ink",
+				tone === "err" && "text-destructive-ink",
 				className,
 			)}
 		>
+			{showDot && (
+				<span
+					aria-hidden
+					className={cn(
+						"size-1.5 shrink-0 rounded-full",
+						tone === "ok" && "bg-success",
+						tone === "warn" && "bg-warning",
+						tone === "err" && "bg-destructive",
+					)}
+				/>
+			)}
 			{children}
 		</span>
 	);
@@ -43,10 +57,10 @@ export function StatusBadge({
 /** ACP badge while a probe is in flight (replaces static “not probed”). */
 export function ProbingBadge({ label }: { label: string }) {
 	return (
-		<StatusBadge tone="warn">
+		<span className="inline-flex shrink-0 items-center gap-1.5 text-caption text-muted-foreground leading-none">
 			<LoaderCircle className="size-2.5 shrink-0 animate-spin" aria-hidden />
 			{label}
-		</StatusBadge>
+		</span>
 	);
 }
 

@@ -35,10 +35,10 @@ export function TexLiveStatusDot({ rootPath }: { rootPath: string }) {
 						className={cn(
 							"relative -top-1 size-1.5 shrink-0 rounded-full",
 							status === "live"
-								? "bg-emerald-500"
+								? "bg-success"
 								: status === "failed"
-									? "bg-red-500"
-									: "bg-amber-500",
+									? "bg-destructive"
+									: "bg-warning",
 						)}
 						aria-hidden
 					/>

@@ -12,7 +12,11 @@ import {
 	ShortcutRecorder,
 } from "@/components/settings/shortcut-recorder";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import {
+	InputGroup,
+	InputGroupAddon,
+	InputGroupInput,
+} from "@/components/ui/input-group";
 import {
 	Tooltip,
 	TooltipContent,
@@ -211,17 +215,16 @@ export function KeyboardPane({
 					</Button>
 				}
 			/>
-			<div className="relative mb-5">
-				<Search
-					aria-hidden
-					className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
-				/>
-				<Input
+			<InputGroup className="mb-5 border-(--hairline) bg-card shadow-xs">
+				<InputGroupAddon className="pl-2.5">
+					<Search aria-hidden className="size-3.5 text-muted-foreground" />
+				</InputGroupAddon>
+				<InputGroupInput
 					value={query}
 					placeholder={t("keyboard.search")}
 					aria-label={t("keyboard.search")}
 					data-shortcut-search=""
-					className="pl-8"
+					className="h-full pr-2 text-xs"
 					onFocus={() => {
 						menuHold.current ??= holdNativeMenuShortcuts().release;
 					}}
@@ -249,7 +252,7 @@ export function KeyboardPane({
 						setQuery(formatShortcut(chord));
 					}}
 				/>
-			</div>
+			</InputGroup>
 			{matched ? (
 				(Object.keys(GROUP_KEY) as ShortcutGroup[]).map((group) => {
 					const items = visible.filter((def) => def.group === group);

@@ -227,7 +227,7 @@ export function GraphFilterPopover({
 												"apple-press cursor-pointer rounded-md border px-2 py-1 text-[11px] font-medium transition-colors duration-(--motion-duration-fast) ease-(--motion-ease-out)",
 												active
 													? "border-brand/45 bg-brand/12 text-brand"
-													: "border-border/70 bg-muted/40 text-muted-foreground hover:bg-muted/80 hover:text-foreground",
+													: "border-(--hairline) bg-muted/40 text-muted-foreground hover:bg-muted/80 hover:text-foreground",
 											)}
 										>
 											{option.label}
@@ -241,7 +241,7 @@ export function GraphFilterPopover({
 											onOpenChange(false);
 											onAddProperty();
 										}}
-										className="apple-press inline-flex cursor-pointer items-center gap-1 rounded-md border border-dashed border-border/80 px-2 py-1 text-[11px] font-medium text-muted-foreground transition-colors duration-(--motion-duration-fast) ease-(--motion-ease-out) hover:border-foreground/30 hover:bg-muted/60 hover:text-foreground"
+										className="apple-press inline-flex cursor-pointer items-center gap-1 rounded-md border border-dashed border-(--hairline-strong) px-2 py-1 text-[11px] font-medium text-muted-foreground transition-colors duration-(--motion-duration-fast) ease-(--motion-ease-out) hover:border-foreground/30 hover:bg-muted/60 hover:text-foreground"
 									>
 										<Plus className="size-3 shrink-0" aria-hidden />
 										<span>{t("sidebarGraph.partitionAddProperty")}</span>
@@ -297,7 +297,7 @@ export function GraphFilterPopover({
 					/>
 
 					{filters.showGhosts ? (
-						<div className="my-0.5 ml-2 space-y-0.5 border-border/70 border-l pl-2.5">
+						<div className="my-0.5 ml-2 space-y-0.5 border-(--hairline) border-l pl-2.5">
 							<FilterSwitchRow
 								swatch={
 									<span

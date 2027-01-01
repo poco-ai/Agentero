@@ -766,7 +766,7 @@ const PaperCard = memo(function PaperCard({
 								aria-hidden={!flipped}
 								onClick={(e) => e.stopPropagation()}
 								className={cn(
-									"absolute inset-0 flex flex-col overflow-hidden rounded-[inherit] border border-border bg-card text-card-foreground shadow-raised inset-shadow-[0_1px_0_rgb(255_255_255/0.07)] transition-shadow group-hover:shadow-overlay [backface-visibility:hidden] [-webkit-backface-visibility:hidden] [transform:rotateY(180deg)_translateZ(1px)]",
+									"absolute inset-0 flex flex-col overflow-hidden rounded-[inherit] border border-(--hairline) bg-card text-card-foreground shadow-raised inset-shadow-[0_1px_0_rgb(255_255_255/0.07)] transition-shadow group-hover:shadow-overlay [backface-visibility:hidden] [-webkit-backface-visibility:hidden] [transform:rotateY(180deg)_translateZ(1px)]",
 									!flipped && "pointer-events-none",
 								)}
 							>

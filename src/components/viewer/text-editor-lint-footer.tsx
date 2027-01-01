@@ -88,12 +88,12 @@ export const SEVERITY_META: Record<
 	},
 	warning: {
 		Icon: TriangleAlert,
-		iconClasses: "text-amber-600 dark:text-amber-500",
+		iconClasses: "text-warning-ink",
 		countKey: "textEditor.warningCount",
 	},
 	info: {
 		Icon: Info,
-		iconClasses: "text-sky-600 dark:text-sky-500",
+		iconClasses: "text-brand-ink",
 		countKey: "textEditor.infoCount",
 	},
 };

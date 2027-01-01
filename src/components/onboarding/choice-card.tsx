@@ -23,15 +23,16 @@ export function ChoiceCard({
 	return (
 		<button
 			type="button"
-			aria-pressed={selected === undefined ? undefined : selected}
+			aria-pressed={selected}
 			onClick={onClick}
 			className={cn(
-				"relative flex flex-col items-center justify-center gap-2.5 rounded-(--radius-card) bg-muted/35 p-5 text-center outline-none ring-1 transition-[background-color,box-shadow,transform] duration-(--motion-duration-fast) ease-(--motion-ease-out) hover:bg-muted/55 active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-ring/45 motion-reduce:transition-none motion-reduce:active:scale-100",
+				"relative flex flex-col items-center justify-center gap-2.5 rounded-(--radius-card) border p-5 text-center outline-none transition-[background-color,border-color,transform] duration-(--motion-duration-fast) ease-(--motion-ease-out) active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-ring/45 motion-reduce:transition-none motion-reduce:active:scale-100",
+				!selected && "bg-card hover:border-border hover:bg-muted/40",
 				selected
-					? "bg-accent/55 ring-ring/60 shadow-raised"
+					? "border-primary/45 bg-(--selected-tint-bg)"
 					: recommended
-						? "ring-ring/35 hover:ring-ring/55"
-						: "ring-(--hairline-ring) hover:ring-foreground/20",
+						? "border-(--hairline-strong)"
+						: "border-(--hairline)",
 			)}
 		>
 			{recommended && recommendedLabel ? (

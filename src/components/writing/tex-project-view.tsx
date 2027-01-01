@@ -89,7 +89,7 @@ export function TexProjectView({
 								onCloudChange={setCloud}
 								local={
 									<>
-										<div className="flex h-9 shrink-0 items-stretch border-b border-border bg-muted/70">
+										<div className="flex h-9 shrink-0 items-stretch border-(--hairline) border-b bg-(--tab-strip-bg)">
 											<WritingPdfBar
 												rootFile={root}
 												livePreview={live}

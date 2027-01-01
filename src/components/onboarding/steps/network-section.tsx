@@ -13,9 +13,9 @@ function StatusDot({ status }: { status: NetworkStatus }) {
 		<span
 			className={cn(
 				"mt-0.5 size-2 shrink-0 rounded-full",
-				status === "reachable" && "bg-emerald-500",
-				status === "timeout" && "bg-amber-500",
-				status === "unreachable" && "bg-red-500",
+				status === "reachable" && "bg-success",
+				status === "timeout" && "bg-warning",
+				status === "unreachable" && "bg-destructive",
 			)}
 			aria-hidden
 		/>
@@ -25,7 +25,7 @@ function StatusDot({ status }: { status: NetworkStatus }) {
 function EndpointRowShimmer() {
 	return (
 		<div
-			className="flex items-center justify-between gap-3 border-b px-3.5 py-2.5 last:border-b-0"
+			className="flex items-center justify-between gap-3 border-(--hairline) border-b px-3.5 py-2.5 last:border-b-0"
 			aria-hidden
 		>
 			<div className="flex items-center gap-2.5">
@@ -47,7 +47,7 @@ function EndpointRow({ endpoint }: { endpoint: NetworkEndpointDiagnostic }) {
 				? "doctor.network.hints.unreachable"
 				: null;
 	return (
-		<div className="flex items-start gap-2.5 border-b px-3.5 py-2.5 last:border-b-0">
+		<div className="flex items-start gap-2.5 border-(--hairline) border-b px-3.5 py-2.5 last:border-b-0">
 			<StatusDot status={endpoint.status} />
 			<div className="min-w-0 flex-1">
 				<div className="flex items-baseline justify-between gap-3">
@@ -57,7 +57,7 @@ function EndpointRow({ endpoint }: { endpoint: NetworkEndpointDiagnostic }) {
 					<p
 						className={cn(
 							"shrink-0 text-xs",
-							reachable ? "text-emerald-700" : "text-amber-700",
+							reachable ? "text-success-ink" : "text-warning-ink",
 						)}
 					>
 						{reachable
@@ -104,11 +104,11 @@ export function NetworkSection({
 			<p className="mb-3 text-xs text-muted-foreground">
 				{t("doctor.networkHint")}
 			</p>
-			<div className="rounded-lg border">
+			<div className="rounded-lg border border-(--hairline) bg-card">
 				{error ? (
 					<div className="flex items-start gap-2.5 px-3.5 py-2.5">
 						<TriangleAlert
-							className="mt-0.5 size-3.5 shrink-0 text-amber-600"
+							className="mt-0.5 size-3.5 shrink-0 text-warning-ink"
 							aria-hidden
 						/>
 						<p className="min-w-0 flex-1 whitespace-pre-wrap break-words text-xs">

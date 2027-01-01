@@ -157,10 +157,10 @@ export function WritingProblems({ rootFile }: { rootFile: string }) {
 	// not repaint it to foreground.
 	const badgeTone =
 		counts.error > 0
-			? "text-destructive"
+			? "text-destructive-ink"
 			: counts.warning > 0
-				? "text-amber-600 dark:text-amber-500"
-				: "text-sky-600 dark:text-sky-500";
+				? "text-warning-ink"
+				: "text-brand-ink";
 
 	// The row being inspected: the last one picked, else the first error, so the
 	// dialog always shows which problem it is looking at.
@@ -318,7 +318,7 @@ export function WritingProblems({ rootFile }: { rootFile: string }) {
 					)}
 					<button
 						type="button"
-						className="text-muted-foreground hover:text-foreground mt-0.5 flex w-full items-center gap-2 rounded border-t border-border px-2 py-1.5 text-left text-xs hover:bg-muted focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+						className="text-muted-foreground hover:text-foreground mt-0.5 flex w-full items-center gap-2 rounded border-(--hairline) border-t px-2 py-1.5 text-left text-xs hover:bg-muted focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
 						onClick={() => {
 							setListOpen(false);
 							setOpen(true);
@@ -369,7 +369,7 @@ export function WritingProblems({ rootFile }: { rootFile: string }) {
 						</div>
 					</div>
 					<div className="flex min-h-0 flex-1 gap-3">
-						<div className="flex w-72 shrink-0 flex-col overflow-auto rounded-md border border-border">
+						<div className="flex w-72 shrink-0 flex-col overflow-auto rounded-lg border border-(--hairline)">
 							{rows.length === 0 ? (
 								<p className="text-muted-foreground px-3 py-2 text-xs">
 									{t("noProblems")}
@@ -384,9 +384,10 @@ export function WritingProblems({ rootFile }: { rootFile: string }) {
 											type="button"
 											aria-current={active ? "true" : undefined}
 											className={cn(
-												"flex w-full items-start gap-2 border-b border-border px-2 py-1.5 text-left last:border-b-0",
-												FILE_TREE_ROW_STATE,
-												active && FILE_TREE_ROW_SELECTED_STATE,
+												"flex w-full items-start gap-2 border-(--hairline) border-b px-2 py-1.5 text-left last:border-b-0",
+												active
+													? FILE_TREE_ROW_SELECTED_STATE
+													: FILE_TREE_ROW_STATE,
 											)}
 											onClick={() => {
 												row.jump();
@@ -418,7 +419,7 @@ export function WritingProblems({ rootFile }: { rootFile: string }) {
 								value={logText || t("noLog")}
 							/>
 							{activeRow ? (
-								<div className="flex shrink-0 items-center justify-between gap-2 rounded-md border border-border px-2 py-1.5">
+								<div className="flex shrink-0 items-center justify-between gap-2 rounded-lg border border-(--hairline) px-2 py-1.5">
 									<span
 										className="min-w-0 truncate text-xs text-muted-foreground"
 										title={activeRow.message}

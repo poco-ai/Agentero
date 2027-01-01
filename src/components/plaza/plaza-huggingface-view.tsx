@@ -35,6 +35,12 @@ import { SegmentedControl } from "@/components/shared/segmented-control";
 import { MoveDestinationPicker } from "@/components/sidebar/file-tree/move-destination-picker";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import {
+	InputGroup,
+	InputGroupAddon,
+	InputGroupButton,
+	InputGroupInput,
+} from "@/components/ui/input-group";
 import { Popover, PopoverTrigger } from "@/components/ui/popover";
 import {
 	Select,
@@ -257,28 +263,30 @@ export function PlazaHuggingFaceView({
 					<PeriodControls request={editionRequest} onChange={startRequest} />
 				)}
 				<div className="ml-auto flex flex-wrap items-center gap-1">
-					<div className="relative w-44 max-w-full">
-						<Search
-							aria-hidden
-							className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
-						/>
-						<Input
+					<InputGroup className="h-7 w-44 max-w-full border-(--hairline) bg-card shadow-xs">
+						<InputGroupAddon>
+							<Search aria-hidden className="size-3.5 text-muted-foreground" />
+						</InputGroupAddon>
+						<InputGroupInput
 							value={query}
-							className="h-7 pr-8 pl-8"
+							className="h-full pr-1 text-xs"
 							aria-label={t("plaza.huggingfacePage.search")}
 							placeholder={t("plaza.huggingfacePage.search")}
 							onChange={(event) => setQuery(event.target.value)}
 						/>
 						{query && (
-							<ActionButton
-								className="absolute top-1/2 right-0.5 size-6 -translate-y-1/2"
-								label={t("plaza.huggingfacePage.clearSearch")}
-								onClick={() => setQuery("")}
-							>
-								<X aria-hidden />
-							</ActionButton>
+							<InputGroupAddon align="inline-end" className="pr-1">
+								<InputGroupButton
+									size="icon-xs"
+									aria-label={t("plaza.huggingfacePage.clearSearch")}
+									className="text-muted-foreground hover:text-foreground"
+									onClick={() => setQuery("")}
+								>
+									<X aria-hidden />
+								</InputGroupButton>
+							</InputGroupAddon>
 						)}
-					</div>
+					</InputGroup>
 					<ActionButton
 						label={t("plaza.huggingfacePage.codeOnly")}
 						aria-pressed={codeOnly}
@@ -622,7 +630,7 @@ function PaperCard({
 		"size-7 shrink-0 rounded-full border-0 bg-black/55 p-0 text-white/95 backdrop-blur-md hover:bg-black/75 hover:text-white dark:hover:bg-black/75";
 
 	return (
-		<article className="group relative flex min-w-0 flex-col overflow-hidden rounded-(--radius-card) bg-card shadow-raised transition-[box-shadow] duration-(--motion-duration-fast) ease-(--motion-ease-out) hover:shadow-overlay motion-reduce:transition-none">
+		<article className="group relative flex min-w-0 flex-col overflow-hidden rounded-(--radius-card) border border-(--hairline) bg-card shadow-xs transition-[border-color,box-shadow] duration-(--motion-duration-fast) ease-(--motion-ease-out) hover:border-border hover:shadow-raised motion-reduce:transition-none">
 			<PaperCover key={paper.thumbnail} thumbnail={paper.thumbnail}>
 				<div className="absolute inset-x-2.5 top-2.5 z-10 flex items-center justify-between gap-2">
 					{upvotes !== undefined ? (

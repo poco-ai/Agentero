@@ -233,7 +233,7 @@ function VisualTraceListCard({
 					<img
 						src={`data:${trace.thumbnail.mimeType || "image/png"};base64,${trace.thumbnail.data}`}
 						alt={t("pdfExplain.annotationPreviewAlt", { page: trace.page })}
-						className="mt-2 max-h-28 w-full rounded-md border border-border/70 bg-muted/30 object-contain"
+						className="mt-2 max-h-28 w-full rounded-md border border-(--hairline) bg-muted/30 object-contain"
 						loading="lazy"
 					/>
 				) : null}

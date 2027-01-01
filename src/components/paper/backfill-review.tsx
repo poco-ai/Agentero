@@ -69,8 +69,8 @@ export function BackfillReview({
 					</CollapsibleTrigger>
 				)}
 				<CollapsibleContent>
-					<div className="mt-2 overflow-hidden rounded-lg border border-border/70 bg-muted/20">
-						<div className="flex items-center justify-between gap-3 border-b border-border/60 bg-muted/30 px-3 py-2 text-xs">
+					<div className="mt-2 overflow-hidden rounded-lg border border-(--hairline) bg-muted/20">
+						<div className="flex items-center justify-between gap-3 border-(--hairline) border-b bg-muted/30 px-3 py-2 text-xs">
 							<label
 								htmlFor={`${id}-all`}
 								className="flex cursor-pointer items-center gap-2"
@@ -106,7 +106,7 @@ export function BackfillReview({
 								<label
 									key={paper.path}
 									htmlFor={`${id}-${paper.path}`}
-									className="flex cursor-pointer items-start gap-2.5 border-b border-border/50 px-3 py-2.5 transition-colors last:border-b-0 hover:bg-muted/40"
+									className="flex cursor-pointer items-start gap-2.5 border-(--hairline) border-b px-3 py-2.5 transition-colors last:border-b-0 hover:bg-muted/40"
 								>
 									<Checkbox
 										id={`${id}-${paper.path}`}
@@ -157,7 +157,7 @@ export function BackfillReview({
 					</div>
 				</CollapsibleContent>
 			</Collapsible>
-			<div className="mt-3 flex items-center justify-end gap-2 border-border/60 border-t pt-3">
+			<div className="mt-3 flex items-center justify-end gap-2 border-(--hairline) border-t pt-3">
 				{onLater && (
 					<Button
 						type="button"

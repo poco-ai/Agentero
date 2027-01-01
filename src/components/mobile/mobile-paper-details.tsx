@@ -294,7 +294,10 @@ export function MobilePaperDetails({
 				)}
 			</div>
 			{conflict && (
-				<p role="alert" className="rounded-xl bg-amber-500/10 px-3 py-2">
+				<p
+					role="alert"
+					className="rounded-xl bg-warning-surface px-3 py-2 text-warning-ink"
+				>
 					{t("shelf.updatedElsewhere")}
 				</p>
 			)}
@@ -318,7 +321,7 @@ export function MobilePaperDetails({
 					</Button>
 				)}
 			</div>
-			<details className="space-y-2 border-border/60 border-t">
+			<details className="space-y-2 border-(--hairline) border-t">
 				<summary className="min-h-11 cursor-pointer py-3 font-medium">
 					{t("library.tag")} ·{" "}
 					{tags.map((tag) => tag.name).join(" · ") || t("shelf.newTag")}

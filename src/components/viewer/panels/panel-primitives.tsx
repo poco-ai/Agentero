@@ -9,7 +9,7 @@ export function PanelCard({
 	return (
 		<div
 			className={cn(
-				"group relative rounded-lg border border-transparent px-3 py-2.5 transition-colors hover:border-border/60 hover:bg-muted/40",
+				"group relative rounded-lg border border-transparent px-3 py-2.5 transition-colors hover:border-(--hairline) hover:bg-muted/40",
 				className,
 			)}
 			{...props}

@@ -579,7 +579,7 @@ function RecommendCard({
 	}, [busy, imported, item.url]);
 
 	return (
-		<div className="group rounded-(--radius-card) bg-card p-3 shadow-raised ring-1 ring-(--hairline-ring) transition-[background-color,box-shadow] duration-(--motion-duration-fast) ease-(--motion-ease-out) hover:bg-muted/25 hover:shadow-overlay">
+		<div className="group rounded-(--radius-card) border border-(--hairline) bg-card p-3 shadow-xs transition-[background-color,border-color,box-shadow] duration-(--motion-duration-fast) ease-(--motion-ease-out) hover:border-border hover:bg-muted/20 hover:shadow-raised">
 			<div className="flex items-start gap-2">
 				<PaperTitle
 					text={item.title}

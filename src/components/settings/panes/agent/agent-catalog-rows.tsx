@@ -202,7 +202,7 @@ function AgentCatalogEntryRow({
 							</Tooltip>
 						) : null}
 					</div>
-					<div className="flex min-w-0 flex-wrap items-center gap-1.5">
+					<div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
 						{entry.isDefault ? (
 							<StatusBadge tone="primary">
 								{t("agent.badges.default")}
@@ -220,28 +220,47 @@ function AgentCatalogEntryRow({
 						)}
 						{/* Layer 2: ACP entrypoint / probe */}
 						{entry.acpBundled ? (
-							<StatusBadge
-								// Provenance, not status: the bundled tier exists in app
-								// resources and only serves when PATH has no adapter.
-								tone="muted"
-								title={t("agent.badges.acpBundledTitle", {
-									version: entry.acpBundledVersion ?? "—",
-								})}
-							>
-								{t("agent.badges.acpBundled")}
-							</StatusBadge>
+							<>
+								<span
+									aria-hidden
+									className="text-caption text-muted-foreground/40"
+								>
+									·
+								</span>
+								<StatusBadge
+									// Provenance, not status: the bundled tier exists in app
+									// resources and only serves when PATH has no adapter.
+									tone="muted"
+									title={t("agent.badges.acpBundledTitle", {
+										version: entry.acpBundledVersion ?? "—",
+									})}
+								>
+									{t("agent.badges.acpBundled")}
+								</StatusBadge>
+							</>
 						) : null}
 						{entry.binaryAvailable &&
 						isDesktopBundledCliPath(entry.resolvedPath) ? (
-							<StatusBadge
-								tone="muted"
-								title={t("agent.badges.desktopBundledTitle", {
-									path: entry.resolvedPath,
-								})}
-							>
-								{t("agent.badges.desktopBundled")}
-							</StatusBadge>
+							<>
+								<span
+									aria-hidden
+									className="text-caption text-muted-foreground/40"
+								>
+									·
+								</span>
+								<StatusBadge
+									tone="muted"
+									title={t("agent.badges.desktopBundledTitle", {
+										path: entry.resolvedPath,
+									})}
+								>
+									{t("agent.badges.desktopBundled")}
+								</StatusBadge>
+							</>
 						) : null}
+						<span aria-hidden className="text-caption text-muted-foreground/40">
+							·
+						</span>
 						{!entry.acpCommandAvailable ? (
 							<StatusBadge
 								tone={entry.binaryAvailable ? "warn" : "muted"}
@@ -661,7 +680,7 @@ export function RemoteAgentCatalogRow({
 						{entry.name}
 					</span>
 				</div>
-				<div className="flex min-w-0 flex-wrap items-center gap-1.5">
+				<div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
 					{entry.binaryAvailable ? (
 						<StatusBadge tone="ok" title={entry.resolvedPath ?? undefined}>
 							{t("agent.badges.agentInstalled")}
@@ -671,6 +690,9 @@ export function RemoteAgentCatalogRow({
 							{t("agent.badges.agentMissing")}
 						</StatusBadge>
 					)}
+					<span aria-hidden className="text-caption text-muted-foreground/40">
+						·
+					</span>
 					{!entry.acpCommandAvailable ? (
 						<StatusBadge
 							tone={entry.binaryAvailable ? "warn" : "muted"}
