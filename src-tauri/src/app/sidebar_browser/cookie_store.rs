@@ -13,11 +13,12 @@ use std::{
 };
 use tauri::{Manager, WebviewWindow};
 
-const SERVICE: &str = "app.agentero.preview-cookies";
+const LEGACY_SERVICE: &str = "app.agentero.preview-cookies";
 const ACCOUNT: &str = "snapshot-key-v1";
 const HEADER: &[u8] = b"AGCOOKIE\x01";
 const CORRUPT: &str =
     "Browser cookie snapshot is damaged or its key has changed; it was not overwritten";
+const MISSING: &str = "Browser cookie key is missing; the encrypted snapshot was not overwritten";
 const KEY_ERROR: &str = "Cannot access the browser cookie key in the system credential store";
 const WRITE_ERROR: &str = "Could not persist encrypted browser cookies";
 
@@ -88,6 +89,7 @@ struct Snapshot {
 
 struct Disk {
     path: PathBuf,
+    service: String,
     // The credential store is only touched once there is a snapshot to protect
     // or new cookies to persist; listing an empty store must not ask for access.
     cipher: Option<SalsaBox>,
@@ -126,8 +128,48 @@ fn decrypt(cipher: &SalsaBox, bytes: &[u8]) -> Result<Snapshot, String> {
     Ok(snapshot)
 }
 
+fn read_key(service: &str) -> Result<Option<SecretKey>, String> {
+    let entry = keyring::Entry::new(service, ACCOUNT).map_err(|_| KEY_ERROR)?;
+    match entry.get_password() {
+        Ok(key) => {
+            let bytes: [u8; 32] = hex::decode(key)
+                .map_err(|_| KEY_ERROR)?
+                .try_into()
+                .map_err(|_| KEY_ERROR)?;
+            Ok(Some(SecretKey::from(bytes)))
+        }
+        Err(keyring::Error::NoEntry) => Ok(None),
+        Err(_) => Err(KEY_ERROR.into()),
+    }
+}
+
+fn write_key(service: &str, key: &SecretKey) -> Result<(), String> {
+    keyring::Entry::new(service, ACCOUNT)
+        .and_then(|entry| entry.set_password(&hex::encode(key.to_bytes())))
+        .map_err(|_| KEY_ERROR.into())
+}
+
+fn restore(service: &str, bytes: &[u8]) -> Result<(SalsaBox, Snapshot), String> {
+    let scoped = read_key(service)?;
+    let migrate = scoped.is_none();
+    let key = match scoped {
+        Some(key) => key,
+        None => read_key(LEGACY_SERVICE)?.ok_or(MISSING)?,
+    };
+    let cipher = SalsaBox::new(&key.public_key(), &key);
+    let snapshot = decrypt(&cipher, bytes)?;
+    // Only adopt a legacy key after this profile's snapshot authenticated.
+    // Other builds may still depend on the original credential.
+    if migrate {
+        write_key(service, &key)?;
+    }
+    Ok((cipher, snapshot))
+}
+
 impl Store {
     pub async fn load(window: &WebviewWindow) -> Result<Self, String> {
+        // Tauri isolates app_data_dir by identifier. Keep the key in the same scope.
+        let service = format!("{LEGACY_SERVICE}.{}", window.config().identifier);
         let path = window
             .path()
             .app_data_dir()
@@ -150,23 +192,7 @@ impl Store {
             };
             let (cipher, snapshot) = match bytes {
                 Some(bytes) => {
-                    let entry = keyring::Entry::new(SERVICE, ACCOUNT).map_err(|_| KEY_ERROR)?;
-                    let key = match entry.get_password() {
-                        Ok(key) => {
-                            let bytes: [u8; 32] = hex::decode(key)
-                                .map_err(|_| KEY_ERROR)?
-                                .try_into()
-                                .map_err(|_| KEY_ERROR)?;
-                            SecretKey::from(bytes)
-                        }
-                        Err(keyring::Error::NoEntry) => return Err(
-                            "Browser cookie key is missing; the encrypted snapshot was not overwritten"
-                                .into(),
-                        ),
-                        Err(_) => return Err(KEY_ERROR.into()),
-                    };
-                    let cipher = SalsaBox::new(&key.public_key(), &key);
-                    let snapshot = decrypt(&cipher, &bytes)?;
+                    let (cipher, snapshot) = restore(&service, &bytes)?;
                     (Some(cipher), snapshot)
                 }
                 None => (None, Snapshot::default()),
@@ -174,6 +200,7 @@ impl Store {
             Ok(Self {
                 disk: Arc::new(Disk {
                     path,
+                    service,
                     cipher,
                 }),
                 snapshot,
@@ -263,18 +290,24 @@ impl Store {
         if self.disk.cipher.is_none() {
             // First real save: create the snapshot key only now, so browsing,
             // importing or opening settings without cookies never touches it.
-            let key = tauri::async_runtime::spawn_blocking(|| {
-                let entry = keyring::Entry::new(SERVICE, ACCOUNT).map_err(|_| KEY_ERROR)?;
+            let disk = self.disk.clone();
+            let key = tauri::async_runtime::spawn_blocking(move || {
+                if let Some(key) = read_key(&disk.service)? {
+                    return Ok(key);
+                }
+                // Never create a replacement key if a snapshot appeared since load.
+                if disk.path.try_exists().map_err(|_| WRITE_ERROR)? {
+                    return Err(MISSING.to_owned());
+                }
                 let key = SecretKey::generate(&mut OsRng);
-                entry
-                    .set_password(&hex::encode(key.to_bytes()))
-                    .map_err(|_| KEY_ERROR)?;
-                Ok::<_, String>(key)
+                write_key(&disk.service, &key)?;
+                Ok(key)
             })
             .await
             .map_err(|_| KEY_ERROR.to_owned())??;
             self.disk = Arc::new(Disk {
                 path: self.disk.path.clone(),
+                service: self.disk.service.clone(),
                 cipher: Some(SalsaBox::new(&key.public_key(), &key)),
             });
         }
@@ -362,6 +395,7 @@ pub(super) fn test_encrypted_roundtrip() {
     let mut store = Store {
         disk: Arc::new(Disk {
             path: PathBuf::new(),
+            service: String::new(),
             cipher: Some(cipher),
         }),
         snapshot: restored,
