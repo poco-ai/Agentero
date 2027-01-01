@@ -1,0 +1,29 @@
+src/lib/markdown/export/run-export.ts
+  s_68a6159c574443::t_1c08f7ea662060 18,116-117
+src/lib/pdf/system-font-fallback.ts
+  s_68a6159c574443::t_1c08f7ea662060 5,95-97
+src/lib/platform/system-font.ts
+  s_68a6159c574443::t_1c08f7ea662060 1-15
+src-tauri/src/features/pdf/export/commands.rs
+  s_68a6159c574443::t_1054a713515233 4,11-14
+src-tauri/src/features/pdf/export/mod.rs
+  s_68a6159c574443::t_d0b900cdc57a72 146,169
+src/generated/bindings.ts
+  s_68a6159c574443::t_a7971ee77d5128 861
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "c3c1f00aba29c3e2c466da99f2d9d2c1bdafc15c",
+  "prompts": {},
+  "sessions": {
+    "s_68a6159c574443": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2ccac-32eb-75d3-9a12-b45af132150a",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": null
+    }
+  }
+}
