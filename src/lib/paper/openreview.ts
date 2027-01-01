@@ -1,4 +1,3 @@
-import type { TFunction } from "i18next";
 import type { OpenReviewKind, OpenReviewNote } from "@/generated/bindings";
 
 const order: Record<OpenReviewKind, number> = {
@@ -15,32 +14,6 @@ export type ReviewThread = {
 	replies: OpenReviewNote[];
 	reviewNumber?: number;
 };
-
-export function openReviewSpeaker(
-	note: OpenReviewNote,
-	t: TFunction<"sidebar", "paperInfo.reviews">,
-	reviewNumber?: number,
-) {
-	if (note.kind === "authorResponse") return t("author");
-	if (note.kind === "review" || note.kind === "reviewerComment") {
-		const number = note.kind === "review" ? reviewNumber : note.reviewerNumber;
-		return number ? t("reviewer", { number }) : t("reviewerComment");
-	}
-	return t(note.kind);
-}
-
-export const REVIEW_BODY_FIELDS = [
-	"summary",
-	"strengths",
-	"weaknesses",
-	"questions",
-] as const;
-export const REVIEW_FIELDS = [
-	"rating",
-	"confidence",
-	"decision",
-	...REVIEW_BODY_FIELDS,
-] as const;
 
 /** Keep the original discussion order under each review. General responses
  * and replies with no visible parent stay separate from the reviewers. */
