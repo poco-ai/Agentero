@@ -50,6 +50,7 @@ import {
 import {
 	bboxToPageRect,
 	locateSelectionGlyphs,
+	readSelectionGlyphs,
 	type TranslationPagePick,
 	type TranslationSelection,
 	translationHitsFromRange,
@@ -152,26 +153,8 @@ export async function locatePages(
 		let glyphs: { text: string; rect: Rect }[] = [];
 		if (engine && doc && picks.some((pick) => !pick.glyphRects?.length)) {
 			try {
-				const raw = await engine.getPageGlyphs(doc, page).toPromise();
+				glyphs = await readSelectionGlyphs(engine, doc, pageIndex, generation);
 				if (!generation()) return null;
-				const text = await engine
-					.getTextSlices(
-						doc,
-						raw.map((_, charIndex) => ({
-							pageIndex,
-							charIndex,
-							charCount: 1,
-							rawCharacters: true,
-						})),
-					)
-					.toPromise();
-				glyphs = raw.map((glyph, index) => ({
-					text: text[index] ?? "",
-					rect: {
-						origin: glyph.tightOrigin ?? glyph.origin,
-						size: glyph.tightSize ?? glyph.size,
-					},
-				}));
 			} catch {
 				glyphs = [];
 			}

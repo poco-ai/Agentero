@@ -1,50 +1,131 @@
-/**
- * Overview tab of the right-side Swarm panel (modeled after Antigravity's
- * live Swarm Overview):
- * - GOAL card (title + goal + optional final summary)
- * - Live `Running N` card (only while workers are actively working/waiting)
- * - Collapsible `X of Y tasks done` bar with multi-segment circular progress
- *   ring, waiting/open counts, and expandable task checklist
- * - `Threads` section with status labels (`Moving`/`Done`/`Not started`),
- *   progress bars, and live `Now ...` current activity line
- * - `The team` section with Coordinator card + compact horizontal `All` and
- *   worker avatar tile strip
- */
-
 import {
-	ChevronDown,
+	ArrowLeft,
+	ArrowRight,
+	ArrowUpRight,
+	Check,
+	ChevronLeft,
 	ChevronRight,
 	Circle,
 	CircleAlert,
 	CircleCheck,
-	LoaderCircle,
+	Clipboard,
+	Clock,
+	FileText,
+	ListFilter,
+	MessageSquarePlus,
+	MessageSquareText,
+	RotateCcw,
+	ScanEye,
+	TextSelect,
+	Users,
 } from "lucide-react";
-import { memo, useMemo, useState } from "react";
+import {
+	memo,
+	useEffect,
+	useLayoutEffect,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
 import { useTranslation } from "react-i18next";
-import { AgentLogo } from "@/components/agent/agent-logo";
 import {
 	deriveSwarmThreads,
 	getMemberLatestSnippet,
-	SwarmHiveIcon,
-	SwarmMemberAvatar,
-	type SwarmThreadState,
-	type SwarmThreadSummary,
+	SwarmMemberStatusDot,
 } from "@/components/agent/swarm/swarm-primitives";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import {
-	Tooltip,
-	TooltipContent,
-	TooltipTrigger,
-} from "@/components/ui/tooltip";
+	Attachment,
+	AttachmentAction,
+	AttachmentActions,
+	AttachmentContent,
+	AttachmentDescription,
+	AttachmentMedia,
+	AttachmentTitle,
+	AttachmentTrigger,
+} from "@/components/ui/attachment";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import {
-	extractPostHeadline,
-	isActiveSwarmStatus,
+	CodeBlock,
+	CodeBlockContent,
+	CodeBlockFooter,
+	CodeBlockHeader,
+	CodeBlockLine,
+	CodeBlockTitle,
+} from "@/components/ui/code-block";
+import {
+	Empty,
+	EmptyHeader,
+	EmptyMedia,
+	EmptyTitle,
+} from "@/components/ui/empty";
+import { Input } from "@/components/ui/input";
+import { Marker, MarkerContent } from "@/components/ui/marker";
+import {
+	Message,
+	MessageContent,
+	MessageFooter,
+} from "@/components/ui/message";
+import { Progress } from "@/components/ui/progress";
+import { Spinner } from "@/components/ui/spinner";
+import { Textarea } from "@/components/ui/textarea";
+import {
+	Trace,
+	TraceCollapsible,
+	TraceCollapsibleContent,
+	TraceCollapsibleTrigger,
+	TraceDescription,
+	TraceIcon,
+	TraceLine,
+	TraceTitle,
+} from "@/components/ui/trace";
+import {
+	canRecheck,
+	isPaperReview,
+	type ReviewDecision,
+	type ReviewFinding,
+	reviewLedger,
+	reviewPostText,
+	reviewQueue,
+	reviewQuote,
+} from "@/lib/agent/paper-review";
+import { swarmStore } from "@/lib/agent/swarm-store";
+import {
 	isSwarmMemberActive,
-	type SwarmMemberSnapshot,
+	isTerminalSwarmStatus,
+	parsePostSemanticTag,
 	type SwarmMemberStreamState,
 	type SwarmSnapshot,
 	swarmMemberStreamKey,
 } from "@/lib/agent/swarm-types";
+import { basenameOf } from "@/lib/core/path";
 import { cn } from "@/lib/core/utils";
+import { copyTextToClipboard } from "@/lib/platform/clipboard";
+import {
+	errorMessage,
+	notifyAction,
+	notifyError,
+	notifySuccess,
+} from "@/lib/platform/notify";
+import { diffCjkInline } from "@/lib/review/cjk-diff";
+import { DIFF_TONES } from "@/lib/ui/diff-tokens";
+import { joinVaultPath } from "@/lib/vault/path";
+import {
+	decideReview,
+	preparePaperReview,
+	recheckReview,
+	reviewLedgerText,
+	reviewPosition,
+	reviewStatus,
+} from "@/lib/workspace/agent/paper-review";
+import {
+	inspectReviewEvidence,
+	previewReviewEvidence,
+	type ReviewLocation,
+	reviewSelection,
+	watchReviewLocations,
+} from "@/lib/workspace/agent/review-source";
 
 export type SwarmOverviewTabProps = {
 	swarm: SwarmSnapshot;
@@ -54,156 +135,10 @@ export type SwarmOverviewTabProps = {
 	className?: string;
 };
 
-function threadDotClass(state: SwarmThreadState): string {
-	switch (state) {
-		case "done":
-			return "bg-success";
-		case "working":
-			return "bg-foreground/75";
-		case "failing":
-			return "bg-destructive";
-		case "waiting":
-			return "bg-warning";
-		default:
-			return "bg-muted-foreground/45";
-	}
-}
-
-function threadBarClass(state: SwarmThreadState): {
-	widthClass: string;
-	colorClass: string;
-} {
-	switch (state) {
-		case "done":
-			return { widthClass: "w-full", colorClass: "bg-success" };
-		case "working":
-			return { widthClass: "w-3/5", colorClass: "bg-foreground/70" };
-		case "failing":
-			return { widthClass: "w-full", colorClass: "bg-destructive" };
-		case "waiting":
-			return { widthClass: "w-1/4", colorClass: "bg-warning" };
-		default:
-			return { widthClass: "w-1/6", colorClass: "bg-muted-foreground/35" };
-	}
-}
-
-function memberTileDotClass(member: SwarmMemberSnapshot): string {
-	switch (member.status) {
-		case "running":
-		case "starting":
-			return "bg-success";
-		case "awaiting-permission":
-			return "bg-warning";
-		case "failing":
-			return "bg-destructive";
-		case "idle":
-			return "bg-success/75";
-		default:
-			return "bg-muted-foreground/40";
-	}
-}
-
-/** Multi-segment circular progress ring matching Antigravity's tasks-done bar. */
-function TaskProgressRing({
-	done,
-	active,
-	waiting,
-	total,
-}: {
-	done: number;
-	active: number;
-	waiting: number;
-	total: number;
-}) {
-	if (total <= 0) {
-		return (
-			<Circle
-				className="size-4 shrink-0 text-muted-foreground/55"
-				aria-hidden
-			/>
-		);
-	}
-	if (done >= total) {
-		return <CircleCheck className="size-4 shrink-0 text-success" aria-hidden />;
-	}
-
-	const donePct = (done / total) * 100;
-	const activePct = (active / total) * 100;
-	const waitingPct = (waiting / total) * 100;
-
-	return (
-		<svg viewBox="0 0 20 20" className="size-4 shrink-0 -rotate-90" aria-hidden>
-			<title>{`${done}/${total}`}</title>
-			<circle
-				cx="10"
-				cy="10"
-				r="7"
-				fill="none"
-				strokeWidth="2.2"
-				className="stroke-foreground/15"
-			/>
-			{donePct > 0 ? (
-				<circle
-					cx="10"
-					cy="10"
-					r="7"
-					fill="none"
-					strokeWidth="2.2"
-					strokeLinecap="round"
-					pathLength={100}
-					strokeDasharray={`${donePct} ${100 - donePct}`}
-					strokeDashoffset={0}
-					className="stroke-success"
-				/>
-			) : null}
-			{activePct > 0 ? (
-				<circle
-					cx="10"
-					cy="10"
-					r="7"
-					fill="none"
-					strokeWidth="2.2"
-					strokeLinecap="round"
-					pathLength={100}
-					strokeDasharray={`${activePct} ${100 - activePct}`}
-					strokeDashoffset={-donePct}
-					className="stroke-foreground/75"
-				/>
-			) : null}
-			{waitingPct > 0 ? (
-				<circle
-					cx="10"
-					cy="10"
-					r="7"
-					fill="none"
-					strokeWidth="2.2"
-					strokeLinecap="round"
-					pathLength={100}
-					strokeDasharray={`${waitingPct} ${100 - waitingPct}`}
-					strokeDashoffset={-(donePct + activePct)}
-					className="stroke-warning"
-				/>
-			) : null}
-		</svg>
-	);
-}
-
-/** Resolve live current step text for an actively working thread/member. */
-function getLiveNowSnippet(
-	thread: SwarmThreadSummary,
-	stream: SwarmMemberStreamState | undefined,
-): string | null {
-	if (stream?.activeToolTitle?.trim()) return stream.activeToolTitle.trim();
-	if (stream?.text.trim()) {
-		const head = extractPostHeadline(stream.text).headline;
-		if (head && head !== thread.description) return head;
-	}
-	if (stream?.reasoning.trim()) {
-		const head = extractPostHeadline(stream.reasoning).headline;
-		if (head && head !== thread.description) return head;
-	}
-	return null;
-}
+const reviewPanel =
+	"flex min-h-0 min-w-0 flex-1 flex-col text-[13px] leading-relaxed [overflow-wrap:anywhere]";
+const scrollArea =
+	"agentero-scroll flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain p-3 *:shrink-0";
 
 export const SwarmOverviewTab = memo(function SwarmOverviewTab({
 	swarm,
@@ -213,515 +148,1067 @@ export const SwarmOverviewTab = memo(function SwarmOverviewTab({
 	className,
 }: SwarmOverviewTabProps) {
 	const { t } = useTranslation("agent");
-	const [tasksOpen, setTasksOpen] = useState(false);
-
+	const review = isPaperReview(swarm);
+	const ledger = useMemo(() => reviewLedger(swarm), [swarm]);
 	const threads = useMemo(() => deriveSwarmThreads(swarm), [swarm]);
-	const doneCount = useMemo(
-		() => threads.filter((item) => item.done).length,
-		[threads],
+	const [busy, setBusy] = useState(false);
+	const [locations, setLocations] = useState<
+		Record<string, ReviewLocation | null>
+	>({});
+	const [selected, setSelected] = useState<string | null>(null);
+	const [notes, setNotes] = useState<Record<string, string>>({});
+	const [revisions, setRevisions] = useState<Record<string, string>>({});
+	const [onlyOpen, setOnlyOpen] = useState(false);
+	const back = useRef<HTMLButtonElement>(null);
+	const list = useRef<HTMLDivElement>(null);
+	const lastOpened = useRef<string | null>(null);
+	const moveFocus = useRef(false);
+	const [pinned, setPinned] = useState<string[]>([]);
+	const running = swarm.status === "running";
+	const terminal = isTerminalSwarmStatus(swarm.status);
+	const items = ledger?.findings ?? [];
+	const { remaining, verifiedCount, decidedCount, next } = reviewQueue(
+		items,
+		locations,
+		selected,
 	);
-	const runningThreads = useMemo(
-		() =>
-			threads.filter(
-				(item) =>
-					!item.done &&
-					(isSwarmMemberActive(item.member.status) ||
-						item.member.status === "awaiting-permission"),
-			),
-		[threads],
-	);
-	const waitingCount = useMemo(
-		() =>
-			threads.filter(
-				(item) => !item.done && item.member.status === "awaiting-permission",
-			).length,
-		[threads],
-	);
-	const activeWorkingCount = runningThreads.length - waitingCount;
-	const totalCount = threads.length;
-	const openThreadsCount = Math.max(0, totalCount - doneCount);
-	const isLive = isActiveSwarmStatus(swarm.status);
-
-	const coordinator = useMemo(
-		() => swarm.members.find((m) => m.isCoordinator) ?? null,
-		[swarm.members],
-	);
-	const workers = useMemo(() => {
-		const list = swarm.members.filter((m) => !m.isCoordinator);
-		return [...list].sort((a, b) => {
-			const aRetired = a.status === "stopped" ? 1 : 0;
-			const bRetired = b.status === "stopped" ? 1 : 0;
-			if (aRetired !== bRetired) return aRetired - bRetired;
-			return a.name.localeCompare(b.name);
-		});
-	}, [swarm.members]);
-
-	const goalHeadline = useMemo(() => {
-		const trimmedTitle = swarm.title.trim();
-		if (trimmedTitle) return trimmedTitle;
-		return extractPostHeadline(swarm.goal).headline || t("swarm.title");
-	}, [swarm.goal, swarm.title, t]);
-
-	const showGoalSubtitle =
-		swarm.goal.trim().length > 0 && swarm.goal.trim() !== goalHeadline;
-
-	const coordinatorSnippet = useMemo(() => {
-		if (!coordinator) return "";
-		const stream =
-			streams[swarmMemberStreamKey(swarm.swarmId, coordinator.name)];
-		return getMemberLatestSnippet(coordinator, swarm.posts, stream);
-	}, [coordinator, streams, swarm.posts, swarm.swarmId]);
-
-	const threadStatusLabel = (thread: SwarmThreadSummary): string => {
-		if (thread.done) return t("swarm.status.done");
-		if (thread.state === "failing") return t("swarm.overview.stateFailed");
-		if (thread.member.status === "awaiting-permission") {
-			return t("swarm.overview.stateWaiting");
+	const decided = t("paperReview.decided", {
+		done: decidedCount,
+		total: items.length,
+	});
+	const detail = useRef<HTMLDivElement>(null);
+	const item = items.find((f) => f.id === selected);
+	// A fresh verdict must not pull the current item out from under the author.
+	const hasFilter = onlyOpen && remaining.length > 0;
+	const shown = hasFilter
+		? items.filter((f) => remaining.includes(f) || f === item)
+		: items;
+	const active = item ? shown.indexOf(item) : -1;
+	const openItem = (target?: ReviewFinding) => {
+		if (target) {
+			lastOpened.current = target.id;
+			if (locations[target.id]) {
+				try {
+					previewReviewEvidence(swarm, target);
+				} catch (error) {
+					notifyError(t("paperReview.changed"), {
+						description: errorMessage(error),
+					});
+				}
+			}
 		}
-		if (thread.state === "working") return t("swarm.overview.stateMoving");
-		if (thread.member.turns === 0) return t("swarm.overview.stateNotStarted");
-		return t(`swarm.memberStatus.${thread.member.status}`);
+		moveFocus.current = true;
+		setSelected(target?.id ?? null);
 	};
+	useLayoutEffect(() => {
+		if (busy || !moveFocus.current) return;
+		moveFocus.current = false;
+		if (selected) back.current?.focus({ preventScroll: true });
+		else {
+			const rows = list.current;
+			const row =
+				rows?.querySelector<HTMLButtonElement>(
+					`[data-finding="${lastOpened.current}"]`,
+				) ?? rows?.querySelector<HTMLButtonElement>("[data-finding]");
+			row?.focus({ preventScroll: true });
+			row?.scrollIntoView({ block: "nearest" });
+		}
+	}, [selected, busy]);
+	const passageInput = useRef<HTMLTextAreaElement>(null);
+	const editing = !!item && revisions[item.id] !== undefined;
+	useLayoutEffect(() => {
+		if (editing && !busy) passageInput.current?.focus();
+	}, [editing, busy]);
+	const status = item?.status;
+	// Return to the evidence after deciding, or the verdict after a check.
+	useLayoutEffect(() => {
+		if (status) detail.current?.scrollTo({ top: 0 });
+	}, [status]);
+	const workersDone = threads.filter((thread) => thread.done).length;
+	const root = swarm.sourcePaths?.[0];
+	const vault = swarm.vaultPath;
+	const board = () => swarmStore.getState().setSidePaneTab("board");
+	const act = async (work: () => Promise<unknown>) => {
+		if (busy) return;
+		setBusy(true);
+		try {
+			await work();
+		} catch (error) {
+			notifyError(t("paperReview.operationError"), {
+				description: errorMessage(error),
+			});
+		} finally {
+			setBusy(false);
+		}
+	};
+	useEffect(() => {
+		if (!ledger?.findings.length) return;
+		return watchReviewLocations(swarm, ledger.findings, setLocations);
+	}, [swarm, ledger]);
 
-	return (
-		<div
-			className={cn(
-				"agentero-scroll min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain px-3.5 py-3",
-				className,
-			)}
-		>
-			<div className="flex min-w-0 flex-col gap-3.5 pb-2">
-				{/* GOAL Card */}
-				<section
-					aria-label={t("swarm.overview.goal")}
-					className="min-w-0 rounded-xl border border-foreground/[0.08] bg-background/65 p-3.5 dark:bg-card/55"
-				>
-					<div className="text-[10px] font-semibold tracking-[0.07em] text-muted-foreground/80 uppercase">
-						{t("swarm.overview.goal")}
-					</div>
-					<h3 className="mt-1 break-words text-sm font-semibold tracking-[-0.012em] text-foreground [overflow-wrap:anywhere]">
-						{goalHeadline}
-					</h3>
-					{showGoalSubtitle ? (
-						<p className="mt-1 line-clamp-3 break-words text-xs leading-relaxed text-muted-foreground [overflow-wrap:anywhere]">
-							{swarm.goal}
-						</p>
-					) : null}
-				</section>
-
-				{/* Live Running Card (shown while workers are actively running or awaiting approval) */}
-				{runningThreads.length > 0 ? (
-					<section
-						aria-label={t("swarm.overview.running")}
-						className="min-w-0 overflow-hidden rounded-xl border border-foreground/[0.08] bg-background/60 dark:bg-card/50"
+	const team = (
+		<Trace className="gap-1">
+			{swarm.members.map((member) => {
+				const stream =
+					streams[swarmMemberStreamKey(swarm.swarmId, member.name)];
+				const snippet = review
+					? null
+					: getMemberLatestSnippet(member, swarm.posts, stream);
+				const active = isSwarmMemberActive(member.status);
+				const thread = threads.find((row) => row.memberName === member.name);
+				const description =
+					member.lastError || snippet || (!review && thread?.description);
+				return (
+					<Button
+						key={member.name}
+						variant="ghost"
+						className="h-auto w-full min-w-0 flex-col items-start gap-1 px-1.5 py-1.5 font-normal"
+						onClick={() => onSelectMember(member.name)}
 					>
-						<div className="flex items-center gap-2 border-b border-foreground/[0.06] px-3.5 py-2.5">
-							<span className="relative flex size-2.5 shrink-0 items-center justify-center">
-								<span className="absolute size-2.5 animate-ping rounded-full bg-foreground/25 motion-reduce:hidden" />
-								<span className="relative size-1.5 rounded-full bg-foreground/80" />
+						<TraceLine
+							className="w-full text-xs"
+							status={
+								member.lastError ? "error" : active ? "running" : undefined
+							}
+						>
+							<TraceIcon>
+								{thread?.done ? (
+									<CircleCheck className="text-success" />
+								) : (
+									<SwarmMemberStatusDot status={member.status} />
+								)}
+							</TraceIcon>
+							<TraceTitle className="font-medium text-foreground">
+								{member.isCoordinator
+									? t("swarm.members.coordinator")
+									: member.name}
+							</TraceTitle>
+							<TraceDescription className="ml-auto max-w-[45%] truncate">
+								{review
+									? thread?.done
+										? t("paperReview.reportReady")
+										: t(`swarm.memberStatus.${member.status}`)
+									: member.roleName && !member.isCoordinator
+										? member.roleName
+										: member.agentName}
+							</TraceDescription>
+						</TraceLine>
+						{description && (
+							<span className="line-clamp-2 w-full pl-6 text-left text-xs font-normal whitespace-normal text-muted-foreground [overflow-wrap:anywhere]">
+								{description}
 							</span>
-							<span className="text-xs font-semibold text-foreground">
-								{t("swarm.overview.running")}
-							</span>
-							<span className="text-caption tabular-nums text-muted-foreground">
-								{runningThreads.length}
-							</span>
-						</div>
+						)}
+					</Button>
+				);
+			})}
+		</Trace>
+	);
 
-						<div className="divide-y divide-foreground/[0.06]">
-							{runningThreads.map((thread) => {
-								const stream =
-									streams[
-										swarmMemberStreamKey(swarm.swarmId, thread.memberName)
-									];
-								const isAwaitingPermission =
-									thread.member.status === "awaiting-permission";
-								const liveLine =
-									getLiveNowSnippet(thread, stream) ||
-									getMemberLatestSnippet(thread.member, swarm.posts, stream);
+	if (!review)
+		return (
+			<div className={cn(reviewPanel, scrollArea, className)}>
+				<Marker variant="border">
+					<MarkerContent className="text-xs">
+						{t("swarm.overview.goal")}
+					</MarkerContent>
+				</Marker>
+				<p className="whitespace-pre-wrap">{swarm.goal}</p>
+				{swarm.summary && (
+					<Message>
+						<MessageContent className="whitespace-pre-wrap text-[13px]">
+							{swarm.summary}
+						</MessageContent>
+					</Message>
+				)}
+				<Marker variant="border">
+					<MarkerContent className="text-xs">
+						{threads.length
+							? t("swarm.overview.tasksDone", {
+									done: workersDone,
+									total: threads.length,
+								})
+							: t("swarm.overview.team")}
+					</MarkerContent>
+					<Button
+						variant="ghost"
+						size="icon-xs"
+						className="ml-auto"
+						onClick={onViewAllMembers}
+						aria-label={t("swarm.overview.allMembers")}
+					>
+						<Users />
+					</Button>
+				</Marker>
+				{team}
+				{!threads.length && running && (
+					<p className="text-xs text-muted-foreground">
+						{t("swarm.overview.planning")}
+					</p>
+				)}
+			</div>
+		);
 
-								return (
-									<button
-										key={thread.memberName}
-										type="button"
-										onClick={() => onSelectMember(thread.memberName)}
-										className="apple-press apple-press-soft flex w-full min-w-0 flex-col gap-1 px-3.5 py-2.5 text-left transition-colors hover:bg-foreground/[0.03] outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring"
-									>
-										<div className="flex w-full min-w-0 items-center justify-between gap-2">
-											<div className="flex min-w-0 flex-1 items-center gap-2">
-												{isAwaitingPermission ? (
-													<CircleAlert
-														className="size-3.5 shrink-0 text-warning"
-														aria-hidden
-													/>
-												) : (
-													<LoaderCircle
-														className="size-3.5 shrink-0 animate-spin text-muted-foreground"
-														aria-hidden
-													/>
-												)}
-												<span className="min-w-0 truncate text-xs font-semibold text-foreground">
-													{thread.title}
-												</span>
-												{isAwaitingPermission ? (
-													<span className="shrink-0 rounded-full bg-warning/12 px-1.5 py-0.5 text-[10px] font-medium text-warning">
-														{t("swarm.overview.stateWaiting")}
-													</span>
-												) : null}
-											</div>
+	const restart = !running && root && vault && (
+		<Button
+			size="sm"
+			variant="ghost"
+			className="text-muted-foreground"
+			onClick={() =>
+				void preparePaperReview({ path: joinVaultPath(vault, root) })
+			}
+		>
+			<ScanEye />
+			{t("paperReview.restart")}
+		</Button>
+	);
+	const fileName = root && basenameOf(root);
+	if (!ledger) {
+		const latest = swarm.posts
+			.slice()
+			.reverse()
+			.find((p) => p.from === "coordinator" && p.to.includes("user"));
+		const reading = threads.length > 0;
+		const synthesizing = reading && workersDone === threads.length;
+		return (
+			<div className={cn(reviewPanel, scrollArea, className)}>
+				<Attachment className="w-full flex-nowrap" size="sm">
+					<AttachmentMedia>
+						<FileText />
+					</AttachmentMedia>
+					<AttachmentContent>
+						<AttachmentTitle title={root}>{fileName}</AttachmentTitle>
+						<AttachmentDescription>
+							{t("paperReview.simulation")}
+						</AttachmentDescription>
+					</AttachmentContent>
+				</Attachment>
+				<Trace className="gap-3 py-1">
+					{(["plan", "readers", "synthesis"] as const).map((phase, i) => {
+						const step = synthesizing ? 2 : reading ? 1 : 0;
+						const activeStep = running && i === step;
+						return (
+							<TraceLine
+								key={phase}
+								status={
+									activeStep ? "running" : i > step ? "pending" : undefined
+								}
+								className="w-full"
+							>
+								<TraceIcon>
+									{i < step ? (
+										<CircleCheck className="text-success" />
+									) : activeStep ? (
+										<Spinner />
+									) : (
+										<Circle />
+									)}
+								</TraceIcon>
+								<TraceTitle
+									className={cn(activeStep && "font-medium text-foreground")}
+								>
+									{t(`paperReview.${phase}`)}
+								</TraceTitle>
+								{i === 1 && reading && (
+									<TraceDescription className="ml-auto text-xs">
+										{workersDone} / {threads.length}
+									</TraceDescription>
+								)}
+							</TraceLine>
+						);
+					})}
+				</Trace>
+				{running ? (
+					<p className="text-xs text-muted-foreground">
+						{t("paperReview.keepWorking")}
+					</p>
+				) : (
+					<Alert>
+						<CircleAlert />
+						<AlertDescription className="text-xs">
+							{t("paperReview.missing")}
+						</AlertDescription>
+						{latest?.content && (
+							<p className="col-start-2 line-clamp-4 text-xs">
+								{reviewPostText(latest)}
+							</p>
+						)}
+						<MessageFooter className="col-start-2 mt-2 flex-wrap gap-1 px-0">
+							{!terminal && (
+								<Button
+									size="sm"
+									disabled={busy}
+									onClick={() =>
+										void act(() =>
+											swarmStore
+												.getState()
+												.sendMessage(
+													swarm.swarmId,
+													t("paperReview.retryPrompt"),
+												),
+										)
+									}
+								>
+									{t("paperReview.retry")}
+								</Button>
+							)}
+							<Button size="sm" variant="outline" onClick={board}>
+								{t("paperReview.openBoard")}
+							</Button>
+						</MessageFooter>
+					</Alert>
+				)}
+				<Marker variant="border">
+					<MarkerContent className="text-xs">
+						{t("swarm.overview.team")}
+					</MarkerContent>
+				</Marker>
+				{team}
+				{restart}
+			</div>
+		);
+	}
 
-											<span className="inline-flex max-w-32 shrink-0 items-center gap-1 rounded-full bg-foreground/[0.06] px-2 py-0.5 text-[11px] font-medium text-foreground/85">
-												<AgentLogo
-													template={thread.member.agentTemplate}
-													plain
-													className="size-3 shrink-0"
-													iconClassName="size-3"
-												/>
-												<span className="min-w-0 truncate">
-													{thread.memberName}
-												</span>
-											</span>
-										</div>
-
-										{liveLine ? (
-											<p className="min-w-0 truncate pl-5.5 text-caption text-muted-foreground">
-												{liveLine}
-											</p>
-										) : null}
-									</button>
-								);
-							})}
-						</div>
-					</section>
-				) : null}
-
-				{/* Collapsible Tasks Progress Bar with Multi-Segment Circular Ring */}
-				<div className="min-w-0 overflow-hidden rounded-xl border border-foreground/[0.08] bg-background/55 dark:bg-card/45">
-					<button
-						type="button"
-						disabled={totalCount === 0}
-						aria-expanded={totalCount > 0 ? tasksOpen : undefined}
-						onClick={() => {
-							if (totalCount > 0) setTasksOpen((v) => !v);
-						}}
+	const meta = (finding: ReviewFinding) => {
+		const location = locations[finding.id];
+		const resolved =
+			finding.status === "resolved" && location && !location.stale;
+		return (
+			<span className="flex w-full min-w-0 flex-wrap items-center gap-1.5 text-xs font-normal text-muted-foreground">
+				<span className="font-mono font-medium tabular-nums">{finding.id}</span>
+				<Badge
+					shape="chip"
+					variant={
+						finding.severity === "blocking" && !resolved
+							? "destructive"
+							: "secondary"
+					}
+					className={cn(
+						"text-[11px]",
+						finding.severity === "major" &&
+							!resolved &&
+							DIFF_TONES.modified.badge,
+					)}
+				>
+					{t(`paperReview.${finding.severity}`)}
+				</Badge>
+				{!item && (
+					<span
 						className={cn(
-							"flex w-full min-w-0 items-center justify-between gap-2 px-3.5 py-2.5 text-left transition-colors outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring",
-							totalCount > 0
-								? "apple-press apple-press-soft hover:bg-foreground/[0.03]"
-								: "cursor-default",
+							"truncate tabular-nums",
+							location === null && "text-warning",
 						)}
 					>
-						<div className="flex min-w-0 flex-1 items-center gap-2">
-							{totalCount === 0 && isLive ? (
-								<LoaderCircle
-									className="size-3.5 shrink-0 animate-spin text-muted-foreground"
-									aria-hidden
-								/>
-							) : (
-								<TaskProgressRing
-									done={doneCount}
-									active={activeWorkingCount}
-									waiting={waitingCount}
-									total={totalCount}
-								/>
-							)}
-							<span className="min-w-0 truncate text-xs font-medium tabular-nums text-foreground">
-								{totalCount === 0
-									? t("swarm.overview.planning")
-									: t("swarm.overview.tasksDone", {
-											done: doneCount,
-											total: totalCount,
-										})}
-							</span>
-						</div>
-
-						<div className="flex shrink-0 items-center gap-2 text-caption tabular-nums text-muted-foreground">
-							{waitingCount > 0 ? (
-								<span className="inline-flex items-center gap-1 text-warning">
-									<span
-										aria-hidden
-										className="size-1.5 rounded-full bg-warning"
-									/>
-									<span>
-										{t("swarm.overview.waitingCount", { count: waitingCount })}
-									</span>
-								</span>
-							) : null}
-							{openThreadsCount > 0 ? (
-								<span className="whitespace-nowrap">
-									{t("swarm.overview.threadsOpen", {
-										count: openThreadsCount,
-									})}
-								</span>
-							) : null}
-							{totalCount > 0 ? (
-								<ChevronDown
-									className={cn(
-										"size-3.5 shrink-0 text-muted-foreground transition-transform duration-150 motion-reduce:transition-none",
-										tasksOpen && "rotate-180",
-									)}
-									aria-hidden
-								/>
-							) : null}
-						</div>
-					</button>
-
-					{totalCount > 0 ? (
-						<div
-							className={cn(
-								"grid transition-[grid-template-rows] duration-200 ease-out motion-reduce:transition-none",
-								tasksOpen ? "grid-rows-[1fr]" : "grid-rows-[0fr]",
-							)}
-						>
-							<div className="min-h-0 overflow-hidden">
-								<ul className="divide-y divide-foreground/[0.06] border-t border-foreground/[0.06]">
-									{threads.map((thread) => (
-										<li key={thread.memberName} className="min-w-0">
-											<button
-												type="button"
-												onClick={() => onSelectMember(thread.memberName)}
-												className="flex w-full min-w-0 items-center gap-2 px-3.5 py-2 text-left text-xs transition-colors hover:bg-foreground/[0.03] outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring"
-											>
-												{thread.state === "done" ? (
-													<CircleCheck
-														className="size-3.5 shrink-0 text-success"
-														aria-hidden
-													/>
-												) : thread.state === "failing" ? (
-													<CircleAlert
-														className="size-3.5 shrink-0 text-destructive"
-														aria-hidden
-													/>
-												) : thread.state === "working" ? (
-													<LoaderCircle
-														className="size-3.5 shrink-0 animate-spin text-muted-foreground"
-														aria-hidden
-													/>
-												) : (
-													<Circle
-														className="size-3.5 shrink-0 text-muted-foreground/60"
-														aria-hidden
-													/>
-												)}
-												<span className="min-w-0 flex-1 truncate text-foreground/90">
-													{thread.title}
-												</span>
-												<span className="shrink-0 font-mono text-[10px] text-muted-foreground">
-													@{thread.memberName}
-												</span>
-											</button>
-										</li>
-									))}
-								</ul>
-							</div>
-						</div>
-					) : null}
-				</div>
-
-				{/* Threads Section */}
-				<section aria-label={t("swarm.overview.threads")} className="min-w-0">
-					<h4 className="mb-2 px-0.5 text-xs font-semibold tracking-[-0.005em] text-foreground/90">
-						{t("swarm.overview.threads")}
-					</h4>
-					{threads.length === 0 ? (
-						<div className="rounded-xl border border-dashed border-foreground/[0.1] bg-background/35 px-3.5 py-5 text-center text-xs text-muted-foreground">
-							{t("swarm.overview.noThreads")}
-						</div>
-					) : (
-						<div className="flex min-w-0 flex-col gap-2">
-							{threads.map((thread) => {
-								const bar = threadBarClass(thread.state);
-								const statusLabel = threadStatusLabel(thread);
-								const stream =
-									streams[
-										swarmMemberStreamKey(swarm.swarmId, thread.memberName)
-									];
-								const nowLine =
-									!thread.done && thread.state === "working"
-										? getLiveNowSnippet(thread, stream)
-										: null;
-
-								return (
-									<button
-										key={thread.memberName}
-										type="button"
-										onClick={() => onSelectMember(thread.memberName)}
-										className="apple-press apple-press-soft group flex w-full min-w-0 flex-col rounded-xl border border-foreground/[0.08] bg-background/55 px-3.5 py-2.5 text-left transition-colors hover:border-foreground/[0.15] hover:bg-background/90 outline-none focus-visible:ring-1 focus-visible:ring-ring dark:bg-card/50 dark:hover:bg-card/80"
-									>
-										<div className="flex w-full min-w-0 items-center justify-between gap-2">
-											<div className="flex min-w-0 flex-1 items-center gap-2">
-												<span
-													aria-hidden
-													className={cn(
-														"size-2 shrink-0 rounded-full",
-														threadDotClass(thread.state),
-													)}
-												/>
-												<span className="min-w-0 truncate text-xs font-semibold text-foreground">
-													{thread.title}
-												</span>
-												<span className="shrink-0 text-caption text-muted-foreground">
-													{statusLabel}
-												</span>
-											</div>
-
-											<div className="flex shrink-0 items-center gap-2">
-												<span
-													aria-hidden
-													className="h-1 w-8 overflow-hidden rounded-full bg-foreground/[0.08]"
-												>
-													<span
-														className={cn(
-															"block h-full rounded-full transition-all duration-200 motion-reduce:transition-none",
-															bar.widthClass,
-															bar.colorClass,
-														)}
-													/>
-												</span>
-												<span className="text-caption tabular-nums text-muted-foreground">
-													{thread.done ? "1/1" : "0/1"}
-												</span>
-												<ChevronRight
-													className="size-3.5 text-muted-foreground/55 transition-transform duration-150 group-hover:translate-x-0.5 motion-reduce:transition-none"
-													aria-hidden
-												/>
-											</div>
-										</div>
-
-										<p className="mt-1 line-clamp-2 w-full break-words pl-4 text-caption leading-snug text-muted-foreground [overflow-wrap:anywhere]">
-											{thread.description}
-										</p>
-
-										{nowLine ? (
-											<div className="mt-1.5 flex w-full min-w-0 items-baseline gap-1.5 pl-4 text-caption">
-												<span className="shrink-0 font-semibold text-foreground/85">
-													{t("swarm.overview.now")}
-												</span>
-												<span className="min-w-0 flex-1 truncate text-muted-foreground">
-													{nowLine}
-												</span>
-											</div>
-										) : null}
-									</button>
-								);
-							})}
-						</div>
+						{reviewPosition(location)}
+					</span>
+				)}
+				<span
+					className={cn(
+						"ml-auto inline-flex items-center gap-1 whitespace-nowrap",
+						resolved && "text-success",
+						(finding.status === "open" ||
+							(finding.status === "resolved" &&
+								!resolved &&
+								location !== undefined)) &&
+							"text-warning",
 					)}
-				</section>
+				>
+					{resolved ? (
+						<CircleCheck className="size-3.5" />
+					) : finding.status === "deferred" ? (
+						<Clock className="size-3.5" />
+					) : finding.status === "reviewing" && running ? (
+						<Spinner className="size-3.5" />
+					) : null}
+					{reviewStatus(finding, location, running)}
+				</span>
+			</span>
+		);
+	};
 
-				{/* The team Section: Coordinator Card + Compact Avatar Tile Strip */}
-				{coordinator || workers.length > 0 ? (
-					<section aria-label={t("swarm.overview.team")} className="min-w-0">
-						<h4 className="mb-2 px-0.5 text-xs font-semibold tracking-[-0.005em] text-foreground/90">
-							{t("swarm.overview.team")}
-						</h4>
-
-						<div className="flex min-w-0 flex-col gap-2.5">
-							{coordinator ? (
-								<button
-									type="button"
-									onClick={() => onSelectMember(coordinator.name)}
-									className="apple-press apple-press-soft group flex w-full min-w-0 items-center gap-3 rounded-xl border border-foreground/[0.08] bg-background/55 px-3 py-2.5 text-left transition-colors hover:border-foreground/[0.15] hover:bg-background/90 outline-none focus-visible:ring-1 focus-visible:ring-ring dark:bg-card/50 dark:hover:bg-card/80"
+	if (!item) {
+		return (
+			<div className={cn(reviewPanel, className)}>
+				<div ref={list} className={scrollArea}>
+					<Message>
+						<MessageContent className="gap-1.5 text-[13px] leading-relaxed">
+							<Marker>
+								<MarkerContent
+									className="flex min-w-0 items-center gap-1.5 text-xs"
+									title={root}
 								>
-									<SwarmMemberAvatar
-										member={coordinator}
-										size="lg"
-										showStatusDot
-									/>
-									<div className="min-w-0 flex-1">
-										<div className="flex min-w-0 items-baseline gap-1.5">
-											<span className="min-w-0 truncate text-xs font-semibold text-foreground">
-												{t("swarm.members.coordinator")}
-											</span>
-											{coordinator.modelId ? (
-												<span className="min-w-0 truncate font-mono text-[10px] text-muted-foreground/75">
-													{coordinator.modelId}
-												</span>
-											) : null}
-										</div>
-										{coordinatorSnippet ? (
-											<p className="mt-0.5 truncate text-caption text-muted-foreground">
-												{coordinatorSnippet}
-											</p>
-										) : null}
-									</div>
-									<ChevronRight
-										className="size-3.5 shrink-0 text-muted-foreground/55 transition-transform duration-150 group-hover:translate-x-0.5 motion-reduce:transition-none"
-										aria-hidden
-									/>
-								</button>
-							) : null}
-
-							{/* Compact horizontal tile strip: All + worker avatars */}
-							{workers.length > 0 ? (
-								<div className="flex min-w-0 flex-wrap items-start gap-2.5 px-0.5">
-									<button
-										type="button"
-										onClick={() =>
-											onViewAllMembers
-												? onViewAllMembers()
-												: coordinator && onSelectMember(coordinator.name)
-										}
-										className="apple-press group flex w-12 shrink-0 flex-col items-center gap-1 outline-none focus-visible:ring-1 focus-visible:ring-ring rounded-xl"
-									>
-										<span className="flex size-11 items-center justify-center rounded-xl border-2 border-foreground/75 bg-background/80 text-foreground transition-colors group-hover:bg-foreground/[0.06] dark:bg-card/70">
-											<SwarmHiveIcon className="size-5" />
-										</span>
-										<span className="w-full truncate text-center text-[10px] font-medium text-foreground/90">
-											{t("swarm.overview.allMembers")}
-										</span>
-									</button>
-
-									{workers.map((member) => {
-										const retired = member.status === "stopped";
-										const statusText = t(`swarm.memberStatus.${member.status}`);
+									<FileText className="size-3.5 shrink-0" />
+									<span className="truncate">{fileName}</span>
+								</MarkerContent>
+								<Button
+									className="ml-auto"
+									size="icon-sm"
+									variant="ghost"
+									title={t("paperReview.copy")}
+									aria-label={t("paperReview.copy")}
+									onClick={() =>
+										void copyTextToClipboard(
+											reviewLedgerText(swarm, ledger, locations),
+											{
+												successMessage: t("copied"),
+												errorMessage: t("copyFailed"),
+											},
+										)
+									}
+								>
+									<Clipboard />
+								</Button>
+							</Marker>
+							<p className="select-text">{ledger.summary}</p>
+							<TraceCollapsible>
+								<TraceCollapsibleTrigger className="min-h-6 text-xs">
+									<CircleCheck className="size-3.5 text-success" />
+									{t("paperReview.reports", { count: ledger.reviews.length })}
+								</TraceCollapsibleTrigger>
+								<TraceCollapsibleContent>
+									{ledger.reviews.map((id) => {
+										const post = swarm.posts.find((p) => p.id === id);
+										if (!post) return null;
 										return (
-											<Tooltip key={member.name}>
-												<TooltipTrigger asChild>
-													<button
-														type="button"
-														onClick={() => onSelectMember(member.name)}
-														className="apple-press group flex w-12 shrink-0 flex-col items-center gap-1 rounded-xl outline-none focus-visible:ring-1 focus-visible:ring-ring"
-													>
-														<span
-															className={cn(
-																"relative flex size-11 items-center justify-center rounded-xl border border-foreground/[0.1] bg-background/70 transition-colors group-hover:border-foreground/25 group-hover:bg-background dark:bg-card/55",
-																retired && "opacity-55 grayscale",
-															)}
-														>
-															<AgentLogo
-																template={member.agentTemplate}
-																plain
-																className="size-5"
-																iconClassName="size-5"
-															/>
-															<span
-																aria-hidden
-																className={cn(
-																	"absolute -top-0.5 -right-0.5 size-2.5 rounded-full ring-2 ring-sidebar",
-																	memberTileDotClass(member),
-																)}
-															/>
-														</span>
-														<span className="w-full truncate text-center font-mono text-[10px] text-muted-foreground group-hover:text-foreground">
-															@{member.name}
-														</span>
-													</button>
-												</TooltipTrigger>
-												<TooltipContent side="bottom" className="text-xs">
-													@{member.name}
-													{member.roleName ? ` · ${member.roleName}` : ""} ·{" "}
-													{statusText}
-												</TooltipContent>
-											</Tooltip>
+											<TraceCollapsible key={id}>
+												<TraceCollapsibleTrigger className="min-h-7 text-xs">
+													<span className="font-mono">#{id}</span>
+													<span className="truncate text-foreground">
+														{post.from}
+													</span>
+												</TraceCollapsibleTrigger>
+												<TraceCollapsibleContent className="ml-0 border-0 pl-0">
+													<MessageContent className="select-text text-[13px] whitespace-pre-wrap text-foreground">
+														{parsePostSemanticTag(post.content).body}
+													</MessageContent>
+												</TraceCollapsibleContent>
+											</TraceCollapsible>
 										);
 									})}
-								</div>
-							) : null}
-						</div>
-					</section>
-				) : null}
+									<Button size="xs" variant="ghost" onClick={board}>
+										{t("paperReview.openBoard")} <ArrowUpRight />
+									</Button>
+								</TraceCollapsibleContent>
+							</TraceCollapsible>
+						</MessageContent>
+					</Message>
+					{items.length ? (
+						<>
+							<div className="space-y-1.5">
+								<Marker className="min-h-7">
+									<MarkerContent
+										className="text-xs font-medium text-foreground"
+										aria-live="polite"
+									>
+										{decided}
+										{verifiedCount > 0 && (
+											<span className="ml-2 text-success">
+												{t("paperReview.verifiedCount", {
+													count: verifiedCount,
+												})}
+											</span>
+										)}
+									</MarkerContent>
+									{remaining.length > 0 && remaining.length < items.length && (
+										<Button
+											variant={hasFilter ? "secondary" : "ghost"}
+											size="xs"
+											className="ml-auto"
+											aria-pressed={hasFilter}
+											onClick={() => setOnlyOpen(!hasFilter)}
+										>
+											<ListFilter />
+											{t(
+												hasFilter
+													? "paperReview.showAll"
+													: "paperReview.onlyOpen",
+												{ count: remaining.length },
+											)}
+										</Button>
+									)}
+								</Marker>
+								<Progress
+									value={(100 * decidedCount) / items.length}
+									aria-label={t("paperReview.decision")}
+									aria-valuetext={decided}
+									className="bg-border/70 [&_[data-slot=progress-indicator]]:motion-reduce:transition-none"
+								/>
+							</div>
+							<div className="-mx-1 flex flex-col gap-1">
+								{shown.map((finding) => (
+									<Button
+										key={finding.id}
+										data-finding={finding.id}
+										variant="ghost"
+										title={finding.issue}
+										onClick={() => openItem(finding)}
+										className="h-auto w-full min-w-0 flex-col items-start gap-1.5 px-2 py-2.5 text-left whitespace-normal hover:bg-background focus-visible:bg-background"
+									>
+										{meta(finding)}
+										<span className="flex w-full min-w-0 items-center gap-1.5">
+											<span className="line-clamp-2 flex-1 text-[13px] leading-relaxed">
+												{finding.issue}
+											</span>
+											<ChevronRight className="size-3.5 text-muted-foreground" />
+										</span>
+									</Button>
+								))}
+							</div>
+						</>
+					) : (
+						<Empty className="flex-none">
+							<EmptyHeader>
+								<EmptyMedia variant="icon">
+									<CircleCheck />
+								</EmptyMedia>
+								<EmptyTitle>{t("paperReview.empty")}</EmptyTitle>
+							</EmptyHeader>
+						</Empty>
+					)}
+					{ledger.filtered.length > 0 && (
+						<TraceCollapsible className="border-t pt-2">
+							<TraceCollapsibleTrigger className="min-h-7 text-xs">
+								{t("paperReview.filtered", { count: ledger.filtered.length })}
+							</TraceCollapsibleTrigger>
+							<TraceCollapsibleContent className="space-y-2 text-xs">
+								{ledger.filtered.map((row) => (
+									<p key={row.reason + row.detail}>
+										<strong className="font-medium text-foreground">
+											{t(`paperReview.${row.reason}`)}
+										</strong>{" "}
+										· {row.detail}
+									</p>
+								))}
+							</TraceCollapsibleContent>
+						</TraceCollapsible>
+					)}
+				</div>
+				<MessageFooter className="shrink-0 flex-wrap justify-between gap-1 border-t bg-background/60 p-3 px-3!">
+					{restart}
+					{next && (
+						<Button
+							size="sm"
+							className="ml-auto"
+							onClick={() => openItem(next)}
+						>
+							{t("paperReview.continue", { id: next.id })}
+							<ArrowRight />
+						</Button>
+					)}
+				</MessageFooter>
 			</div>
-		</div>
+		);
+	}
+
+	const loc = locations[item.id];
+	const path =
+		swarm.sourcePaths?.[
+			item.source.startsWith("P") ? 0 : Number(item.source.slice(1)) - 1
+		];
+	const stale = loc === null || loc?.stale;
+	const editable = !!loc?.editable && !item.applied && !item.passage;
+	const canCheck = canRecheck(item) && swarm.status === "waiting";
+	const needsRetry = item.status === "reviewing" && canCheck;
+	const proposal = editable ? item.replacement : undefined;
+	const canApply = canCheck && item.status === "accepted" && !!proposal;
+	const pdf = item.source.startsWith("P");
+	const current = reviewQuote(item);
+	const revision = canCheck ? revisions[item.id] : undefined;
+	const preview = revision && revision.length <= 2400 ? revision.trim() : "";
+	const after =
+		revision !== undefined ? preview || current : proposal || current;
+	const diff = after !== item.quote ? diffCjkInline(item.quote, after) : null;
+	const relink = stale && canCheck;
+	const manualOnly =
+		!pdf &&
+		loc &&
+		item.edit === "prose" &&
+		item.replacement &&
+		!proposal &&
+		!item.applied &&
+		!item.passage;
+	const note = notes[item.id] ?? item.note;
+	const clearRevision = () =>
+		setRevisions(({ [item.id]: _, ...other }) => other);
+	const decide = (decision: ReviewDecision) =>
+		void act(async () => {
+			await decideReview(swarm, item, decision, note?.trim());
+			moveFocus.current = true;
+			clearRevision();
+			if (decision === "deferred" || decision === "declined") {
+				openItem(next);
+				notifyAction(`${item.id} · ${t(`paperReview.${decision}`)}`, {
+					id: `review-decision-${swarm.swarmId}`,
+					actionLabel: t("paperReview.reconsider"),
+					duration: 5000,
+					onAction: () =>
+						void act(async () => {
+							await decideReview(
+								swarm,
+								{ ...item, status: decision },
+								"pending",
+								note,
+							);
+							openItem(item);
+						}),
+				});
+			}
+		});
+	return (
+		<section
+			aria-label={t("paperReview.ledger")}
+			className={cn(reviewPanel, className)}
+			onKeyDown={(event) => {
+				if (
+					event.defaultPrevented ||
+					event.nativeEvent.isComposing ||
+					event.altKey ||
+					event.metaKey ||
+					event.ctrlKey ||
+					event.shiftKey ||
+					busy ||
+					(event.target instanceof Element &&
+						event.target.closest("input,textarea,[contenteditable=true]"))
+				)
+					return;
+				if (event.key === "Escape") openItem();
+				else if (event.key === "ArrowLeft" && active > 0)
+					openItem(shown[active - 1]);
+				else if (event.key === "ArrowRight" && active < shown.length - 1)
+					openItem(shown[active + 1]);
+				else return;
+				event.preventDefault();
+				event.stopPropagation();
+			}}
+		>
+			<Marker className="shrink-0 gap-1 border-b px-2 py-1.5">
+				<Button
+					ref={back}
+					size="sm"
+					variant="ghost"
+					disabled={busy}
+					aria-keyshortcuts="Escape"
+					title={`${t("paperReview.back")} (Esc)`}
+					onClick={() => openItem()}
+				>
+					<ArrowLeft />
+					{t("paperReview.back")}
+				</Button>
+				<span className="ml-auto mr-1 text-xs tabular-nums" aria-live="polite">
+					{active + 1} / {shown.length}
+				</span>
+				<Button
+					size="icon-sm"
+					variant="ghost"
+					disabled={busy || active <= 0}
+					aria-label={t("paperReview.prev")}
+					aria-keyshortcuts="ArrowLeft"
+					title={`${t("paperReview.prev")} (←)`}
+					onClick={() => openItem(shown[active - 1])}
+				>
+					<ChevronLeft />
+				</Button>
+				<Button
+					size="icon-sm"
+					variant="ghost"
+					disabled={busy || active >= shown.length - 1}
+					aria-label={t("paperReview.next")}
+					aria-keyshortcuts="ArrowRight"
+					title={`${t("paperReview.next")} (→)`}
+					onClick={() => openItem(shown[active + 1])}
+				>
+					<ChevronRight />
+				</Button>
+			</Marker>
+
+			<div ref={detail} key={item.id} className={cn(scrollArea, "select-text")}>
+				<div className="space-y-1.5">
+					{meta(item)}
+					<h3
+						className="text-sm leading-relaxed font-semibold"
+						aria-live="polite"
+					>
+						{item.issue}
+					</h3>
+				</div>
+				{preview ? null : stale ? (
+					<Alert role="status">
+						{relink ? <TextSelect /> : <CircleAlert className="text-warning" />}
+						<AlertDescription className="text-xs">
+							{t(
+								relink
+									? pdf
+										? "paperReview.pdfOnly"
+										: "paperReview.selectRevision"
+									: loc
+										? "paperReview.stale"
+										: "paperReview.unsupported",
+							)}
+						</AlertDescription>
+					</Alert>
+				) : (
+					loc &&
+					item.reason && (
+						<Alert role="status" className="border-0 bg-background/80">
+							{item.status === "resolved" ? (
+								<CircleCheck className="text-success" />
+							) : (
+								<CircleAlert className="text-warning" />
+							)}
+							<AlertTitle>{reviewStatus(item, loc, running)}</AlertTitle>
+							<AlertDescription className="text-[13px] leading-relaxed text-foreground">
+								{item.reason}
+							</AlertDescription>
+						</Alert>
+					)
+				)}
+				<div className="flex flex-col gap-1.5">
+					<Attachment
+						size="xs"
+						className="w-full flex-nowrap"
+						state={relink ? "idle" : loc === null ? "error" : "done"}
+					>
+						<AttachmentMedia>
+							{loc === undefined ? <Spinner /> : <FileText />}
+						</AttachmentMedia>
+						<AttachmentContent>
+							<AttachmentTitle title={path}>
+								{path ? basenameOf(path) : item.source}
+							</AttachmentTitle>
+							<AttachmentDescription>
+								{reviewPosition(loc)}
+							</AttachmentDescription>
+						</AttachmentContent>
+						<AttachmentTrigger
+							disabled={busy || !loc}
+							aria-label={t("paperReview.locate")}
+							title={t("paperReview.locate")}
+							onClick={() => void act(() => inspectReviewEvidence(swarm, item))}
+						/>
+						<AttachmentActions className="pointer-events-none gap-1 pr-1">
+							{loc && !loc.page && (
+								<AttachmentAction
+									className="pointer-events-auto"
+									title={t("paperReview.pin")}
+									aria-label={t("paperReview.pin")}
+									disabled={busy || pinned.includes(item.id)}
+									onClick={() =>
+										void act(async () => {
+											await inspectReviewEvidence(swarm, item, true);
+											setPinned((ids) => [...ids, item.id]);
+											notifySuccess(t("paperReview.pinned"));
+										})
+									}
+								>
+									{pinned.includes(item.id) ? <Check /> : <MessageSquarePlus />}
+								</AttachmentAction>
+							)}
+							{loc && (
+								<ArrowUpRight className="size-3.5 text-muted-foreground" />
+							)}
+						</AttachmentActions>
+					</Attachment>
+					<CodeBlock size="sm" className="bg-background/50">
+						{diff && (
+							<CodeBlockHeader>
+								<CodeBlockTitle>
+									{t(
+										preview
+											? "paperReview.previewChange"
+											: proposal && revision === undefined
+												? "paperReview.beforeAfter"
+												: "paperReview.current",
+									)}
+								</CodeBlockTitle>
+							</CodeBlockHeader>
+						)}
+						<CodeBlockContent wrap className="text-[13px] leading-relaxed">
+							{diff ? (
+								(["delete", "insert"] as const).map((kind) => {
+									let offset = 0;
+									return (
+										<CodeBlockLine
+											key={kind}
+											variant={kind === "delete" ? "removed" : "added"}
+											className={cn(
+												"py-1.5 font-sans after:top-1.5 after:left-1 group-data-[size=sm]/code-block:pl-5",
+												DIFF_TONES[kind].block,
+											)}
+										>
+											{diff
+												.filter((s) => s.kind === "equal" || s.kind === kind)
+												.map((seg) => {
+													offset += seg.text.length;
+													return (
+														<span
+															key={offset}
+															className={
+																seg.kind === kind
+																	? DIFF_TONES[kind].inline
+																	: undefined
+															}
+														>
+															{seg.text}
+														</span>
+													);
+												})}
+										</CodeBlockLine>
+									);
+								})
+							) : (
+								<CodeBlockLine className="font-sans">{after}</CodeBlockLine>
+							)}
+						</CodeBlockContent>
+						{manualOnly &&
+							!editing &&
+							(item.status === "pending" || item.status === "accepted") && (
+								<CodeBlockFooter className="text-xs text-muted-foreground">
+									{t("paperReview.protectedText")}
+								</CodeBlockFooter>
+							)}
+						{canApply && revision === undefined && (
+							<CodeBlockFooter className="flex-wrap justify-end">
+								<span className="mr-auto flex-1 text-xs text-muted-foreground">
+									{t("paperReview.applyHint")}
+								</span>
+								<Button
+									size="sm"
+									disabled={busy}
+									onClick={() => decide("applied")}
+								>
+									<Check />
+									{t("paperReview.apply")}
+								</Button>
+							</CodeBlockFooter>
+						)}
+					</CodeBlock>
+				</div>
+				<Message>
+					<MessageContent className="gap-3 text-[13px] leading-relaxed">
+						{(
+							[
+								[t("paperReview.impact"), item.impact],
+								[t("paperReview.action"), item.action],
+								[t("paperReview.check"), item.check],
+							] as const
+						).map(([label, body]) => (
+							<div key={label}>
+								<h4 className="mb-0.5 text-xs font-medium text-muted-foreground">
+									{label}
+								</h4>
+								<p>{body}</p>
+							</div>
+						))}
+						{item.note && item.status !== "pending" && (
+							<p className="border-l-2 pl-2 text-muted-foreground">
+								<MessageSquareText className="mr-1 inline size-3.5" />
+								{item.note}
+							</p>
+						)}
+					</MessageContent>
+				</Message>
+			</div>
+
+			<div className="agentero-scroll max-h-[60%] shrink-0 space-y-2 overflow-y-auto overscroll-contain border-t bg-background/80 p-3 text-xs">
+				{item.status === "pending" ? (
+					<>
+						<Input
+							name="note"
+							value={note ?? ""}
+							maxLength={500}
+							disabled={busy}
+							className="h-8 min-w-0 text-xs"
+							onChange={(event) =>
+								setNotes({ ...notes, [item.id]: event.currentTarget.value })
+							}
+							aria-label={t("paperReview.response")}
+							placeholder={t("paperReview.response")}
+						/>
+						<MessageFooter className="flex-wrap gap-1.5 px-0">
+							<Button
+								variant="ghost"
+								size="sm"
+								disabled={busy}
+								onClick={() => decide("declined")}
+							>
+								{t("paperReview.decline")}
+							</Button>
+							<Button
+								variant="outline"
+								size="sm"
+								disabled={busy}
+								onClick={() => decide("deferred")}
+							>
+								{t("paperReview.defer")}
+							</Button>
+							<Button
+								size="sm"
+								className="ml-auto"
+								disabled={busy}
+								onClick={() => decide("accepted")}
+							>
+								<Check />
+								{t("paperReview.accepted")}
+							</Button>
+						</MessageFooter>
+						<p className="text-muted-foreground">
+							{t("paperReview.localDecision")}
+						</p>
+					</>
+				) : revision !== undefined ? (
+					<form
+						className="flex flex-col gap-2"
+						onSubmit={(event) => {
+							event.preventDefault();
+							void act(async () => {
+								await recheckReview(swarm, item, revision);
+								moveFocus.current = true;
+								clearRevision();
+							});
+						}}
+					>
+						<Textarea
+							ref={passageInput}
+							name="passage"
+							value={revision}
+							required
+							minLength={6}
+							maxLength={2400}
+							onChange={(event) =>
+								setRevisions({
+									...revisions,
+									[item.id]: event.currentTarget.value,
+								})
+							}
+							className="h-24 field-sizing-fixed resize-none text-xs"
+							aria-label={t(
+								pdf ? "paperReview.pastePassage" : "paperReview.relink",
+							)}
+							placeholder={t(
+								pdf ? "paperReview.pagePassage" : "paperReview.passage",
+							)}
+						/>
+						<p className="text-xs text-muted-foreground">
+							{t(
+								revision.length > 2400
+									? "paperReview.tooLong"
+									: "paperReview.passageHint",
+							)}
+						</p>
+						<MessageFooter className="flex-wrap justify-end gap-2 px-0">
+							<Button
+								size="sm"
+								type="button"
+								variant="ghost"
+								disabled={busy}
+								onClick={clearRevision}
+							>
+								{t("paperReview.cancel")}
+							</Button>
+							<Button
+								size="sm"
+								type="submit"
+								disabled={busy || preview.length < 6}
+							>
+								{t("paperReview.sendPassage")}
+							</Button>
+						</MessageFooter>
+					</form>
+				) : (
+					<>
+						{needsRetry ? (
+							<p role="status" className="text-warning">
+								{t("paperReview.noResult")}
+							</p>
+						) : terminal ? (
+							<p className="text-muted-foreground">{t("paperReview.ended")}</p>
+						) : !proposal &&
+							!relink &&
+							(item.status === "accepted" || item.status === "open") ? (
+							<p className="text-muted-foreground">
+								{t(pdf ? "paperReview.pdfOnly" : "paperReview.manual")}
+							</p>
+						) : null}
+						{canCheck && (
+							<MessageFooter className="flex-wrap gap-1.5 px-0">
+								{loc && !canApply && (
+									<Button
+										size="sm"
+										variant={
+											item.status === "applied" || needsRetry
+												? "default"
+												: "outline"
+										}
+										disabled={busy}
+										title={t("paperReview.sendHint")}
+										onClick={() =>
+											void act(async () => {
+												await recheckReview(swarm, item);
+												moveFocus.current = true;
+											})
+										}
+									>
+										{t(
+											needsRetry ? "paperReview.rerun" : "paperReview.recheck",
+										)}
+									</Button>
+								)}
+								<Button
+									size="sm"
+									variant={
+										!loc ||
+										(!editable &&
+											(item.status === "accepted" || item.status === "open"))
+											? "default"
+											: "ghost"
+									}
+									disabled={busy}
+									onClick={() =>
+										void act(async () =>
+											setRevisions({
+												...revisions,
+												[item.id]: reviewSelection(swarm, item),
+											}),
+										)
+									}
+								>
+									<TextSelect />
+									{t(pdf ? "paperReview.pastePassage" : "paperReview.relink")}
+								</Button>
+							</MessageFooter>
+						)}
+						{running && item.status === "reviewing" && (
+							<TraceLine role="status" status="running">
+								<Spinner />
+								<TraceTitle>{t("paperReview.reviewing")}</TraceTitle>
+							</TraceLine>
+						)}
+						<MessageFooter className="flex-wrap justify-between gap-1 px-0">
+							<Button
+								variant="ghost"
+								size="sm"
+								disabled={busy || running}
+								onClick={() => decide("pending")}
+							>
+								<RotateCcw />
+								{t("paperReview.reconsider")}
+							</Button>
+							{next && (
+								<Button
+									variant={
+										item.status === "resolved" && !stale ? "default" : "ghost"
+									}
+									size="sm"
+									disabled={busy}
+									onClick={() => openItem(next)}
+								>
+									{t("paperReview.continue", { id: next.id })}
+									<ArrowRight />
+								</Button>
+							)}
+						</MessageFooter>
+					</>
+				)}
+			</div>
+		</section>
 	);
 });

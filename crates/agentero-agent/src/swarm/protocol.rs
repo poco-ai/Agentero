@@ -742,11 +742,18 @@ pub fn format_swarm_roster(members: &[SwarmMemberSnapshot]) -> String {
 /// board content is capped at 20KB (`MAX_BOARD_TOTAL_BYTES`), listing any older
 /// unread posts that did not fit by their post IDs.
 pub fn format_swarm_board(unread_posts: &[SwarmPost]) -> String {
+    format_board_with_limits(unread_posts, MAX_BOARD_POST_BYTES, MAX_BOARD_TOTAL_BYTES)
+}
+
+pub(super) fn format_board_with_limits(
+    unread_posts: &[SwarmPost],
+    post_bytes: usize,
+    total_bytes: usize,
+) -> String {
     if unread_posts.is_empty() {
         return "<swarm-board>\n(no new posts)\n</swarm-board>".to_string();
     }
 
-    // Format each unread post individually with the 4KB per-post cap.
     let formatted: Vec<(u64, String, String)> = unread_posts
         .iter()
         .map(|p| {
@@ -762,10 +769,10 @@ pub fn format_swarm_board(unread_posts: &[SwarmPost]) -> String {
                 p.from,
                 to_str
             );
-            let (body_slice, was_cut) = truncate_bytes_utf8(&p.content, MAX_BOARD_POST_BYTES);
+            let (body_slice, was_cut) = truncate_bytes_utf8(&p.content, post_bytes);
             let mut entry = format!("{header}\n{body_slice}");
             if was_cut {
-                entry.push_str("\n...[truncated at 4KB]");
+                entry.push_str(&format!("\n...[truncated at {}KB]", post_bytes / 1024));
             }
             if let Some(ref path) = p.reply_path {
                 entry.push_str(&format!("\n(full reply file: {path})"));
@@ -776,12 +783,12 @@ pub fn format_swarm_board(unread_posts: &[SwarmPost]) -> String {
         })
         .collect();
 
-    // Keep as many newest posts as fit within MAX_BOARD_TOTAL_BYTES.
+    // Keep as many newest posts as fit within the total budget.
     let mut kept_rev: Vec<String> = Vec::new();
     let mut omitted_refs: Vec<String> = Vec::new();
     let mut used_bytes = 0usize;
     let wrapper_overhead = "<swarm-board>\n</swarm-board>".len() + 256;
-    let budget = MAX_BOARD_TOTAL_BYTES.saturating_sub(wrapper_overhead);
+    let budget = total_bytes.saturating_sub(wrapper_overhead);
 
     for (_id, entry, summary_ref) in formatted.into_iter().rev() {
         if kept_rev.is_empty() && entry.len() > budget {

@@ -33,6 +33,7 @@ import {
 	completePdfNavigation,
 	isCurrentPdfNavigation,
 	type PdfNavigationIntent,
+	type PdfNavigationRegion,
 } from "@/lib/pdf/pending-pdf-page";
 import { callCommandResult } from "@/lib/platform/ipc";
 import { notifyError } from "@/lib/platform/notify";
@@ -276,6 +277,7 @@ async function openPdfPageCitation(
 	citation: string,
 	fragment: string,
 	inferredPaper: string | null,
+	region?: PdfNavigationRegion,
 ): Promise<void> {
 	if (!fragment.startsWith("page=")) {
 		notifyError(
@@ -313,7 +315,13 @@ async function openPdfPageCitation(
 		const found = await detectPaperDirectory(inferredPaper);
 		if (!canOpen()) return;
 		if (found)
-			return openPaperCitation(vaultPath, inferredPaper, citation, intent);
+			return openPaperCitation(
+				vaultPath,
+				inferredPaper,
+				citation,
+				intent,
+				region,
+			);
 	}
 	const bytes = await localFileToArrayBuffer(full);
 	if (!canOpen()) return;
@@ -335,7 +343,10 @@ async function openPdfPageCitation(
 	openPath(full);
 	const opened = canonicalTabId(full);
 	if (opened) intent = adoptPdfNavigationKey(intent, opened);
-	completePdfNavigation(intent, { page });
+	completePdfNavigation(
+		intent,
+		region?.pageIndex === page - 1 ? { page, region } : { page },
+	);
 }
 
 /** Apply a revision-checked CLI evidence locator to the appropriate viewer. */
@@ -407,7 +418,10 @@ export async function openEvidenceLocation(
  * carry a `#section=`, `#figure=`, `#page=`, or `#region=` fragment resolve
  * the fragment on the Host and jump the PDF viewer to the cited location.
  */
-export function openCitation(source: string): void {
+export function openCitation(
+	source: string,
+	region?: PdfNavigationRegion,
+): void {
 	const reference = resolveAgentReference(source, getVaultPath());
 	if (!reference) return;
 	if (reference.kind === "evidence") {
@@ -491,13 +505,14 @@ export function openCitation(source: string): void {
 				citation,
 				fragment,
 				attachment ? null : paperAbs,
+				region,
 			);
 			return;
 		}
 	}
 
 	if (paperAbs) {
-		openPaperCitation(vaultPath, paperAbs, citation);
+		openPaperCitation(vaultPath, paperAbs, citation, undefined, region);
 		return;
 	}
 	// Reserve before detection as well: A/B clicks can resolve out of order.
@@ -518,6 +533,7 @@ function openPaperCitation(
 	paperAbs: string,
 	citation: string,
 	reserved?: PdfNavigationIntent,
+	region?: PdfNavigationRegion,
 ): void {
 	openPaper(paperAbs);
 	const opened = canonicalTabId(paperAbs) ?? normalizePath(paperAbs);
@@ -525,7 +541,11 @@ function openPaperCitation(
 		? adoptPdfNavigationKey(reserved, opened)
 		: beginPdfNavigation(opened);
 	void resolvePdfCitation(vaultPath, citation)
-		.then((target) => scheduleCitationJump(paperAbs, target, intent))
+		.then((target) => {
+			if (region?.pageIndex === target.pageIndex) {
+				completePdfNavigation(intent, { page: target.pageIndex + 1, region });
+			} else scheduleCitationJump(paperAbs, target, intent);
+		})
 		.catch((e) => {
 			if (!isCurrentPdfNavigation(intent)) return;
 			cancelPdfNavigation(intent);

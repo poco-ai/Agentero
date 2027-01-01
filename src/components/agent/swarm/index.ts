@@ -20,7 +20,6 @@ export {
 } from "@/components/agent/swarm/swarm-overview-tab";
 export {
 	SwarmHiveIcon,
-	SwarmMemberAvatar,
 	SwarmMemberStatusDot,
 	SwarmSemanticTagBadge,
 	SwarmStatusDot,
