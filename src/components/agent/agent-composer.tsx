@@ -624,7 +624,7 @@ export const AgentComposer = memo(function AgentComposer(
 		onFileDragOver,
 		onFileDropHighlightEnd,
 	} = useComposerFileDrag();
-	const shellRadiusClass = seamless ? "rounded-2xl" : "rounded-xl";
+	const shellRadiusClass = seamless ? "rounded-[24px]" : "rounded-[22px]";
 
 	const quickBar = (
 		<ComposerQuickBar
@@ -904,7 +904,7 @@ export const AgentComposer = memo(function AgentComposer(
 							</Popover>
 						</PromptInputBody>
 						{!bottomDock && (
-							<PromptInputFooter className="flex-nowrap gap-1 px-2 pt-2 pb-2">
+							<PromptInputFooter className="flex-nowrap gap-1 px-2.5 pt-2 pb-2.5">
 								<PromptInputTools className="flex-nowrap">
 									{addMenu}
 									{props.config}

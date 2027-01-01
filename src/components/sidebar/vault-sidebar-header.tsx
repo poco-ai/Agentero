@@ -27,6 +27,7 @@ import {
 	DropdownMenuSeparator,
 	DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { Kbd } from "@/components/ui/kbd";
 import {
 	Popover,
 	PopoverContent,
@@ -359,9 +360,7 @@ export const VaultSidebarHeader = memo(function VaultSidebarHeader({
 									</TooltipTrigger>
 									<TooltipContent side="bottom">
 										{t("lookup.magicWand")}
-										<span className="ml-2 text-muted-foreground">
-											{magicWandShortcut}
-										</span>
+										{magicWandShortcut && <Kbd>{magicWandShortcut}</Kbd>}
 									</TooltipContent>
 								</Tooltip>
 								<PopoverContent
@@ -588,7 +587,7 @@ export const VaultSidebarHeader = memo(function VaultSidebarHeader({
 						trigger={
 							<button
 								type="button"
-								className="flex min-w-0 items-center gap-1 rounded-(--radius-item) px-1 py-0.5 hover:bg-muted"
+								className="flex min-w-0 items-center gap-1 rounded-(--radius-item) px-1.5 py-1 hover:bg-(--button-hover) active:bg-(--button-active)"
 								aria-label={t("app:vault.switchVault")}
 							>
 								<span className="truncate font-medium text-sm" title={title}>

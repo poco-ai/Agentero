@@ -54,6 +54,7 @@ import {
 import { ZenHarnessSection } from "@/components/agent/zen/zen-session-list";
 import { FileTreeDisclosureIcon } from "@/components/sidebar/file-tree/file-tree-primitives";
 import {
+	FILE_TREE_ROW_SELECTED_STATE,
 	FILE_TREE_ROW_STATE,
 	TREE_ROW_ACTION_STATE,
 	TREE_ROW_INDENT_STEP_PX,
@@ -518,18 +519,10 @@ function SidebarSessionRowView({
 			className={cn(
 				"group/row relative flex w-full items-center gap-1.5 rounded-lg pr-1.5 @max-[15rem]/rail:gap-1",
 				showLeadingSlot ? "h-8" : "h-7",
-				row.active
-					? "bg-brand/10 text-foreground dark:bg-brand/15"
-					: FILE_TREE_ROW_STATE,
+				row.active ? FILE_TREE_ROW_SELECTED_STATE : FILE_TREE_ROW_STATE,
 			)}
 			style={rowStyle}
 		>
-			{row.active && (
-				<span
-					aria-hidden
-					className="pointer-events-none absolute left-0 h-4 w-0.5 rounded-full bg-brand"
-				/>
-			)}
 			{dropSide ? (
 				<span
 					aria-hidden

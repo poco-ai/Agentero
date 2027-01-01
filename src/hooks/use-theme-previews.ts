@@ -27,7 +27,7 @@ export function useThemePreviews(isDark: boolean, defaultTitle: string) {
 	const defaultPreview = {
 		background: isDark ? "oklch(0.145 0 0)" : "oklch(1 0 0)",
 		card: isDark ? "oklch(0.205 0 0)" : "oklch(1 0 0)",
-		primary: isDark ? "oklch(0.922 0 0)" : "oklch(0.205 0 0)",
+		primary: "var(--default-primary)",
 		secondary: isDark ? "oklch(0.269 0 0)" : "oklch(0.97 0 0)",
 		accent: isDark ? "oklch(0.269 0 0)" : "oklch(0.97 0 0)",
 		foreground: isDark ? "oklch(0.985 0 0)" : "oklch(0.145 0 0)",

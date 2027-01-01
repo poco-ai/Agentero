@@ -11,6 +11,7 @@ import {
 	useState,
 } from "react";
 
+import { Kbd } from "@/components/ui/kbd";
 import {
 	Tooltip,
 	TooltipContent,
@@ -843,9 +844,7 @@ export function SelectionCard({
 									<TooltipContent side="bottom">
 										{a.label}
 										{a.shortcut ? (
-											<kbd className="ml-1.5 font-sans opacity-75">
-												{a.shortcut === "Escape" ? "Esc" : a.shortcut}
-											</kbd>
+											<Kbd>{a.shortcut === "Escape" ? "Esc" : a.shortcut}</Kbd>
 										) : null}
 									</TooltipContent>
 								</Tooltip>

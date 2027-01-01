@@ -142,7 +142,7 @@ function RenameRow({
 	} else if (isVaultSkillDirectory(ctx.vaultPath, node.path)) {
 		icon = <Sparkles className="size-4 shrink-0 text-muted-foreground" />;
 	} else if (node.kind === "directory") {
-		icon = <Folder className="size-4 text-blue-500" />;
+		icon = <Folder className="size-4 text-muted-foreground" />;
 	} else {
 		const Icon = contextPathIcon(node.name);
 		icon = <Icon className="size-4 text-muted-foreground" />;

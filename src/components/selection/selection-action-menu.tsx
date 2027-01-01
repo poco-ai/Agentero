@@ -102,7 +102,7 @@ const COPIED_FLASH_MS = 1500;
  * that matches the bar's own action buttons.
  */
 const SELECTION_MENU_CONTENT =
-	"border border-border/80 bg-background p-1 text-foreground";
+	"border border-(--hairline) bg-background p-1 text-foreground";
 const SELECTION_MENU_ITEM = "h-7 gap-1.5 px-1.5 py-0 text-caption!";
 const SELECTION_MENU_SHORTCUT =
 	"ml-auto pl-2 text-caption text-muted-foreground/80";

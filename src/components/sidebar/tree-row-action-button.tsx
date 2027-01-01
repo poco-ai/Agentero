@@ -1,13 +1,11 @@
 /**
  * Icon action rendered inside a tree row's trailing action slot.
  *
- * Keeps one look for row actions: a compact ghost button whose icon moves from
- * the muted color to the foreground color on hover, inverts with the row when
- * selected, and is announced by the shared tooltip on the right. `trigger` lets
+ * A compact ghost button shares the row action tint and a tooltip. `trigger` lets
  * a popover own the same button without duplicating styles or the tooltip.
  */
 import type { ComponentProps, ReactNode } from "react";
-import { TREE_ROW_TEXT_STATE } from "@/components/sidebar/tree-row-styles";
+import { TREE_ROW_ACTION_STATE } from "@/components/sidebar/tree-row-styles";
 import { Button } from "@/components/ui/button";
 import {
 	Tooltip,
@@ -17,9 +15,9 @@ import {
 import { cn } from "@/lib/core/utils";
 
 const TREE_ROW_ACTION_BUTTON_CLASS = cn(
-	"size-5 shrink-0",
-	TREE_ROW_TEXT_STATE,
-	"hover:bg-transparent active:bg-transparent active:text-foreground aria-expanded:bg-transparent dark:hover:bg-transparent dark:active:bg-transparent group-aria-selected:text-sidebar-primary-foreground group-aria-selected:hover:text-sidebar-primary-foreground group-aria-selected:active:text-sidebar-primary-foreground group-aria-selected:aria-expanded:text-sidebar-primary-foreground [&[data-tree-row-action]_svg]:text-current",
+	"size-5.5 shrink-0",
+	TREE_ROW_ACTION_STATE,
+	"group-aria-selected:text-(--selected-tint-ink)/80 group-aria-selected:hover:text-(--selected-tint-ink) group-aria-selected:active:text-(--selected-tint-ink) group-aria-selected:aria-expanded:text-(--selected-tint-ink) [&[data-tree-row-action]_svg]:text-current",
 );
 
 type TreeRowActionButtonProps = Omit<

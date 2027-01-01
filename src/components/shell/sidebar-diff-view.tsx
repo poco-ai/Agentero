@@ -1006,7 +1006,7 @@ export function SidebarDiffView({
 
 	return (
 		<div className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden bg-background">
-			<div className="flex shrink-0 flex-wrap items-center justify-between gap-1.5 border-border border-b bg-muted/25 px-2.5 py-1.5">
+			<div className="flex shrink-0 flex-wrap items-center justify-between gap-1.5 border-(--hairline) border-b bg-muted/25 px-2.5 py-1.5">
 				<div className="flex items-center gap-1.5">
 					<span
 						className={cn(

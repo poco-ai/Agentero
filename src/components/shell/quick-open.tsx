@@ -314,7 +314,7 @@ export function QuickOpen() {
 					label={panelTitle}
 					className="contents"
 				>
-					<div className="flex h-6 w-full items-center gap-1.5 rounded-md border border-ring/50 bg-background px-1.5 text-foreground ring-1 ring-ring/20 transition-[color,background-color,border-color,box-shadow] duration-(--motion-duration-fast) ease-(--motion-ease-out) focus-within:border-ring/70">
+					<div className="flex h-6.5 w-full items-center gap-1.5 rounded-lg border border-ring/60 bg-card px-2.5 text-foreground shadow-xs ring-2 ring-ring/20 transition-[color,background-color,border-color,box-shadow] duration-(--motion-duration-fast) ease-(--motion-ease-out) focus-within:border-ring/75">
 						<Search className="size-3 shrink-0 text-muted-foreground" />
 						<CommandPrimitive.Input
 							ref={inputRef}
@@ -480,7 +480,7 @@ export function QuickOpen() {
 					type="button"
 					onClick={() => openPalette("go")}
 					aria-label={t("commandPalette.title")}
-					className="group flex h-6 w-full items-center gap-1.5 rounded-md border border-transparent bg-muted/40 px-1.5 text-muted-foreground text-xs transition-[color,background-color,border-color,box-shadow] duration-(--motion-duration-fast) ease-(--motion-ease-out) hover:bg-muted/70 hover:text-foreground focus-visible:border-ring/60 focus-visible:ring-2 focus-visible:ring-ring/25 focus-visible:outline-none"
+					className="group flex h-6.5 w-full items-center gap-1.5 rounded-lg border border-(--hairline) bg-card px-2.5 text-muted-foreground text-xs shadow-xs transition-[color,background-color,border-color,box-shadow] duration-(--motion-duration-fast) ease-(--motion-ease-out) hover:border-border hover:bg-(--button-hover) hover:text-foreground focus-visible:border-ring/60 focus-visible:ring-2 focus-visible:ring-ring/25 focus-visible:outline-none"
 				>
 					<Search className="size-3 shrink-0 opacity-70" />
 					<span className="min-w-0 flex-1 truncate text-left">

@@ -13,6 +13,7 @@ import { SiArxiv } from "react-icons/si";
 import { LayoutElementSelectIcon } from "@/components/icons/layout-element-select-icon";
 import { RangeSlider } from "@/components/shared/range-slider";
 import { Button } from "@/components/ui/button";
+import { Kbd } from "@/components/ui/kbd";
 import {
 	Popover,
 	PopoverContent,
@@ -430,7 +431,7 @@ function ElementSelectionButton({
 			</TooltipTrigger>
 			<TooltipContent side="top">
 				{label}
-				<span className="ml-2 text-background/70">{shortcut}</span>
+				{shortcut && <Kbd>{shortcut}</Kbd>}
 			</TooltipContent>
 		</Tooltip>
 	);

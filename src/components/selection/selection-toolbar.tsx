@@ -1,5 +1,6 @@
 import type * as React from "react";
 import { Button } from "@/components/ui/button";
+import { Kbd } from "@/components/ui/kbd";
 import {
 	Tooltip,
 	TooltipContent,
@@ -26,7 +27,7 @@ export function SelectionToolbar({
 		<div
 			role="toolbar"
 			className={cn(
-				"flex h-8 items-center gap-0.5 rounded-lg border border-border/80 bg-background px-1 shadow-overlay ring-1 ring-foreground/10 transition-[background-color,opacity] duration-150 dark:ring-white/10",
+				"flex h-8 items-center gap-0.5 rounded-lg border border-(--hairline) bg-background px-1 shadow-overlay transition-[background-color,opacity] duration-150",
 				dimmed &&
 					"bg-background/80 opacity-70 backdrop-blur-sm hover:bg-background hover:opacity-100",
 				className,
@@ -144,11 +145,7 @@ export function SelectionToolbarIconButton({
 			</TooltipTrigger>
 			<TooltipContent side={tooltipSide}>
 				{tooltip ?? label}
-				{shortcut ? (
-					<kbd className="ml-2 font-sans text-[10px] opacity-70">
-						{shortcut}
-					</kbd>
-				) : null}
+				{shortcut ? <Kbd>{shortcut}</Kbd> : null}
 			</TooltipContent>
 		</Tooltip>
 	);

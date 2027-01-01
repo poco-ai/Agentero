@@ -434,7 +434,7 @@ function SidebarAgent(props: IDockviewPanelProps<SidebarPanelParams>) {
 			: railSlot.current;
 		if (!slot) return;
 		host.className = bottom
-			? "agent-bottom-dock pointer-events-auto flex w-[680px] max-w-full min-h-0 flex-col justify-end overflow-clip rounded-2xl bg-card shadow-xl ring-1 ring-border"
+			? "agent-bottom-dock pointer-events-auto flex w-[680px] max-w-full min-h-0 flex-col justify-end overflow-clip rounded-[24px] bg-card shadow-xl ring-1 ring-(--hairline)"
 			: "h-full min-h-0";
 		slot.append(host);
 		const view = chatView.current;

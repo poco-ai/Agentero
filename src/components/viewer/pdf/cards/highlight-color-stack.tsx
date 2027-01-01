@@ -1,6 +1,7 @@
 import { motion, useReducedMotion } from "motion/react";
 import { type Ref, useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Kbd } from "@/components/ui/kbd";
 import {
 	Tooltip,
 	TooltipContent,
@@ -207,14 +208,12 @@ export function HighlightColorStack({
 										</>
 									) : null}
 									{shortcuts ? (
-										<kbd className="ml-2 font-sans text-[10px] opacity-70">
-											{shortcutKey}
-										</kbd>
+										<Kbd className="ml-1.5">{shortcutKey}</Kbd>
 									) : null}
 								</span>
 								{shortcuts ? (
-									<span className="text-[10px] opacity-60">
-										<kbd className="font-sans">{underlineShortcut}</kbd>{" "}
+									<span className="inline-flex items-center gap-1.5">
+										<Kbd>{underlineShortcut}</Kbd>
 										{t("selection.shapeUnderline")}
 									</span>
 								) : null}

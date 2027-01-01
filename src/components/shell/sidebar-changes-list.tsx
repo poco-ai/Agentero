@@ -39,11 +39,7 @@ function statusLetter(status: ReviewChangeStatus): "M" | "A" | "D" {
 	return "M";
 }
 
-function statusLetterClass(
-	status: ReviewChangeStatus,
-	selected: boolean,
-): string {
-	if (selected) return "text-sidebar-primary-foreground/90";
+function statusLetterClass(status: ReviewChangeStatus): string {
 	if (status === "added") return DIFF_TONES.insert.stat;
 	if (status === "deleted") return DIFF_TONES.delete.stat;
 	return DIFF_TONES.modified.stat;
@@ -176,7 +172,7 @@ export function SidebarChangesList({
 												className={cn(
 													"block truncate text-micro",
 													selected
-														? "text-sidebar-primary-foreground/75"
+														? "text-muted-foreground"
 														: "text-muted-foreground/75",
 												)}
 											>
@@ -191,13 +187,12 @@ export function SidebarChangesList({
 										added={item.addedWords}
 										removed={item.removedWords}
 										hideZero
-										selected={selected}
 										className="text-caption"
 									/>
 									<span
 										className={cn(
 											"w-3.5 text-center font-sans font-semibold text-caption",
-											statusLetterClass(item.status, selected),
+											statusLetterClass(item.status),
 										)}
 									>
 										{statusLetter(item.status)}
@@ -301,7 +296,6 @@ export function SidebarChangesList({
 										added={item.addedWords ?? item.addedLines}
 										removed={item.removedWords ?? item.removedLines}
 										muted
-										selected={selected}
 										className="hidden text-micro opacity-80 @[260px]/changes:inline-flex"
 									/>
 								</button>

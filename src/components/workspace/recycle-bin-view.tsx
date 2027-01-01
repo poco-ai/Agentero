@@ -154,12 +154,7 @@ export function RecycleBinView({
 										key={item.id}
 										className="flex items-center gap-2 px-3 py-2 hover:bg-muted/40"
 									>
-										<Icon
-											className={cn(
-												"size-4 shrink-0",
-												item.isDir ? "text-blue-500" : "text-muted-foreground",
-											)}
-										/>
+										<Icon className="size-4 shrink-0 text-muted-foreground" />
 										<div className="min-w-0 flex-1">
 											{item.title ? (
 												<PaperTitle

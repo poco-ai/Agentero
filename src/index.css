@@ -611,13 +611,16 @@
 	--card-foreground: oklch(0.21 0.008 260);
 	--popover: oklch(1 0.001 260);
 	--popover-foreground: oklch(0.21 0.008 260);
-	--primary: oklch(0.25 0.012 260);
+	--primary: var(--default-primary);
 	--primary-foreground: oklch(0.99 0.001 260);
-	--default-primary: oklch(0.25 0.012 260);
+	--default-primary: oklch(0.32 0.012 260);
 	--default-ring: oklch(0.62 0.02 260);
 	--secondary: oklch(0.96 0.006 260);
 	--secondary-foreground: oklch(0.25 0.012 260);
 	--muted: oklch(0.962 0.006 260);
+	/* Muted and sidebar are nearly identical. Overlay the surface underneath. */
+	--button-hover: color-mix(in oklab, var(--foreground) 9%, transparent);
+	--button-active: color-mix(in oklab, var(--foreground) 14%, transparent);
 	--muted-foreground: oklch(0.48 0.014 260);
 	--accent: oklch(0.952 0.008 260);
 	--accent-foreground: oklch(0.25 0.012 260);
@@ -638,7 +641,7 @@
 	--radius: 0.5rem;
 	--sidebar: oklch(0.965 0.007 260);
 	--sidebar-foreground: oklch(0.21 0.008 260);
-	--sidebar-primary: oklch(0.25 0.012 260);
+	--sidebar-primary: var(--primary);
 	--sidebar-primary-foreground: oklch(0.99 0.001 260);
 	--sidebar-accent: oklch(0.935 0.01 260);
 	--sidebar-accent-foreground: oklch(0.25 0.012 260);
@@ -682,6 +685,14 @@
 	--hairline-strong: color-mix(in oklch, var(--border) 80%, transparent);
 	--hairline-ring: color-mix(in oklch, var(--foreground) 9%, transparent);
 	--specular-edge: oklch(1 0 0 / 0.55);
+	/* Quiet recessed tab strip and flat theme-tinted row fill. */
+	--tab-strip-bg: oklch(0.955 0.004 260);
+	--selected-tint-bg: color-mix(in oklch, var(--primary) 10%, transparent);
+	--selected-tint-ink: color-mix(
+		in oklab,
+		var(--primary) 78%,
+		var(--foreground)
+	);
 	/* User messages need one material step over the canvas: at muted (0.962)
 	   the bubble dissolves into the near-white page. */
 	--bubble-user-bg: oklch(0.925 0.006 260);
@@ -702,13 +713,15 @@
 	--card-foreground: oklch(0.98 0.004 260);
 	--popover: oklch(0.215 0.008 260);
 	--popover-foreground: oklch(0.98 0.004 260);
-	--primary: oklch(0.94 0.006 260);
+	--primary: var(--default-primary);
 	--primary-foreground: oklch(0.22 0.01 260);
 	--default-primary: oklch(0.94 0.006 260);
 	--default-ring: oklch(0.58 0.02 260);
 	--secondary: oklch(0.255 0.008 260);
 	--secondary-foreground: oklch(0.98 0.004 260);
 	--muted: oklch(0.255 0.008 260);
+	--button-hover: color-mix(in oklab, var(--foreground) 12%, transparent);
+	--button-active: color-mix(in oklab, var(--foreground) 18%, transparent);
 	--muted-foreground: oklch(0.72 0.012 260);
 	--accent: oklch(0.27 0.01 260);
 	--accent-foreground: oklch(0.98 0.004 260);
@@ -726,8 +739,8 @@
 	--chart-5: oklch(0.269 0.01 260);
 	--sidebar: oklch(0.18 0.007 260);
 	--sidebar-foreground: oklch(0.98 0.004 260);
-	--sidebar-primary: oklch(0.62 0.18 255);
-	--sidebar-primary-foreground: oklch(0.99 0.001 260);
+	--sidebar-primary: var(--primary);
+	--sidebar-primary-foreground: var(--primary-foreground);
 	--sidebar-accent: oklch(0.27 0.01 260);
 	--sidebar-accent-foreground: oklch(0.98 0.004 260);
 	--sidebar-border: oklch(0.98 0.004 260 / 12%);
@@ -744,6 +757,13 @@
 	--surface-scrim: oklch(0 0 0 / 0.42);
 	--hairline-ring: oklch(1 0 0 / 0.1);
 	--specular-edge: oklch(1 0 0 / 0.12);
+	--tab-strip-bg: oklch(0.135 0.005 260);
+	--selected-tint-bg: color-mix(in oklch, var(--primary) 15%, transparent);
+	--selected-tint-ink: color-mix(
+		in oklab,
+		var(--primary) 72%,
+		var(--foreground)
+	);
 	--bubble-user-bg: oklch(0.255 0.008 260);
 	--bubble-user-border: oklch(0.98 0.004 260 / 12%);
 	--composer-token-ink: color-mix(
@@ -759,6 +779,17 @@
 	--agentero-shadow-dialog:
 		0 2px 6px oklch(0 0 0 / 0.5), 0 28px 72px -16px oklch(0 0 0 / 0.65),
 		0 8px 24px -8px oklch(0 0 0 / 0.4);
+}
+
+/* Presets supply their own muted surface for ghost controls. */
+:root:has(> head > #agentero-ui-theme) {
+	--button-hover: var(--muted);
+	--button-active: var(--muted);
+}
+
+:root.dark:has(> head > #agentero-ui-theme) {
+	--button-hover: color-mix(in oklab, var(--muted) 50%, transparent);
+	--button-active: color-mix(in oklab, var(--muted) 70%, transparent);
 }
 
 @layer base {
@@ -1559,30 +1590,22 @@ html[data-linux-scrollbars]:has(
 .agentero-dockview,
 .agentero-dockview-theme {
 	--dv-group-view-background-color: var(--background);
-	/* Soften the strip so the active tab can lift off it. */
-	--dv-tabs-and-actions-container-background-color: color-mix(
-		in oklab,
-		var(--muted) 72%,
-		var(--background)
-	);
+	/* Recessed quiet strip so the crisp active tab separates cleanly. */
+	--dv-tabs-and-actions-container-background-color: var(--tab-strip-bg);
 	/* Match PaneHeader (`h-9` / 2.25rem) so the workspace aligns with side-pane headers. */
 	--dv-tabs-and-actions-container-height: 2.25rem;
 	/* Body 13 — match PaneHeader / sidebar so tab titles sit on the same rung. */
 	--dv-tabs-and-actions-container-font-size: 0.8125rem;
 	--dv-activegroup-visiblepanel-tab-background-color: var(--background);
-	--dv-activegroup-hiddenpanel-tab-background-color: color-mix(
-		in oklab,
-		var(--muted) 55%,
-		var(--background)
-	);
+	--dv-activegroup-hiddenpanel-tab-background-color: transparent;
 	--dv-inactivegroup-visiblepanel-tab-background-color: var(--background);
 	--dv-inactivegroup-hiddenpanel-tab-background-color: transparent;
 	--dv-activegroup-visiblepanel-tab-color: var(--foreground);
 	--dv-activegroup-hiddenpanel-tab-color: var(--muted-foreground);
 	--dv-inactivegroup-visiblepanel-tab-color: var(--foreground);
 	--dv-inactivegroup-hiddenpanel-tab-color: var(--muted-foreground);
-	--dv-tab-divider-color: var(--border);
-	--dv-separator-border: var(--border);
+	--dv-tab-divider-color: var(--hairline);
+	--dv-separator-border: var(--hairline);
 	/* IDE-style sash: the sash itself stays invisible; the 1px separator
 	 * line is the divider and darkens in place on hover/drag, like the
 	 * writing split handle. */
@@ -1821,8 +1844,8 @@ body.agentero-dockview-dragging * {
 	flex-shrink: 0;
 	position: relative;
 	z-index: 2;
-	/* Soft edge vs. content — prefer mask over a hard 1px when possible. */
-	border-bottom: 1px solid color-mix(in oklab, var(--border) 70%, transparent);
+	/* Soft hairline edge vs. content to match the Agent UI grammar. */
+	border-bottom: 1px solid var(--hairline);
 	-webkit-user-select: none;
 	user-select: none;
 }
@@ -1832,6 +1855,7 @@ body.agentero-dockview-dragging * {
  * Ellipsis needs min-width:0 on the flex chain + overflow on the title span.
  */
 .agentero-dockview .dv-tab {
+	position: relative;
 	max-width: 12rem;
 	min-width: 0;
 	/* Keep Dockview's padding inside DocumentTab's middle-click target. */
@@ -1848,14 +1872,37 @@ body.agentero-dockview-dragging * {
 		opacity var(--motion-duration-micro) var(--motion-ease-out);
 }
 
+/* Subtle centered divider between adjacent inactive tabs. */
+.agentero-dockview .dv-tab::after {
+	content: "";
+	position: absolute;
+	top: 50%;
+	right: 0;
+	width: 1px;
+	height: 14px;
+	transform: translateY(-50%);
+	background-color: var(--hairline-strong);
+	pointer-events: none;
+}
+
+.agentero-dockview .dv-tab:last-child::after,
+.agentero-dockview .dv-tab.dv-active-tab::after,
+.agentero-dockview .dv-tab:hover::after,
+.agentero-dockview .dv-tab:has(+ .dv-tab.dv-active-tab)::after,
+.agentero-dockview .dv-tab:has(+ .dv-tab:hover)::after {
+	opacity: 0;
+}
+
 .agentero-dockview .dv-tab:active {
 	opacity: 0.85;
 }
 
-/* A hairline of light across the active tab keeps it lifted without a hard border. */
+/* Crisp hairline definition on the active tab so it separates cleanly from the recessed strip. */
 .agentero-dockview .dv-tab.dv-active-tab {
-	box-shadow: inset 0 1px 0
-		color-mix(in oklab, var(--foreground) 7%, transparent);
+	box-shadow:
+		inset 0 1px 0 var(--hairline),
+		inset 1px 0 0 var(--hairline),
+		inset -1px 0 0 var(--hairline);
 }
 
 /* Keep the close affordance quiet at rest and give it a real hit target. */

@@ -460,9 +460,10 @@ export function HistorySessionList({
 								role="listitem"
 								size="xs"
 								className={cn(
-									"group min-w-0 flex-nowrap gap-1 py-0 pr-1 pl-2 focus-within:bg-muted/70 hover:bg-muted/70",
-									isActive &&
-										"bg-brand/10 focus-within:bg-brand/10 hover:bg-brand/10",
+									"group min-w-0 flex-nowrap gap-1 py-0 pr-1 pl-2 transition-colors duration-(--motion-duration-micro)",
+									isActive
+										? "bg-(--selected-tint-bg) font-medium text-(--selected-tint-ink)"
+										: "focus-within:bg-(--selected-tint-bg) hover:bg-(--selected-tint-bg)",
 								)}
 							>
 								<Button

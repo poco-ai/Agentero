@@ -16,7 +16,6 @@ export function DiffStatCounts({
 	removed,
 	hideZero = false,
 	muted = false,
-	selected = false,
 	className,
 }: {
 	added: number;
@@ -25,24 +24,14 @@ export function DiffStatCounts({
 	hideZero?: boolean;
 	/** Neutral color (used for Recently Confirmed rows). */
 	muted?: boolean;
-	/** Inverted foreground on selected sidebar rows. */
-	selected?: boolean;
 	className?: string;
 }) {
 	const showAdded = !hideZero || added > 0;
 	const showRemoved = !hideZero || removed > 0;
 	if (!showAdded && !showRemoved) return null;
 
-	const addClass = selected
-		? "text-sidebar-primary-foreground/90"
-		: muted
-			? "text-muted-foreground"
-			: DIFF_TONES.insert.stat;
-	const removeClass = selected
-		? "text-sidebar-primary-foreground/90"
-		: muted
-			? "text-muted-foreground"
-			: DIFF_TONES.delete.stat;
+	const addClass = muted ? "text-muted-foreground" : DIFF_TONES.insert.stat;
+	const removeClass = muted ? "text-muted-foreground" : DIFF_TONES.delete.stat;
 
 	return (
 		<span

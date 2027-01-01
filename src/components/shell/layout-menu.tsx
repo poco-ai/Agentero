@@ -219,10 +219,10 @@ export function LayoutMenu({
 								className={cn(
 									"apple-press flex flex-col gap-1.5 rounded-lg border p-1.5 text-left outline-none transition-[border-color,background-color,box-shadow,color] duration-(--motion-duration-fast) ease-(--motion-ease-out) focus-visible:ring-1 focus-visible:ring-ring",
 									disabled
-										? "cursor-not-allowed border-border/60 bg-muted/25 text-muted-foreground opacity-45"
+										? "cursor-not-allowed border-(--hairline) bg-muted/25 text-muted-foreground opacity-45"
 										: active
-											? "cursor-pointer border-brand/70 bg-brand/[0.07] text-foreground ring-1 ring-brand/25"
-											: "cursor-pointer border-border/70 bg-muted/35 text-muted-foreground hover:border-border hover:bg-muted/60 hover:text-foreground",
+											? "cursor-pointer border-primary/45 bg-(--selected-tint-bg) text-(--selected-tint-ink)"
+											: "cursor-pointer border-(--hairline) bg-card text-muted-foreground hover:border-border hover:bg-muted/60 hover:text-foreground",
 								)}
 							>
 								<LayoutPresetPreview preset={option.id} active={active} />

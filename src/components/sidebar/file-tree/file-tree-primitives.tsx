@@ -437,9 +437,8 @@ export const FileTreeFolderRow = ({
 			draggable={!readOnly}
 			className={cn(
 				"group flex h-7 min-h-7 w-full cursor-pointer items-center gap-1 rounded-md pl-2.5 pr-4 text-left text-sm font-normal",
-				FILE_TREE_ROW_STATE,
+				isSelected ? FILE_TREE_ROW_SELECTED_STATE : FILE_TREE_ROW_STATE,
 				cursorPath === path && !isSelected && FILE_TREE_ROW_CURSOR_STATE,
-				isSelected && FILE_TREE_ROW_SELECTED_STATE,
 				dropTargetPath === path && DROP_RING,
 				className,
 			)}
@@ -507,9 +506,12 @@ export const FileTreeFolderRow = ({
 					icon={
 						icon ??
 						(isExpanded ? (
-							<FolderOpen className="size-4 text-brand" aria-hidden />
+							<FolderOpen
+								className="size-4 text-muted-foreground"
+								aria-hidden
+							/>
 						) : (
-							<Folder className="size-4 text-brand" aria-hidden />
+							<Folder className="size-4 text-muted-foreground" aria-hidden />
 						))
 					}
 				/>
@@ -661,9 +663,8 @@ export const FileTreeFile = ({
 				draggable={!readOnly}
 				className={cn(
 					"group flex h-7 min-h-7 w-full cursor-pointer items-center gap-1 rounded-md pl-2.5 pr-4 text-sm font-normal",
-					FILE_TREE_ROW_STATE,
+					isSelected ? FILE_TREE_ROW_SELECTED_STATE : FILE_TREE_ROW_STATE,
 					cursorPath === path && !isSelected && FILE_TREE_ROW_CURSOR_STATE,
-					isSelected && FILE_TREE_ROW_SELECTED_STATE,
 					dropTargetPath === path && DROP_RING,
 					className,
 				)}

@@ -148,7 +148,7 @@ export const TitleBar = memo(function TitleBar({
 						// the Agent card shrinks to its label.
 						<span
 							aria-hidden
-							className="pointer-events-none invisible hidden h-6 shrink-0 items-center justify-center gap-1.5 rounded-md border px-2 text-xs md:flex"
+							className="pointer-events-none invisible hidden h-6.5 shrink-0 items-center justify-center gap-1.5 rounded-md border px-2.5 text-xs md:flex"
 						>
 							<span className="min-w-0 truncate">{agentWindowLabel}</span>
 							<ArrowUpRight className="size-3 shrink-0" />
@@ -165,10 +165,10 @@ export const TitleBar = memo(function TitleBar({
 							title={agentWindowLabel}
 							onClick={onToggleAgentWindow}
 							className={cn(
-								"apple-press pointer-events-auto hidden h-6 shrink-0 items-center justify-center gap-1.5 rounded-md border px-2 text-xs transition-colors duration-(--motion-duration-micro) focus-visible:ring-2 focus-visible:ring-ring/45 focus-visible:outline-none md:flex",
+								"apple-press pointer-events-auto hidden h-6.5 shrink-0 items-center justify-center gap-1.5 rounded-lg border px-2.5 text-xs transition-colors duration-(--motion-duration-micro) focus-visible:ring-2 focus-visible:ring-ring/45 focus-visible:outline-none md:flex",
 								agentWindowOpen
-									? "border-primary/40 bg-primary/20 text-primary"
-									: "border-primary/20 bg-primary/10 text-primary hover:bg-primary/15",
+									? "border-foreground/15 bg-foreground/[0.08] font-medium text-foreground hover:bg-foreground/[0.14]"
+									: "border-(--hairline) bg-card text-foreground shadow-xs hover:border-border hover:bg-(--button-hover)",
 							)}
 						>
 							<span className="min-w-0 truncate">{agentWindowLabel}</span>
@@ -220,7 +220,7 @@ export const TitleBar = memo(function TitleBar({
 									className={cn(
 										"text-primary md:hidden",
 										agentWindowOpen
-											? "bg-primary/20 text-primary hover:bg-primary/20"
+											? "bg-primary/20 hover:bg-primary/30"
 											: "hover:bg-primary/10 hover:text-primary",
 									)}
 								>
@@ -275,7 +275,8 @@ export const TitleBar = memo(function TitleBar({
 												}
 												aria-pressed={rightSidebarOpen}
 												className={cn(
-													rightSidebarOpen && "bg-muted text-foreground",
+													rightSidebarOpen &&
+														"bg-muted text-foreground hover:bg-foreground/[0.14]",
 												)}
 												onPointerDown={(event) => {
 													if (event.button !== 2) return;

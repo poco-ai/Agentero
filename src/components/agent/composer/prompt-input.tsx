@@ -35,6 +35,7 @@ import {
 	InputGroupButton,
 	InputGroupTextarea,
 } from "@/components/ui/input-group";
+import { Kbd } from "@/components/ui/kbd";
 import { Spinner } from "@/components/ui/spinner";
 import {
 	Tooltip,
@@ -706,9 +707,7 @@ export const PromptInputButton = ({
 			<TooltipTrigger asChild>{button}</TooltipTrigger>
 			<TooltipContent side={side}>
 				{tooltipContent}
-				{shortcut && (
-					<span className="ml-2 text-muted-foreground">{shortcut}</span>
-				)}
+				{shortcut && <Kbd>{shortcut}</Kbd>}
 			</TooltipContent>
 		</Tooltip>
 	);

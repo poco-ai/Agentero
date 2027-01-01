@@ -24,7 +24,11 @@ import { SidebarChangesList } from "@/components/shell/sidebar-changes-list";
 import { SidebarDiffView } from "@/components/shell/sidebar-diff-view";
 import { SidebarVaultPicker } from "@/components/shell/sidebar-vault-picker";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import {
+	InputGroup,
+	InputGroupAddon,
+	InputGroupInput,
+} from "@/components/ui/input-group";
 import {
 	Popover,
 	PopoverContent,
@@ -609,7 +613,7 @@ export function SidebarFilesPanel({
 			data-sidebar-view={api.id}
 			className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden bg-sidebar"
 		>
-			<div className="flex h-9 shrink-0 items-center gap-1.5 border-border border-b px-2">
+			<div className="flex h-9 shrink-0 items-center gap-1.5 border-(--hairline) border-b px-2">
 				{previewPath && vaultPath ? (
 					<div className="flex min-w-0 flex-1 items-center">
 						<div className="flex min-w-0 items-center gap-0.5 overflow-x-auto rounded-full bg-muted/60 px-2 py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
@@ -713,7 +717,7 @@ export function SidebarFilesPanel({
 						onPointerCancel={endTreeResize}
 						onKeyDown={nudgeTreeWidth}
 					>
-						<span className="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-border transition-colors group-hover:bg-foreground/25" />
+						<span className="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-(--hairline) transition-colors group-hover:bg-foreground/25" />
 					</div>
 				) : null}
 				{vaultPath ? (
@@ -770,19 +774,21 @@ export function SidebarFilesPanel({
 							</div>
 						</div>
 						<div className="flex shrink-0 items-center px-2 py-1.5">
-							<div className="relative min-w-0 flex-1">
-								<Search
-									className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
-									aria-hidden
-								/>
-								<Input
+							<InputGroup className="flex-1 border-(--hairline) bg-card shadow-xs">
+								<InputGroupAddon className="pl-2.5">
+									<Search
+										className="size-3.5 text-muted-foreground"
+										aria-hidden
+									/>
+								</InputGroupAddon>
+								<InputGroupInput
 									value={query}
 									onChange={(event) => setQuery(event.target.value)}
 									placeholder={t("sidebarTabs.filterFiles")}
 									aria-label={t("sidebarTabs.filterFiles")}
-									className="h-8 rounded-full pl-8 text-xs"
+									className="h-full pr-2 text-xs"
 								/>
-							</div>
+							</InputGroup>
 						</div>
 						{asideView === "files" ? (
 							<>

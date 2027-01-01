@@ -1,30 +1,28 @@
 /**
  * Interaction tones shared by sidebar tree rows, the writing outline and the
- * Zen session list: muted at rest, primary text color while hovered. Selected
- * rows and their actions override both states with the inverted sidebar
- * foreground.
+ * Zen session list: muted at rest, primary text color while hovered. Unselected
+ * hover, keyboard cursor, and selected rows share the exact same flat
+ * theme-tinted fill (`--selected-tint-bg`) with no shadow, blur, or left bar;
+ * selected rows distinguish themselves through medium weight and tinted ink.
  */
-export const TREE_ROW_TEXT_STATE =
-	"text-muted-foreground hover:text-foreground";
+const TREE_ROW_TEXT_STATE = "text-muted-foreground hover:text-foreground";
 
 /** Row interaction states shared by the reading tree and the writing sidebar. */
-export const FILE_TREE_ROW_STATE = `${TREE_ROW_TEXT_STATE} transition-colors duration-(--motion-duration-micro) ease-(--motion-ease-out) hover:bg-sidebar-accent/80 active:not-has-[[data-tex-compile]:active]:bg-sidebar-accent focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-brand`;
+export const FILE_TREE_ROW_STATE = `${TREE_ROW_TEXT_STATE} transition-colors duration-(--motion-duration-micro) ease-(--motion-ease-out) hover:bg-(--selected-tint-bg) active:not-has-[[data-tex-compile]:active]:bg-(--selected-tint-bg) focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring/50`;
 export const FILE_TREE_ROW_SELECTED_STATE =
-	"bg-sidebar-primary/75 text-sidebar-primary-foreground hover:text-sidebar-primary-foreground hover:bg-sidebar-primary/75 active:not-has-[[data-tex-compile]:active]:bg-sidebar-primary/75 [&_svg]:text-sidebar-primary-foreground/90";
-/** Keyboard cursor: exactly the hover material, not the selected (opened) row. */
+	"bg-(--selected-tint-bg) font-medium text-(--selected-tint-ink) transition-colors duration-(--motion-duration-micro) ease-(--motion-ease-out) focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring/50 [&_svg]:text-(--selected-tint-ink)";
+/** Keyboard cursor: matches the exact hover/selected fill with neutral ink. */
 export const FILE_TREE_ROW_CURSOR_STATE =
-	"bg-sidebar-accent/80 text-foreground";
+	"bg-(--selected-tint-bg) text-foreground";
 
 /**
  * Icon actions inside a row (archive, more) fade in where the resting
- * timestamp sits. A selected row is already inverted, so painting the page
- * background over it would swallow the inverted icon; its actions hover on a
- * translucent layer of the row's own foreground instead.
+ * timestamp sits. Both resting and selected rows use a soft translucent tint
+ * so actions blend cleanly over the shared row fill.
  */
-export const TREE_ROW_ACTION_STATE =
-	"text-muted-foreground hover:bg-background/85 hover:text-foreground";
+export const TREE_ROW_ACTION_STATE = `${TREE_ROW_TEXT_STATE} hover:bg-primary/15`;
 export const TREE_ROW_ACTION_SELECTED_STATE =
-	"hover:bg-sidebar-primary-foreground/15";
+	"text-(--selected-tint-ink)/80 hover:bg-primary/15 hover:text-(--selected-tint-ink)";
 
 /** Content inset shared by every row: base padding plus one step per level. */
 export const TREE_ROW_INSET_PX = 10;
