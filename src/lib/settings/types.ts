@@ -44,6 +44,7 @@ export type BuiltinLibraryColumnKey =
 	| "tags"
 	| "id"
 	| "citations"
+	| "resources"
 	| "progress";
 
 /** Sortable / customizable columns in the papers Library table, including custom properties. */
@@ -60,7 +61,7 @@ export type LibraryColumnPref = {
 	widthRem?: number;
 	/** Date column display format (`date` only; omitted = `"full"`). */
 	dateFormat?: LibraryDateFormat;
-	/** Progress column only: show the reading-state label beside the icon. */
+	/** Progress column only: show the reading-state label beside the icon unless explicitly hidden. */
 	showText?: boolean;
 };
 
@@ -68,6 +69,7 @@ export type LibraryColumnPref = {
 export const LIBRARY_COLUMN_KEYS: LibraryColumnKey[] = [
 	"progress",
 	"title",
+	"resources",
 	"authors",
 	"date",
 	"publication",

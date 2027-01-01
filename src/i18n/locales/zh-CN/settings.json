@@ -127,7 +127,7 @@
 			"section": "浏览器",
 			"linkTarget": "默认打开方式",
 			"linkTargetHint": "按住 {{key}} 点击链接或「打开」按钮，可临时使用另一种方式。",
-			"external": "外部浏览器（系统默认）",
+			"external": "外部浏览器",
 			"sidebar": "内置侧栏浏览器",
 			"importLabel": "导入 Cookie",
 			"fromFile": "从文件导入",

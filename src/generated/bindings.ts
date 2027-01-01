@@ -447,6 +447,7 @@ export const commands = {
 	 * entries when the same paper was imported under multiple paths (#248).
 	 */
 	paperList: (args: PaperListArgs, options?: InvokeOptions) => typedError<PaperListRow_Serialize[], ErrorBody_Serialize>(__TAURI_INVOKE("paper_list", { args }, options)),
+	paperResources: (args: PaperResourcesArgs, options?: InvokeOptions) => typedError<PaperResources_Serialize[], ErrorBody_Serialize>(__TAURI_INVOKE("paper_resources", { args }, options)),
 	/**
 	 * Move an item into another `papers/` folder on disk and rewrite matching
 	 * catalog path prefixes. Never overwrites an existing target.
@@ -6746,6 +6747,32 @@ export type PaperIngestReconcileArgs = {
  */
 export type PaperKind = "arxiv" | "pdf" | "html" | "doi" | "other";
 
+export type PaperLayoutState = "no_pdf" | "missing" | "queued" | "running" | "ready" | "warning" | "incomplete" | "failed";
+
+export type PaperLayoutStatus = PaperLayoutStatus_Serialize | PaperLayoutStatus_Deserialize;
+
+export type PaperLayoutStatus_Deserialize = {
+	status: PaperLayoutState,
+	path?: string | null,
+	provider?: string | null,
+	model?: string | null,
+	mode?: string | null,
+	generated_at?: string | null,
+	warning_pages: number[],
+	error?: string | null,
+};
+
+export type PaperLayoutStatus_Serialize = {
+	status: PaperLayoutState,
+	path?: string,
+	provider?: string,
+	model?: string,
+	mode?: string,
+	generated_at?: string,
+	warning_pages?: number[],
+	error?: string,
+};
+
 export type PaperListArgs = {
 	vaultPath: string,
 };
@@ -7153,6 +7180,27 @@ export type PaperResolveIdentifierArgs = {
 	text: string,
 };
 
+export type PaperResources = PaperResources_Serialize | PaperResources_Deserialize;
+
+export type PaperResourcesArgs = {
+	vaultPath: string,
+	paths: string[],
+};
+
+export type PaperResources_Deserialize = {
+	path: string,
+	notes: boolean,
+	translation: PaperTranslation,
+	layout: PaperLayoutStatus_Deserialize,
+};
+
+export type PaperResources_Serialize = {
+	path: string,
+	notes: boolean,
+	translation: PaperTranslation,
+	layout: PaperLayoutStatus_Serialize,
+};
+
 /**  Frontend-facing title/keyword search candidate. */
 export type PaperSearchCandidate = PaperSearchCandidate_Serialize | PaperSearchCandidate_Deserialize;
 
@@ -7269,6 +7317,8 @@ export type PaperTag_Serialize = {
 	name: string,
 	color: string | null,
 };
+
+export type PaperTranslation = "missing" | "partial" | "ready" | "available";
 
 export type PaperUpdateMetaArgs = PaperUpdateMetaArgs_Serialize | PaperUpdateMetaArgs_Deserialize;
 

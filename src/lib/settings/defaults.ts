@@ -186,7 +186,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
 	paperTreeLabelMode: "title-author",
 	paperTreeSortMode: "folder",
 	autoUpdateInternalLinks: "ask",
-	browserLinkTarget: "external",
+	browserLinkTarget: "sidebar",
 	terminalApp: "",
 	pdfScrollStrategy: "vertical",
 	soundEnabled: true,

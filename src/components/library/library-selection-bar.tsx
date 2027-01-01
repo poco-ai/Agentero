@@ -15,8 +15,10 @@ import {
 	X,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { usePaperCompletionActions } from "@/components/library/hooks/use-paper-completion-actions";
 import { FloatingPill } from "@/components/shared/pill";
 import { SelectionPill } from "@/components/shared/selection-pill";
+import type { PaperLibraryRow } from "@/lib/paper/types";
 
 export function LibrarySelectionBar({
 	count,
@@ -28,6 +30,7 @@ export function LibrarySelectionBar({
 	onCopy,
 	onMove,
 	onReanalyzeLayout,
+	resourcePapers,
 	onDelete,
 	onClear,
 }: {
@@ -42,10 +45,12 @@ export function LibrarySelectionBar({
 	onCopy?: () => void;
 	onMove?: () => void;
 	onReanalyzeLayout?: () => void;
+	resourcePapers: readonly PaperLibraryRow[];
 	onDelete: () => void;
 	onClear: () => void;
 }) {
 	const { t } = useTranslation("sidebar");
+	const completionActions = usePaperCompletionActions(resourcePapers, onClear);
 	const countLabel =
 		count > 0
 			? t("papersLibrary.selection.count", { count })
@@ -101,6 +106,7 @@ export function LibrarySelectionBar({
 					},
 				]
 			: []),
+		...completionActions,
 		{
 			id: "delete",
 			label: deleteLabel,

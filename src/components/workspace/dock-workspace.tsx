@@ -245,9 +245,6 @@ function WorkspaceTab({
 	api,
 	containerApi: _containerApi,
 	params: _params,
-	onPointerDown,
-	onPointerUp,
-	onPointerLeave,
 	tabLocation: _tabLocation,
 	...rest
 }: ComponentProps<typeof DockviewDefaultTab>) {
@@ -256,7 +253,6 @@ function WorkspaceTab({
 		useWorkspace();
 	const active = activePanelId === api.id;
 	const [title, setTitle] = useState(api.title);
-	const middleClickRef = useRef(false);
 	const tab = tabsById.get(api.id) ?? null;
 	// Library is the resident tab — no close affordance.
 	const isLibrary = Boolean(tab && isLibraryVirtualPath(tab.path));
@@ -395,21 +391,6 @@ function WorkspaceTab({
 					</>
 				)
 			}
-			onPointerDown={(event) => {
-				middleClickRef.current = event.button === 1;
-				onPointerDown?.(event);
-			}}
-			onPointerUp={(event) => {
-				if (middleClickRef.current && event.button === 1 && !isLibrary) {
-					close();
-				}
-				middleClickRef.current = false;
-				onPointerUp?.(event);
-			}}
-			onPointerLeave={(event) => {
-				middleClickRef.current = false;
-				onPointerLeave?.(event);
-			}}
 		/>
 	);
 }

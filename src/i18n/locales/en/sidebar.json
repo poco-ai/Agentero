@@ -1,4 +1,53 @@
 {
+	"resources": {
+		"title": "Resources",
+		"notes": "Notes",
+		"translation": "Translation",
+		"layout": "Layout",
+		"reading": "Generating notes",
+		"hasNotes": "Has notes",
+		"noNotes": "No notes",
+		"complete": "Complete",
+		"missingCount": "{{count}} missing",
+		"show": "Resources",
+		"warningPages": "Content gaps on pages {{pages}}",
+		"filter": "Filter paper resources",
+		"clear": "Clear filters",
+		"repair": "Analyze missing or failed layouts ({{count}})",
+		"working": "In progress",
+		"translated": "With translation",
+		"layoutState": {
+			"missing": "Not analyzed",
+			"running": "Analyzing",
+			"queued": "Layout analysis queued",
+			"ready": "Layout analyzed",
+			"failed": "Layout analysis failed",
+			"warning": "Layout warnings",
+			"incomplete": "Incomplete layout",
+			"no_pdf": "No PDF"
+		},
+		"translationState": {
+			"missing": "Not translated",
+			"running": "Translating",
+			"queued": "Translation queued",
+			"ready": "Translated",
+			"failed": "Translation failed",
+			"partial": "Partially translated",
+			"available": "Translation available"
+		},
+		"action": {
+			"read": "Read with Agent",
+			"reread": "Read again with Agent",
+			"download": "Download PDF",
+			"translate": "Translate paper",
+			"retranslate": "Retranslate",
+			"continue": "Complete translation",
+			"retryTranslation": "Retry translation",
+			"view": "View paper",
+			"analyze": "Analyze layout",
+			"retry": "Re-analyze layout"
+		}
+	},
 	"newNoteLabel": "New note",
 	"fileTree": {
 		"empty": "Empty folder",
@@ -245,13 +294,13 @@
 			"inferred": "Inferred from template"
 		},
 		"colCitations": "Citations",
+		"progressHeader": "Status",
 		"colProgress": "Reading status",
 		"progressState": {
 			"unread": "Unread",
 			"reading": "Reading",
 			"read": "Read"
 		},
-		"progressPages": "{{read}}/{{total}} pages",
 		"progressMarkRead": "Mark as read",
 		"progressMarkUnread": "Remove read mark",
 		"progressShowText": "Show text",

@@ -161,6 +161,7 @@ macro_rules! command_list {
             crate::features::paper::catalog::commands::paper_open_bundle,
             crate::features::paper::catalog::commands::paper_get,
             crate::features::paper::catalog::commands::paper_list,
+            crate::features::paper::catalog::commands::paper_resources,
             crate::features::paper::catalog::commands::paper_move,
             crate::features::paper::catalog::commands::paper_copy,
             crate::features::paper::catalog::commands::paper_repath,

@@ -41,7 +41,9 @@ async function refreshPaperNotes(path: string, isActive: () => boolean) {
  * On-demand assets: missing local PDF, and/or arXiv TeX when fetchable but
  * absent.
  */
-export async function downloadPaperAssetsAction(node: FileNode): Promise<void> {
+export async function downloadPaperAssetsAction(
+	node: Pick<FileNode, "path">,
+): Promise<void> {
 	const { vaultPath } = currentVaultSession();
 	if (!vaultPath) return;
 	const rel = normalizeRelPaperPath(toVaultRelative(vaultPath, node.path));
@@ -104,7 +106,7 @@ export async function recaptureWebpageSnapshot(
  * paper-reader workflow: manual read on complete + unread papers.
  * Progress surfaces in the bottom-left background tasks panel.
  */
-export async function readPaper(node: FileNode): Promise<void> {
+export async function readPaper(node: Pick<FileNode, "path">): Promise<void> {
 	const { vaultPath, isActive } = currentVaultSession();
 	if (!vaultPath) return;
 	const rel = normalizeRelPaperPath(toVaultRelative(vaultPath, node.path));

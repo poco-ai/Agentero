@@ -496,8 +496,8 @@ pub(super) fn normalize(s: &mut AppSettings) {
         } else {
             None
         };
-        let show_text = if key == "progress" && col.show_text == Some(true) {
-            Some(true)
+        let show_text = if key == "progress" {
+            col.show_text
         } else {
             None
         };
@@ -514,7 +514,15 @@ pub(super) fn normalize(s: &mut AppSettings) {
     }
     for fallback in default_library_columns() {
         if !seen.iter().any(|key| key == &fallback.key) {
-            cols.push(fallback);
+            if fallback.key == "resources" {
+                let index = cols
+                    .iter()
+                    .position(|col| col.key == "title")
+                    .map_or(cols.len(), |i| i + 1);
+                cols.insert(index, fallback);
+            } else {
+                cols.push(fallback);
+            }
         }
     }
     for col in cols.iter_mut() {

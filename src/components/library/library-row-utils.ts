@@ -230,9 +230,9 @@ export function setDateColumnFormat(
 	});
 }
 
-/** Whether the progress column shows the reading-state label (`false` when unset). */
+/** Whether the progress column shows the reading-state label (`true` when unset). */
 export function getProgressColumnShowText(cols: LibraryColumnPref[]): boolean {
-	return cols.find((c) => c.key === "progress")?.showText === true;
+	return cols.find((c) => c.key === "progress")?.showText !== false;
 }
 
 /** Toggle the progress-column label without disturbing width/visibility. */
@@ -240,12 +240,7 @@ export function setProgressColumnShowText(
 	cols: LibraryColumnPref[],
 	showText: boolean,
 ): LibraryColumnPref[] {
-	return cols.map((c) => {
-		if (c.key !== "progress") return c;
-		if (showText) return { ...c, showText: true };
-		const { showText: _, ...rest } = c;
-		return rest;
-	});
+	return cols.map((c) => (c.key === "progress" ? { ...c, showText } : c));
 }
 
 /** Narrow i18n helper for column renderers (avoids strict TFunction key unions). */

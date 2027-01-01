@@ -307,6 +307,23 @@ export async function enrichRawRegionsWithPageText(
 	};
 }
 
+// A viewer can still show in-memory regions. A background job promises both files to CLI and MCP.
+async function publishLayoutIndex(
+	options: RunLayoutAnalysisOptions,
+	regions: readonly PdfLayoutRegion[],
+) {
+	try {
+		await writeLayoutIndexFromRaw(
+			options.paperAbsPath,
+			regions,
+			options.target,
+		);
+	} catch (error) {
+		if (options.target?.jobId) throw error;
+		logger.warn("layout index write failed", { error: errorText(error) });
+	}
+}
+
 /**
  * 1) Extract text on every caption / body / abstract box
  * 2) Assign captionRole (Figure/Table/Algorithm/subpanel)
@@ -513,6 +530,7 @@ export async function runDocumentLayoutAnalysis(
 						});
 					}
 				}
+				await publishLayoutIndex(options, raw);
 				setLayoutDocumentResult(result);
 				const summary = summarizeLayoutResult(result);
 				setUi({
@@ -526,12 +544,6 @@ export async function runDocumentLayoutAnalysis(
 					cache: true,
 					regions: result.regions,
 				});
-				// The index write is a no-op when the content is unchanged.
-				await writeLayoutIndexFromRaw(
-					options.paperAbsPath,
-					raw,
-					options.target,
-				).catch(() => undefined);
 				options.onDone?.(summary, result.regions.length);
 				return null;
 			} catch (error) {
@@ -721,16 +733,7 @@ export async function runDocumentLayoutAnalysis(
 						const message = errorText(e);
 						logger.warn("layout sidecar write failed", { error: message });
 					}
-					try {
-						await writeLayoutIndexFromRaw(
-							options.paperAbsPath,
-							rawRegions,
-							options.target,
-						);
-					} catch (e) {
-						const message = errorText(e);
-						logger.warn("layout index write failed", { error: message });
-					}
+					await publishLayoutIndex(options, rawRegions);
 					setLayoutDocumentResult(result);
 					const summary = summarizeLayoutResult(result);
 					setUi({
@@ -869,7 +872,7 @@ async function finalizeRemoteLayoutRegions(args: {
 	raw: PdfLayoutRegion[];
 	pageSizes: Map<number, { width: number; height: number }>;
 	totalPages: number;
-	backendLabel: string;
+	backendLabel: RemoteLayoutProviderDescriptor["id"];
 	sidecarMode: LayoutSidecarMode;
 	cancelClosedDocument: () => void;
 	setUi: (ui: LayoutAnalysisUiStatus) => void;
@@ -937,6 +940,7 @@ async function finalizeRemoteLayoutRegions(args: {
 
 	try {
 		await writeLayoutSidecar(options.paperAbsPath, enriched, args.sidecarMode, {
+			model: loadSettings().layout.providerConfigs?.[args.backendLabel]?.model,
 			target: options.target,
 			completeness,
 		});
@@ -945,16 +949,7 @@ async function finalizeRemoteLayoutRegions(args: {
 		const message = errorText(e);
 		logger.warn("layout sidecar write failed", { error: message });
 	}
-	try {
-		await writeLayoutIndexFromRaw(
-			options.paperAbsPath,
-			enriched,
-			options.target,
-		);
-	} catch (e) {
-		const message = errorText(e);
-		logger.warn("layout index write failed", { error: message });
-	}
+	await publishLayoutIndex(options, enriched);
 
 	if (options.isDocumentOpen && !options.isDocumentOpen()) {
 		args.cancelClosedDocument();

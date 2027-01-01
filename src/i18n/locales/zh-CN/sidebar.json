@@ -1,4 +1,53 @@
 {
+	"resources": {
+		"title": "资源",
+		"notes": "精读笔记",
+		"translation": "全文翻译",
+		"layout": "版面解析",
+		"reading": "精读中",
+		"hasNotes": "已有笔记",
+		"noNotes": "无笔记",
+		"complete": "齐全",
+		"missingCount": "缺 {{count}} 项",
+		"show": "查看资源",
+		"warningPages": "第 {{pages}} 页内容缺失",
+		"filter": "筛选论文资源",
+		"clear": "清除筛选",
+		"repair": "补解析缺失或失败的论文（{{count}}）",
+		"working": "处理中",
+		"translated": "有译文",
+		"layoutState": {
+			"missing": "未解析",
+			"running": "解析中",
+			"queued": "等待解析",
+			"ready": "已解析",
+			"failed": "解析失败",
+			"warning": "解析有告警",
+			"incomplete": "解析不完整",
+			"no_pdf": "无 PDF"
+		},
+		"translationState": {
+			"missing": "未翻译",
+			"running": "翻译中",
+			"queued": "等待翻译",
+			"ready": "已翻译",
+			"failed": "翻译失败",
+			"partial": "部分翻译",
+			"available": "已有译文"
+		},
+		"action": {
+			"read": "精读论文",
+			"reread": "重新精读论文",
+			"download": "下载 PDF",
+			"translate": "全文翻译",
+			"retranslate": "重新翻译",
+			"continue": "补全翻译",
+			"retryTranslation": "重试翻译",
+			"view": "查看论文",
+			"analyze": "解析版面",
+			"retry": "重新解析版面"
+		}
+	},
 	"newNoteLabel": "新建笔记",
 	"fileTree": {
 		"empty": "空文件夹",
@@ -235,13 +284,13 @@
 			"inferred": "由模板推断"
 		},
 		"colCitations": "被引量",
+		"progressHeader": "状态",
 		"colProgress": "阅读状态",
 		"progressState": {
 			"unread": "未读",
 			"reading": "在读",
 			"read": "已读"
 		},
-		"progressPages": "{{read}}/{{total}} 页",
 		"progressMarkRead": "标记为已读",
 		"progressMarkUnread": "取消已读标记",
 		"progressShowText": "显示文字",

@@ -19,6 +19,7 @@ import {
 import { updateBackgroundTask } from "@/lib/jobs/background-tasks";
 import { runLocalActivity } from "@/lib/jobs/tasks";
 import { setLibraryPaperIsRead } from "@/lib/paper/library-store";
+import { setPaperReading } from "@/lib/paper/resources";
 import { paperTaskLabel } from "@/lib/paper/task-label";
 import { fireCommand } from "@/lib/platform/ipc";
 import { isTauri } from "@/lib/platform/tauri";
@@ -150,12 +151,9 @@ export async function runPaperReaderWorkflow(opts: {
 		return;
 	}
 	inflightReads.add(paperRel);
+	setPaperReading(opts.vaultRoot, paperRel, true);
 
 	try {
-		const notesAbs = joinVaultPath(opts.vaultRoot, `${paperRel}/NOTES.md`);
-		// An unchanged NOTES.md means the agent did not write any notes.
-		const notesBefore = await readVaultFile(notesAbs).catch(() => null);
-
 		await runLocalActivity(
 			{
 				kind: "paperRead",
@@ -164,6 +162,10 @@ export async function runPaperReaderWorkflow(opts: {
 			},
 			async ({ id, signal, setDetail }) => {
 				setDetail(i18n.t("app:tasks.paperReadStarting"));
+
+				const notesAbs = joinVaultPath(opts.vaultRoot, `${paperRel}/NOTES.md`);
+				// An unchanged NOTES.md means the agent did not write any notes.
+				const notesBefore = await readVaultFile(notesAbs).catch(() => null);
 
 				const userPrompt = buildPaperReaderUserPrompt(paperRel);
 				const seat = await resolvePaperReaderSeat();
@@ -246,8 +248,10 @@ export async function runPaperReaderWorkflow(opts: {
 				await setLibraryPaperIsRead(opts.vaultRoot, paperRel, true);
 				setDetail(i18n.t("app:tasks.paperReadDone"));
 			},
+			{ concurrency: 2 },
 		);
 	} finally {
 		inflightReads.delete(paperRel);
+		setPaperReading(opts.vaultRoot, paperRel, false);
 	}
 }

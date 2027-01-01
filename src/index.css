@@ -81,6 +81,26 @@
 	}
 }
 
+/* Presets override primary, but leave the built-in blue brand unchanged.
+ * Use Cartesian OKLab so neutral foregrounds with an explicit 0° hue
+ * do not pull the theme color toward red during interpolation. */
+:root:has(> head > #agentero-ui-theme)
+	:is([data-paper-resources], [data-paper-resource-menu]) {
+	--brand-surface: color-mix(in oklab, var(--primary) 12%, transparent);
+	--brand-ink: color-mix(in oklab, var(--primary) 82%, var(--foreground));
+	--brand-border: color-mix(in oklab, var(--primary) 28%, transparent);
+}
+
+/* Reading states keep their semantic blue and green across presets. */
+:root:not(.dark):has(> head > #agentero-ui-theme)
+	:is([data-reading-status], [data-paper-resources]) {
+	--success-ink: color-mix(in oklab, var(--success) 82%, var(--foreground));
+}
+
+:root:not(.dark):has(> head > #agentero-ui-theme) [data-reading-status] {
+	--brand-ink: color-mix(in oklab, var(--brand) 82%, var(--foreground));
+}
+
 /* Settings search jump: hold the row highlight, then fade out (~1.5s). */
 @keyframes settings-search-flash {
 	0%,
@@ -1800,6 +1820,8 @@ body.agentero-dockview-dragging * {
 .agentero-dockview .dv-tab {
 	max-width: 12rem;
 	min-width: 0;
+	/* Keep Dockview's padding inside DocumentTab's middle-click target. */
+	padding: 0;
 	overflow: hidden;
 	/* Browser-style tab silhouette: square at the content edge, soft on top. */
 	border-radius: 0.375rem 0.375rem 0 0;
@@ -1844,6 +1866,7 @@ body.agentero-dockview-dragging * {
 
 .agentero-dockview .dv-tab .dv-default-tab {
 	min-width: 0;
+	padding: 0.25rem 0.5rem;
 	overflow: hidden;
 }
 

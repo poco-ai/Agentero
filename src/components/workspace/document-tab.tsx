@@ -1,5 +1,5 @@
 import { X } from "lucide-react";
-import type { ComponentProps, ReactNode } from "react";
+import { type ComponentProps, type ReactNode, useRef } from "react";
 import { cn } from "@/lib/core/utils";
 import type { ShortcutId } from "@/lib/shell/shortcuts";
 
@@ -31,10 +31,43 @@ export function DocumentTab({
 	closeShortcut,
 	trailing,
 	className,
+	onPointerDown,
+	onPointerUp,
+	onPointerLeave,
+	onPointerCancel,
 	...rest
 }: DocumentTabProps) {
+	// Only close if the same middle press is released without leaving the tab.
+	const middlePointer = useRef<number | null>(null);
 	return (
-		<div {...rest} className={cn("dv-default-tab group", className)}>
+		<div
+			{...rest}
+			className={cn("dv-default-tab group", className)}
+			onPointerDown={(event) => {
+				if (onClose && event.button === 1) {
+					event.preventDefault();
+					// Dockview also starts pointer drags for non-primary buttons.
+					event.stopPropagation();
+					middlePointer.current = event.pointerId;
+				}
+				onPointerDown?.(event);
+			}}
+			onPointerUp={(event) => {
+				if (middlePointer.current === event.pointerId) {
+					middlePointer.current = null;
+					if (event.button === 1) onClose?.();
+				}
+				onPointerUp?.(event);
+			}}
+			onPointerLeave={(event) => {
+				middlePointer.current = null;
+				onPointerLeave?.(event);
+			}}
+			onPointerCancel={(event) => {
+				middlePointer.current = null;
+				onPointerCancel?.(event);
+			}}
+		>
 			{icon ? <span className="dv-default-tab-icon">{icon}</span> : null}
 			{/* biome-ignore lint/a11y/noStaticElementInteractions: the enclosing tab already carries role="tab"; renaming is also reachable from the tab context menu */}
 			<span

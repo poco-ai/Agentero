@@ -43,22 +43,7 @@ impl McpHost for DesktopMcpHost {
             .pdf_path
             .is_some()
         {
-            let settings = self
-                .app
-                .try_state::<crate::features::system::settings::AppSettingsStore>();
-            let provider = settings.as_ref().map(|s| s.layout_backend());
-            let model = settings
-                .as_ref()
-                .zip(provider.as_deref())
-                .and_then(|(s, p)| s.layout_model(p));
-            let _ = agentero_core::features::paper::catalog::layout_status::set_layout_status(
-                vault,
-                &plan.vault_rel,
-                "queued",
-                provider.as_deref(),
-                model.as_deref(),
-                None,
-            );
+            // Only JobCenter can confirm a live vault session and announce a queued job.
             crate::features::paper::import::job_runners::spawn_layout_after_import(
                 Some(&self.app),
                 vault,

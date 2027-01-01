@@ -458,122 +458,117 @@ pub fn provider_id_for_mode(mode: &str) -> Option<&'static str> {
     }
 }
 
-/// Unified per-paper layout status shared by CLI, MCP, and desktop queries.
-///
-/// File truth (`source/layout.json` + local PDF existence) defines `no_pdf`,
-/// `missing`, `ready`, `warning`, and `incomplete`. The catalog side table
-/// `paper_layout_status` overlays transient states (`queued`, `running`) and
-/// the most recent failure (`failed` + `error`) across restarts.
-pub fn inspect_layout_status(vault: &std::path::Path, paper_rel: &str) -> serde_json::Value {
+#[derive(Debug, Clone, Copy, Serialize, specta::Type, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum PaperLayoutState {
+    NoPdf,
+    Missing,
+    Queued,
+    Running,
+    Ready,
+    Warning,
+    Incomplete,
+    Failed,
+}
+
+#[derive(Debug, Serialize, specta::Type)]
+pub struct PaperLayoutStatus {
+    pub status: PaperLayoutState,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub provider: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mode: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub generated_at: Option<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub warning_pages: Vec<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+// Library queries only need the source and completeness metadata. Skip allocating
+// the region tree (including text, styles and geometry) for every PDF.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct LayoutSummary {
+    schema_version: u32,
+    source: LayoutSidecarSource,
+    #[serde(rename = "regions")]
+    _regions: Vec<serde::de::IgnoredAny>,
+}
+
+pub fn inspect_layout_status(vault: &std::path::Path, paper_rel: &str) -> PaperLayoutStatus {
+    use PaperLayoutState::*;
     let dir = vault.join(paper_rel);
-    let has_pdf = crate::features::paper::capabilities::probe_paper_caps(&dir)
-        .pdf_path
-        .is_some();
-    if !has_pdf {
-        return serde_json::json!({ "status": "no_pdf" });
+    let mut layout = PaperLayoutStatus {
+        status: NoPdf,
+        path: None,
+        provider: None,
+        model: None,
+        mode: None,
+        generated_at: None,
+        warning_pages: Vec::new(),
+        error: None,
+    };
+    if !crate::features::paper::capabilities::has_local_pdf(&dir) {
+        return layout;
     }
 
-    let sidecar_rel = format!("{paper_rel}/source/{LAYOUT_SIDECAR_FILE}");
-    let sidecar_abs = dir.join("source").join(LAYOUT_SIDECAR_FILE);
-    let mut status = "missing";
-    let mut mode: Option<String> = None;
-    let mut provider: Option<String> = None;
-    let mut model: Option<String> = None;
-    let mut generated_at: Option<String> = None;
-    let mut warning_pages: Vec<u32> = Vec::new();
-    let mut has_sidecar = false;
-
-    if sidecar_abs.is_file() {
-        has_sidecar = true;
-        match std::fs::read_to_string(&sidecar_abs)
+    let source = dir.join("source");
+    let file = source.join(LAYOUT_SIDECAR_FILE);
+    layout.status = Missing;
+    if file.is_file() {
+        layout.path = Some(format!("{paper_rel}/source/{LAYOUT_SIDECAR_FILE}"));
+        layout.status = Incomplete;
+        if let Some(summary) = std::fs::read(file)
             .ok()
-            .and_then(|raw| serde_json::from_str::<LayoutSidecar>(&raw).ok())
+            .and_then(|bytes| serde_json::from_slice::<LayoutSummary>(&bytes).ok())
+            .filter(|s| s.schema_version == LAYOUT_SIDECAR_SCHEMA_VERSION)
         {
-            Some(sidecar) if sidecar.schema_version == LAYOUT_SIDECAR_SCHEMA_VERSION => {
-                provider = provider_id_for_mode(&sidecar.source.mode).map(str::to_owned);
-                mode = Some(sidecar.source.mode.clone());
-                model = sidecar.source.model.clone();
-                generated_at = Some(sidecar.source.generated_at.clone());
-                match assess_readiness(sidecar.source.completeness.as_ref()) {
-                    LayoutReadiness::Ready => status = "ready",
+            let meta = summary.source;
+            layout.provider = provider_id_for_mode(&meta.mode).map(str::to_owned);
+            layout.mode = Some(meta.mode);
+            layout.model = meta.model;
+            layout.generated_at = Some(meta.generated_at);
+            if source.join(LAYOUT_INDEX_FILE).is_file() {
+                layout.status = match assess_readiness(meta.completeness.as_ref()) {
+                    LayoutReadiness::Ready => Ready,
                     LayoutReadiness::Warning { .. } => {
-                        status = "warning";
-                        if let Some(comp) = sidecar.source.completeness.as_ref() {
-                            for w in &comp.warnings {
-                                warning_pages.extend(w.pages.iter().map(|p| p + 1));
-                            }
-                            warning_pages.sort_unstable();
-                            warning_pages.dedup();
+                        for warning in meta.completeness.into_iter().flat_map(|c| c.warnings) {
+                            layout
+                                .warning_pages
+                                .extend(warning.pages.iter().map(|p| p + 1));
                         }
+                        layout.warning_pages.sort_unstable();
+                        layout.warning_pages.dedup();
+                        Warning
                     }
-                    LayoutReadiness::Incomplete | LayoutReadiness::Unknown => {
-                        status = "incomplete";
-                    }
-                }
-            }
-            _ => {
-                status = "incomplete";
-            }
-        }
-    }
-
-    let mut error: Option<String> = None;
-    if let Ok(Some(stored)) =
-        crate::features::paper::catalog::layout_status::get_layout_status(vault, paper_rel)
-    {
-        let sidecar_is_newer = generated_at
-            .as_deref()
-            .is_some_and(|gen| gen > stored.updated_at.as_str());
-        match stored.status.as_str() {
-            "queued" | "running" if !sidecar_is_newer => {
-                status = if stored.status == "queued" {
-                    "queued"
-                } else {
-                    "running"
+                    LayoutReadiness::Unknown | LayoutReadiness::Incomplete => Incomplete,
                 };
-                if stored.provider.is_some() {
-                    provider = stored.provider;
-                }
-                if stored.model.is_some() {
-                    model = stored.model;
-                }
             }
-            "failed" if !sidecar_is_newer => {
-                status = "failed";
-                error = stored.error;
-                if stored.provider.is_some() {
-                    provider = stored.provider;
-                }
-                if stored.model.is_some() {
-                    model = stored.model;
-                }
-            }
-            _ => {}
         }
     }
-
-    let mut obj = serde_json::Map::new();
-    obj.insert("status".into(), serde_json::json!(status));
-    if has_sidecar {
-        obj.insert("path".into(), serde_json::json!(sidecar_rel));
+    if let Ok(Some(stored)) = crate::features::paper::catalog::get_layout_status(vault, paper_rel) {
+        if layout
+            .generated_at
+            .as_ref()
+            .is_none_or(|ts| ts <= &stored.updated_at)
+        {
+            layout.status = match stored.status.as_str() {
+                "queued" => Queued,
+                "running" => Running,
+                "failed" => Failed,
+                _ => return layout,
+            };
+            layout.provider = stored.provider;
+            layout.model = stored.model;
+            layout.error = stored.error;
+            layout.warning_pages.clear();
+        }
     }
-    if let Some(p) = provider {
-        obj.insert("provider".into(), serde_json::json!(p));
-    }
-    if let Some(m) = model {
-        obj.insert("model".into(), serde_json::json!(m));
-    }
-    if let Some(m) = mode {
-        obj.insert("mode".into(), serde_json::json!(m));
-    }
-    if let Some(ts) = generated_at {
-        obj.insert("generated_at".into(), serde_json::json!(ts));
-    }
-    if !warning_pages.is_empty() {
-        obj.insert("warning_pages".into(), serde_json::json!(warning_pages));
-    }
-    if let Some(err) = error {
-        obj.insert("error".into(), serde_json::json!(err));
-    }
-    serde_json::Value::Object(obj)
+    layout
 }
