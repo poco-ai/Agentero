@@ -33,6 +33,11 @@ import {
 	DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import {
+	InputGroup,
+	InputGroupAddon,
+	InputGroupInput,
+} from "@/components/ui/input-group";
 import { Label } from "@/components/ui/label";
 import { Progress } from "@/components/ui/progress";
 import {
@@ -635,18 +640,22 @@ export function ZoteroMigrateDialog({
 											</div>
 										</div>
 										<div className="flex gap-2">
-											<div className="relative flex-1">
-												<Search className="-translate-y-1/2 absolute top-1/2 left-2.5 size-4 text-muted-foreground" />
-												<Input
+											<InputGroup className="flex-1 border-(--hairline) bg-card shadow-xs">
+												<InputGroupAddon className="pl-2.5">
+													<Search className="size-3.5" aria-hidden />
+												</InputGroupAddon>
+												<InputGroupInput
 													value={query}
 													onChange={(e) => setQuery(e.target.value)}
 													placeholder={t(
 														"sidebar:zoteroMigrate.searchPlaceholder",
 													)}
-													className="pl-8"
+													aria-label={t(
+														"sidebar:zoteroMigrate.searchPlaceholder",
+													)}
 													disabled={busy}
 												/>
-											</div>
+											</InputGroup>
 											{scan.collections.length > 0 ? (
 												<Select
 													value={String(collFilter)}

@@ -35,7 +35,7 @@ export const PdfTranslateStaleButton = memo(function PdfTranslateStaleButton({
 					data-full-text-translate-stale
 					aria-label={label}
 					className={cn(
-						"relative shrink-0 text-amber-600/85 hover:text-amber-700 dark:text-amber-400/85 dark:hover:text-amber-300",
+						"relative text-warning-ink/85 hover:text-warning-ink active:text-warning-ink",
 						className,
 					)}
 					onClick={onClick}
@@ -43,7 +43,7 @@ export const PdfTranslateStaleButton = memo(function PdfTranslateStaleButton({
 					<RefreshCw className="size-3.5" aria-hidden />
 					<span
 						aria-hidden
-						className="absolute top-0.5 right-0.5 size-1.5 rounded-full bg-amber-500"
+						className="absolute top-0.5 right-0.5 size-1.5 rounded-full bg-warning"
 					/>
 				</Button>
 			</TooltipTrigger>

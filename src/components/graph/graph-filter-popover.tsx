@@ -9,7 +9,12 @@ import {
 import { type ReactNode, useId } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import {
+	InputGroup,
+	InputGroupAddon,
+	InputGroupButton,
+	InputGroupInput,
+} from "@/components/ui/input-group";
 import {
 	Popover,
 	PopoverContent,
@@ -178,31 +183,30 @@ export function GraphFilterPopover({
 				className="apple-glass-popover agentero-scroll max-h-[min(78vh,540px)] w-[268px] space-y-3 overflow-y-auto rounded-xl border-0 p-3 text-xs"
 			>
 				{/* Quick search */}
-				<div className="relative">
-					<Search
-						className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
-						aria-hidden
-					/>
-					<Input
+				<InputGroup className="h-7 border-(--hairline) bg-card shadow-xs">
+					<InputGroupAddon>
+						<Search className="size-3.5" aria-hidden />
+					</InputGroupAddon>
+					<InputGroupInput
 						value={searchQuery}
 						onChange={(ev) => onSearchQueryChange(ev.target.value)}
 						placeholder={t("sidebarGraph.searchPlaceholder")}
 						aria-label={t("sidebarGraph.searchPlaceholder")}
-						className="h-7 rounded-lg bg-muted/70 pr-7 pl-8 text-xs transition-colors duration-(--motion-duration-fast) ease-(--motion-ease-out)"
+						className="h-full pr-1 text-xs"
 					/>
 					{searchQuery ? (
-						<Button
-							type="button"
-							variant="ghost"
-							size="icon-xs"
-							aria-label={t("sidebarGraph.clearSearch")}
-							onClick={() => onSearchQueryChange("")}
-							className="apple-press absolute top-1/2 right-1 size-5 -translate-y-1/2 cursor-pointer text-muted-foreground hover:text-foreground"
-						>
-							<X className="size-3" aria-hidden />
-						</Button>
+						<InputGroupAddon align="inline-end" className="pr-1">
+							<InputGroupButton
+								size="icon-xs"
+								aria-label={t("sidebarGraph.clearSearch")}
+								onClick={() => onSearchQueryChange("")}
+								className="text-muted-foreground hover:text-foreground"
+							>
+								<X className="size-3" aria-hidden />
+							</InputGroupButton>
+						</InputGroupAddon>
 					) : null}
-				</div>
+				</InputGroup>
 
 				{/* Node style picker with mini visual preview boxes */}
 				<GraphNodeStylePicker value={nodeStyle} onChange={onNodeStyleChange} />

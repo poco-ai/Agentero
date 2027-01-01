@@ -295,7 +295,7 @@ export function LibraryResourceFilter({
 				/>
 				<div className="mt-1 border-(--hairline) border-t pt-2">
 					<Button
-						className="w-full justify-start gap-2 px-0 text-xs hover:bg-transparent hover:text-brand-ink"
+						className="w-full justify-start gap-2 px-2 text-xs hover:text-brand-ink"
 						variant="ghost"
 						size="sm"
 						disabled={!repair.length}

@@ -13,7 +13,12 @@ import { useTranslation } from "react-i18next";
 import { QuietIconButton } from "@/components/shared/quiet-icon-button";
 import { PaneHeader } from "@/components/shell/pane-header";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import {
+	InputGroup,
+	InputGroupAddon,
+	InputGroupButton,
+	InputGroupInput,
+} from "@/components/ui/input-group";
 import {
 	Tooltip,
 	TooltipContent,
@@ -351,29 +356,31 @@ export function ReferencesPanel({
 	) : (
 		<div className="flex min-h-0 flex-1 flex-col">
 			<div className="flex items-center gap-1.5 border-(--hairline) border-b px-2 py-1.5">
-				<div className="relative min-w-0 flex-1">
-					<Search
-						className="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-muted-foreground/75"
-						aria-hidden
-					/>
-					<Input
+				<InputGroup className="h-7 border-(--hairline) bg-card shadow-xs">
+					<InputGroupAddon>
+						<Search className="size-3.5" aria-hidden />
+					</InputGroupAddon>
+					<InputGroupInput
 						value={filter}
 						onChange={(e) => setFilter(e.target.value)}
 						placeholder={t("references.filterPlaceholder")}
-						className="h-7 pr-6 pl-7 text-xs"
+						aria-label={t("references.filterPlaceholder")}
 						spellCheck={false}
+						className="h-full pr-1 text-xs"
 					/>
 					{filter ? (
-						<button
-							type="button"
-							aria-label={t("references.clearFilter")}
-							className="absolute top-1/2 right-1.5 -translate-y-1/2 rounded-md p-0.5 text-muted-foreground outline-none hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring"
-							onClick={() => setFilter("")}
-						>
-							<X className="size-3" aria-hidden />
-						</button>
+						<InputGroupAddon align="inline-end" className="pr-1">
+							<InputGroupButton
+								size="icon-xs"
+								aria-label={t("references.clearFilter")}
+								onClick={() => setFilter("")}
+								className="text-muted-foreground hover:text-foreground"
+							>
+								<X className="size-3" aria-hidden />
+							</InputGroupButton>
+						</InputGroupAddon>
 					) : null}
-				</div>
+				</InputGroup>
 			</div>
 
 			{parsing ? (

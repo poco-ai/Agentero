@@ -816,8 +816,6 @@ export function SelectionCard({
 											aria-label={a.label}
 											aria-pressed={a.pressed}
 											aria-keyshortcuts={a.shortcut}
-											// Native button (not ghost Button): avoid variant
-											// hover:text-foreground fighting the red icon color.
 											className={cn(
 												"inline-flex size-6 shrink-0 cursor-default items-center justify-center rounded-md",
 												"text-muted-foreground transition-colors outline-none",
@@ -825,7 +823,7 @@ export function SelectionCard({
 												a.pressed
 													? "bg-primary/10 text-primary hover:bg-primary/15 hover:text-primary"
 													: a.destructive
-														? "hover:bg-red-500/10 hover:text-red-600 dark:hover:text-red-400"
+														? "hover:bg-destructive/10 hover:text-destructive"
 														: "hover:bg-muted hover:text-foreground",
 											)}
 											onClick={a.onClick}
