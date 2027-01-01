@@ -1,0 +1,23 @@
+src/components/viewer/pdf/layers/page-layers.tsx
+  s_68a6159c574443::t_187c35257ac37f 153-158,198-201,1120
+patches/@embedpdf__plugin-tiling@2.15.1.patch
+  s_68a6159c574443::t_187c35257ac37f 2,14,22-24,26,35,47,51-94,99,103,106-122,139-144,149,153,173,180,188,191,196
+pnpm-lock.yaml
+  s_68a6159c574443::t_252bedc3f2bf98 215,331,7660
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "a177b687a812ac2bddd40294a5a6e3f81c773a71",
+  "prompts": {},
+  "sessions": {
+    "s_68a6159c574443": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2ccac-32eb-75d3-9a12-b45af132150a",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": null
+    }
+  }
+}
