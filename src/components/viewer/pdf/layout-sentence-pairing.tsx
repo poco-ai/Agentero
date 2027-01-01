@@ -407,7 +407,9 @@ export function PdfSentenceHighlight({
 			const mine =
 				current &&
 				layoutSentenceScope(current.docId) === scope &&
-				(source || heldDocument !== docId)
+				// Only translated spans paint their own selection. Source text
+				// has no regionId, including untranslated blocks on a mixed page.
+				(current.regionId === "" || heldDocument !== docId)
 					? current
 					: null;
 			const page = mine?.members.some(
