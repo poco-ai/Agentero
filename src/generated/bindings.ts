@@ -989,6 +989,7 @@ export const events = {
 	mcpStatus: makeEvent<McpStatusEvent_Serialize, McpStatusEvent_Deserialize>("mcp:status"),
 	mcpTunnelStatus: makeEvent<McpTunnelStatusEvent_Serialize, McpTunnelStatusEvent_Deserialize>("mcp:tunnel-status"),
 	menuInvoked: makeEvent<MenuInvokedEvent, MenuInvokedEvent>("menu:invoked"),
+	openreviewVerification: makeEvent<OpenReviewVerificationEvent, OpenReviewVerificationEvent>("openreview:verification"),
 	paperAssetsReady: makeEvent<PaperAssetsReadyEvent, PaperAssetsReadyEvent>("paper:assets-ready"),
 	paperImported: makeEvent<PaperImportedEvent, PaperImportedEvent>("paper:imported"),
 	paperRenamed: makeEvent<PaperRenamedEventPayload, PaperRenamedEventPayload>("paper:renamed"),
@@ -6406,6 +6407,9 @@ export type OpenReviewPdfVerification = {
 	verified: boolean,
 	url: string,
 };
+
+/**  The browser has new verification available. No cookie or paper IDs cross IPC. */
+export type OpenReviewVerificationEvent = null;
 
 export type OpenWithApp = OpenWithApp_Serialize | OpenWithApp_Deserialize;
 

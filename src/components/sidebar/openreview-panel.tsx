@@ -1,9 +1,10 @@
 import { Loader2, RefreshCw } from "lucide-react";
-import { Fragment, useEffect, useState } from "react";
+import { Fragment, useEffect, useEffectEvent, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { OpenReviewRow } from "@/components/sidebar/openreview-row";
 import { Button } from "@/components/ui/button";
-import { commands, type OpenReviewForum } from "@/generated/bindings";
+import { commands, events, type OpenReviewForum } from "@/generated/bindings";
+import { useTauriEvent } from "@/hooks/use-tauri-event";
 import { cn } from "@/lib/core/utils";
 import {
 	openReviewAverages,
@@ -12,15 +13,13 @@ import {
 } from "@/lib/paper/openreview";
 import { type ApiError, callCommand } from "@/lib/platform/ipc";
 import { notifyError } from "@/lib/platform/notify";
+import { supportsSidebarBrowser } from "@/lib/web-view/sidebar-browser-url";
 
 type ReviewState = { url: string; paperKey: string } & (
+	| { status: "loading" }
 	| {
-			status:
-				| "loading"
-				| "verification"
-				| "accessRequired"
-				| "rateLimited"
-				| "failed";
+			verificationAtStart: number;
+			status: "verification" | "accessRequired" | "rateLimited" | "failed";
 	  }
 	| { status: "ready"; forum: OpenReviewForum }
 );
@@ -41,8 +40,26 @@ function reviewFailure(error: unknown) {
 export function useOpenReview(url: string | null, paperKey: string) {
 	const { t } = useTranslation("sidebar", { keyPrefix: "paperInfo.reviews" });
 	const [state, setState] = useState<ReviewState | null>(null);
+	const [verification, setVerification] = useState(0);
 	const current =
 		state?.url === url && state.paperKey === paperKey ? state : null;
+
+	// The browser can finish verification before an earlier request returns
+	// its 403. Retry only a blocked request from before the new session.
+	useTauriEvent(
+		events.openreviewVerification,
+		() => setVerification((v) => v + 1),
+		{ scope: "window" },
+	);
+	const retry = useEffectEvent(() => void load());
+	useEffect(() => {
+		if (
+			(current?.status === "verification" ||
+				current?.status === "accessRequired") &&
+			current.verificationAtStart < verification
+		)
+			retry();
+	}, [current, verification]);
 
 	useEffect(() => {
 		setState((previous) =>
@@ -54,8 +71,7 @@ export function useOpenReview(url: string | null, paperKey: string) {
 		if (current?.status === "failed") notifyError(t("failed"));
 	}, [current, t]);
 
-	// Fetch only on a user action. Ignore a late result after a switch, close
-	// or reopen, even if the user has already returned to the same paper.
+	// Discard stale results even if the user reopens the very same paper.
 	async function load(verify = false) {
 		if (!url || current?.status === "loading") return;
 		const pending: ReviewState = { url, paperKey, status: "loading" };
@@ -67,7 +83,12 @@ export function useOpenReview(url: string | null, paperKey: string) {
 			);
 			result = { url, paperKey, status: "ready", forum };
 		} catch (error) {
-			result = { url, paperKey, status: reviewFailure(error) };
+			result = {
+				url,
+				paperKey,
+				verificationAtStart: verification,
+				status: reviewFailure(error),
+			};
 		}
 		setState((previous) => (previous === pending ? result : previous));
 	}
@@ -180,7 +201,11 @@ export function OpenReviewPanel({
 					</p>
 				) : (
 					<div className="content-arrive flex flex-col items-start gap-2.5 px-2 py-2.5 text-xs leading-relaxed text-muted-foreground">
-						<p role="status">{t(status)}</p>
+						<p role="status">
+							{status === "verification" && supportsSidebarBrowser()
+								? t("verificationInSidebar")
+								: t(status)}
+						</p>
 						<Button
 							type="button"
 							variant="outline"

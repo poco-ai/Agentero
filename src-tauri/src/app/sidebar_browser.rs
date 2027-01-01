@@ -12,6 +12,8 @@ mod cookie_native;
 #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
 mod cookie_store;
 #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+pub(super) use cookie_store::openreview_verification;
+#[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
 mod screenshot_native;
 
 #[derive(Debug, Clone, Copy, Deserialize, specta::Type)]
