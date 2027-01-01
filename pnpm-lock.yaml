@@ -212,7 +212,7 @@ patchedDependencies:
   '@embedpdf/plugin-document-manager@2.15.1': 40f81e74a2058a267cf4e42eb7619d0ac331432bf427846c3a9c7608e42bd352
   '@embedpdf/plugin-scroll@2.15.1': 46f51180000bc3639503170803c08d40e9d58bf474309441195a90cf3ea62c9d
   '@embedpdf/plugin-selection@2.15.1': 0bd2b1b113ef2c91949ddee5e426ae28deaf3c5044c3170322fc0140ce601e21
-  '@embedpdf/plugin-tiling@2.15.1': c3ef64464b3685d9ada63e641e8704ae79af3797bd431f5634734aaafc7e379e
+  '@embedpdf/plugin-tiling@2.15.1': 0952c0f0dd703d39882b47778a5cd489d18e31400a6800e4c81053b06367046b
   '@platejs/markdown@53.5.3': f1ae34d7476675192ce8d5fd52f23e0ebf781334386b1ccd6bb16231492828ef
   '@platejs/toc@53.0.0': 59d8aa74c06566a1b758035ef7d31e02ddb2140d68c0cd04ac1afb0c3992c09c
   dockview-core@7.0.4: d271ddaf715059f959f75a4827e7a2cafb207348cfbd8eff313886a28448b9f0
@@ -328,7 +328,7 @@ importers:
         version: 2.15.1(@embedpdf/core@2.15.1(preact@10.29.7)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(svelte@5.56.6)(vue@3.5.47(typescript@7.0.2)))(preact@10.29.7)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(svelte@5.56.6)(vue@3.5.47(typescript@7.0.2))
       '@embedpdf/plugin-tiling':
         specifier: 2.15.1
-        version: 2.15.1(patch_hash=c3ef64464b3685d9ada63e641e8704ae79af3797bd431f5634734aaafc7e379e)(b3afca547c21c6a198e327e586d6ed37)
+        version: 2.15.1(patch_hash=0952c0f0dd703d39882b47778a5cd489d18e31400a6800e4c81053b06367046b)(b3afca547c21c6a198e327e586d6ed37)
       '@embedpdf/plugin-viewport':
         specifier: 2.15.1
         version: 2.15.1(@embedpdf/core@2.15.1(preact@10.29.7)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(svelte@5.56.6)(vue@3.5.47(typescript@7.0.2)))(preact@10.29.7)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(svelte@5.56.6)(vue@3.5.47(typescript@7.0.2))
@@ -7657,7 +7657,7 @@ snapshots:
       '@embedpdf/plugin-annotation': 3.6.0
       '@embedpdf/plugin-form': 3.6.0
 
-  '@embedpdf/plugin-tiling@2.15.1(patch_hash=c3ef64464b3685d9ada63e641e8704ae79af3797bd431f5634734aaafc7e379e)(b3afca547c21c6a198e327e586d6ed37)':
+  '@embedpdf/plugin-tiling@2.15.1(patch_hash=0952c0f0dd703d39882b47778a5cd489d18e31400a6800e4c81053b06367046b)(b3afca547c21c6a198e327e586d6ed37)':
     dependencies:
       '@embedpdf/core': 2.15.1(preact@10.29.7)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(svelte@5.56.6)(vue@3.5.47(typescript@7.0.2))
       '@embedpdf/models': 2.15.1

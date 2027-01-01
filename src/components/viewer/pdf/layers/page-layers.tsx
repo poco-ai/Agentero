@@ -150,6 +150,12 @@ import {
 import type { PdfNavigationRegion } from "@/lib/pdf/pending-pdf-page";
 import type { SelectionPin } from "@/lib/pdf/selection";
 import { citationLinksForTranslation } from "@/lib/pdf/text-reference-link";
+import {
+	isMacOS,
+	isMobileApp,
+	isTauri,
+	isWebKitEngine,
+} from "@/lib/platform/tauri";
 import type { PdfCommentDisplay } from "@/lib/settings";
 import { lookupChineseTerms } from "@/lib/translate/lexicon";
 import type { LinkModifiers } from "@/lib/workspace/open-web-link";
@@ -188,6 +194,10 @@ function UnrotatedPageFrame({
 		</div>
 	);
 }
+
+// WKWebView spools large BMP blob URLs to disk on every tile change.
+const RAW_PDF_TILES =
+	isTauri() && isMacOS() && isWebKitEngine() && !isMobileApp();
 
 const EMPTY_HIGHLIGHT_SET = new Set<string>();
 const TRANSLATION_SEARCH_LAYER_STYLE = {
@@ -1107,6 +1117,7 @@ export const PdfPageLayers = memo(function PdfPageLayers({
 				documentId={docId}
 				pageIndex={pageIndex}
 				dpr={pdfTileDpr()}
+				rawTiles={RAW_PDF_TILES}
 				className={pdfDark ? PDF_PAGE_RASTER_DARK_CLASS : undefined}
 				style={PAGE_LAYER_STYLE}
 			/>
