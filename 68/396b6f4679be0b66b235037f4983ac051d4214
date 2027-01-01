@@ -1,0 +1,14 @@
+src-tauri/src/features/translate/layout_cache.rs
+  h_9c6f47a8199ae5 110-116
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "68396b6f4679be0b66b235037f4983ac051d4214",
+  "prompts": {},
+  "humans": {
+    "h_9c6f47a8199ae5": {
+      "author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  }
+}
