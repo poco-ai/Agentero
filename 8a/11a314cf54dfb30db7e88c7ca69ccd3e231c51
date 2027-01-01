@@ -1,0 +1,34 @@
+src-tauri/src/features/pdf/export/mod.rs
+  s_68a6159c574443::t_d0b900cdc57a72 146,169
+src/lib/markdown/export/run-export.ts
+  s_68a6159c574443::t_1c08f7ea662060 18,116-117
+src-tauri/src/features/pdf/export/commands.rs
+  s_68a6159c574443::t_1054a713515233 4,11-14
+src/lib/pdf/system-font-fallback.ts
+  s_68a6159c574443::t_1c08f7ea662060 5,95-97
+src/lib/platform/system-font.ts
+  s_68a6159c574443::t_1c08f7ea662060 1-15
+src/generated/bindings.ts
+  s_68a6159c574443::t_a7971ee77d5128 861
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "8a11a314cf54dfb30db7e88c7ca69ccd3e231c51",
+  "prompts": {},
+  "humans": {
+    "h_9c6f47a8199ae5": {
+      "author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  },
+  "sessions": {
+    "s_68a6159c574443": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2ccac-32eb-75d3-9a12-b45af132150a",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": null
+    }
+  }
+}
