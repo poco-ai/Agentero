@@ -18,7 +18,9 @@ import { isBackgroundTaskCancelledError } from "@/lib/jobs/background-tasks";
 import {
 	registerTaskHandler,
 	type TaskExecutorContext,
+	type TaskHandlerOutcome,
 	type TaskReportArgs,
+	TaskResultError,
 	throwIfTaskCancelled,
 } from "@/lib/jobs/tasks";
 import {
@@ -87,7 +89,7 @@ export function registerLayoutTranslateTaskExecutor(): void {
 
 async function runLayoutTranslateExecutor(
 	ctx: TaskExecutorContext,
-): Promise<void> {
+): Promise<undefined | TaskHandlerOutcome> {
 	const { jobId, vaultPath, paperPath, signal } = ctx;
 	const report = (args: TaskReportArgs) =>
 		ctx.report(args).catch((error) => {
@@ -123,11 +125,30 @@ async function runLayoutTranslateExecutor(
 		});
 		if (!signal.aborted) await publisher.flush();
 		throwIfTaskCancelled(ctx);
+		const summary = {
+			total: result.total,
+			translated: result.translated,
+			pending: result.pending,
+			from_cache: Boolean(result.skipped && result.reason === "complete cache"),
+			translation: `${paperPath}/source/layout-translate.json`,
+			...(result.reason ? { reason: result.reason } : {}),
+		};
 		if (result.error) {
-			throw new Error(result.error);
+			throw new TaskResultError(result.error, summary);
 		}
+		if (result.skipped) {
+			return {
+				skipped: result.reason ?? "skipped",
+				result: summary,
+			};
+		}
+		return { result: summary };
 	} catch (error) {
-		if (signal.aborted || isBackgroundTaskCancelledError(error)) {
+		if (
+			signal.aborted ||
+			isBackgroundTaskCancelledError(error) ||
+			error instanceof TaskResultError
+		) {
 			throw error;
 		}
 		logger.warn("layout translate job failed", {
