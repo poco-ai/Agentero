@@ -61,6 +61,12 @@ fn parse_state(raw: &str) -> Option<JobState> {
 
 fn structured_error(job: &JobSnapshot) -> Value {
     if job.state == JobState::Skipped && job.phase.as_deref() == Some("dependency failed") {
+        if let (JobKind::PaperRead, Some(id)) = (job.kind, job.depends_on.first()) {
+            return json!({
+                "code": "dependency_failed",
+                "message": format!("PDF layout analysis failed or was cancelled. Deep reading did not start. Run `agentero job status {id}` for details."),
+            });
+        }
         return json!({
             "code": "dependency_failed",
             "message": job
@@ -416,16 +422,15 @@ pub(crate) async fn dispatch(
                 .filter(|s| !s.trim().is_empty())
                 .ok_or_else(|| AppError::domain("usage", "missing paper argument"))?;
             let paper = agentero_core::features::catalog::papers::resolve_paper(vault, paper_ref)?;
-            let job = center
-                .submit_and_spawn(app, || {
-                    center.enqueue_paper_read(
-                        vault,
-                        &paper.path,
-                        crate::features::jobs::JobLane::Normal,
-                        false,
-                    )
-                })
-                .await;
+            let job = crate::features::paper::import::job_commands::submit_paper_read(
+                app,
+                &center,
+                vault,
+                &paper.path,
+                crate::features::jobs::JobLane::Normal,
+                false,
+            )
+            .await;
             Ok(public_snapshot(&job))
         }
         "workflow scan-citing" => {

@@ -150,6 +150,12 @@ agentero job cancel <id>
 - `job status` 的退出码表示查询是否成功，因此可正常读取失败或已取消任务的详情；集合型结果（如反向引用候选或批量失败列表）支持 `--limit` 和 `--cursor` 分页。
 - `job wait` 的退出码反映任务终态；等待超时返回 `job_wait_timeout`，前置任务失败返回 `dependency_failed`，取消作用于共享任务本身。
 
+### 精读前的版面解析
+
+导入论文后可以直接执行 `agentero workflow deep-read papers/atlas`，无需先打开 PDF 或手动运行 `workflow analyze`。有本地 PDF 时，精读会等待正在进行的解析，或复用可用的版面和索引。缺少有效结果时会自动安排解析。仅有 TeX 源码或 `PAPER.md` 的论文可直接精读。
+
+`--async` 返回精读任务的 ID。`depends_on` 会列出它等待的解析任务。若解析失败或取消，精读状态为 `skipped`，同步命令和 `job wait` 返回 `dependency_failed`。此时不会启动精读 Agent、写入笔记或更改已读状态。用 `agentero job status <解析任务 ID> --json` 查看原因，解决后重新提交精读即可。
+
 ### 预览并确认论文预审
 
 先检查准备发给 Agent 的匿名稿。TeX 会包含项目中引用的子文件，PDF 按页提取可读文本。`--preview` 仅在本地处理，不启动 Swarm。请检查匿名处理有无遗漏，尤其是正文中的身份信息。所选 Agent 可能使用云端模型。

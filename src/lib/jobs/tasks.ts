@@ -39,6 +39,7 @@ import {
 	updateBackgroundTask,
 } from "@/lib/jobs/background-tasks";
 import {
+	isPaperReadDependencyFailure,
 	jobFailureMessage,
 	jobReport,
 	registerJobExecutor,
@@ -364,7 +365,7 @@ export class JobFailedError extends Error {
 export async function awaitTaskSettled(job: JobSnapshot): Promise<JobSnapshot> {
 	const terminal = await waitForTerminal(job);
 	if (terminal.state === "cancelled") throw new BackgroundTaskCancelledError();
-	if (terminal.state === "failed") {
+	if (terminal.state === "failed" || isPaperReadDependencyFailure(terminal)) {
 		throw new JobFailedError(terminal);
 	}
 	return terminal;

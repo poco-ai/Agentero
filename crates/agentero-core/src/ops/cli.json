@@ -2789,7 +2789,7 @@
 		"permission": "desktop",
 		"stability": "stable",
 		"online": true,
-		"about": "精读论文并生成结构化笔记",
+		"about": "精读论文并生成笔记，有 PDF 时自动完成版面解析",
 		"example": "agentero workflow deep-read papers/atlas\nagentero workflow deep-read papers/atlas --async --json",
 		"result": "Job",
 		"args": [
@@ -2814,8 +2814,8 @@
 				"help_en": "Maximum seconds to wait (conflicts with --async)"
 			}
 		],
-		"about_en": "Read a paper and generate structured notes",
-		"behavior": "复用桌面端配置的精读 Agent、模型、paper-reader Skill、笔记语言与权限设置。仅在 NOTES.md 校验通过并更新已读状态后标记成功。",
+		"about_en": "Generate reading notes, analyzing the PDF layout first when needed",
+		"behavior": "有本地 PDF 时复用已有版面及索引，或等待版面解析成功后再精读。解析失败或取消时返回 dependency_failed；没有 PDF 时仍可精读 TeX 或 PAPER.md。复用桌面端配置的精读 Agent、模型、paper-reader Skill、笔记语言与权限设置。仅在 NOTES.md 校验通过并更新已读状态后标记成功。",
 		"returns": "Job · id, workflow, state, target, seq, progress, phase, depends_on, result, error"
 	},
 	{
