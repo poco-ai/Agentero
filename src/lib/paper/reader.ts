@@ -19,6 +19,7 @@ import {
 import { updateBackgroundTask } from "@/lib/jobs/background-tasks";
 import { runLocalActivity } from "@/lib/jobs/tasks";
 import { setLibraryPaperIsRead } from "@/lib/paper/library-store";
+import { setPaperReading } from "@/lib/paper/resources";
 import { paperTaskLabel } from "@/lib/paper/task-label";
 import { fireCommand } from "@/lib/platform/ipc";
 import { isTauri } from "@/lib/platform/tauri";
@@ -150,6 +151,7 @@ export async function runPaperReaderWorkflow(opts: {
 		return;
 	}
 	inflightReads.add(paperRel);
+	setPaperReading(opts.vaultRoot, paperRel, true);
 
 	try {
 		const notesAbs = joinVaultPath(opts.vaultRoot, `${paperRel}/NOTES.md`);
@@ -249,5 +251,6 @@ export async function runPaperReaderWorkflow(opts: {
 		);
 	} finally {
 		inflightReads.delete(paperRel);
+		setPaperReading(opts.vaultRoot, paperRel, false);
 	}
 }

@@ -721,6 +721,7 @@ export function usePdfLayoutTranslate({
 				!ac.signal.aborted && layoutTranslateAbortRef.current === ac;
 			const page = run.mode === "page" ? run.pageIndex : null;
 			const writeOptions: LayoutTranslateWriteOptions = {
+				documentIds: run.mode === "page" ? run.documentIds : undefined,
 				signal: ac.signal,
 				preserveExisting:
 					page !== null ||
@@ -1047,6 +1048,7 @@ export function usePdfLayoutTranslate({
 				{
 					mode: "page",
 					pageIndex,
+					documentIds: regions.map((r) => r.id),
 					previous,
 				},
 				contextItems,

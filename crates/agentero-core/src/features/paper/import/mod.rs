@@ -1606,7 +1606,7 @@ async fn custom_note_shell(
 /// Missing optional metadata renders as an empty string. `{{url}}` prefers
 /// html_url, then source_url, then pdf_url. `{{abstract}}` is the original
 /// text (no machine translation).
-fn render_note_template(template: &str, meta: &PaperRecord) -> String {
+pub(crate) fn render_note_template(template: &str, meta: &PaperRecord) -> String {
     let authors = meta.authors.join(", ");
     let year = meta.year.map(|y| y.to_string()).unwrap_or_default();
     let url = meta

@@ -66,7 +66,7 @@ export type InitialRun = {
 	previous: LayoutTranslateItem[];
 } & (
 	| { mode: "document"; completePending: boolean }
-	| { mode: "page"; pageIndex: number }
+	| { mode: "page"; pageIndex: number; documentIds: string[] }
 );
 
 export type RetryRun = {

@@ -62,6 +62,10 @@ import { runSelectionQuickChat } from "@/lib/agent/selection-quick-chat";
 import { cn } from "@/lib/core/utils";
 import { RAIL_RECORD_MIN_PX } from "@/lib/layout";
 import { openMagicWand } from "@/lib/paper/import-actions";
+import {
+	observePaperResources,
+	paperResourceChanged,
+} from "@/lib/paper/resources";
 import { isMacOS, isTauri } from "@/lib/platform/tauri";
 import { UI_SCALE_PRESETS } from "@/lib/settings";
 import { getSettings, patchSettings } from "@/lib/settings/store";
@@ -295,10 +299,15 @@ export default function App() {
 		if (agentWindowOpen) setAgentWindowMounted(true);
 	}, [agentWindowOpen]);
 
+	useEffect(() => observePaperResources(vaultPath), [vaultPath]);
+
 	// Host Vault filesystem watcher → editor reseed, tree refresh, wiki rebuild.
 	useVaultFileEvents({
 		vaultPath,
-		onDiskChange: (absPath) => void applyDiskChange(absPath),
+		onDiskChange: (absPath) => {
+			paperResourceChanged(absPath);
+			void applyDiskChange(absPath);
+		},
 		onStructuralChange: (paths) => {
 			noteTreePaths(paths.filter((path) => !isCommittedRefreshPath(path)));
 		},

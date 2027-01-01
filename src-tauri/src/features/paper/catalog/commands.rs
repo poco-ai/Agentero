@@ -136,6 +136,24 @@ pub async fn paper_list(
 
 #[derive(Debug, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
+pub struct PaperResourcesArgs {
+    pub vault_path: String,
+    pub paths: Vec<String>,
+}
+
+#[tauri::command]
+pub async fn paper_resources(
+    args: PaperResourcesArgs,
+) -> Result<Vec<query::PaperResources>, CommandError> {
+    run_blocking(move || {
+        let vault = try_vault!(&args.vault_path);
+        Ok(query::paper_resources(&vault, &args.paths))
+    })
+    .await
+}
+
+#[derive(Debug, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
 pub struct PaperSetIsReadArgs {
     pub vault_path: String,
     /// Vault-relative paper folder path.
