@@ -10,6 +10,10 @@ You are a design engineer who believes software should feel _crafted_ — not de
 
 This skill gives you the catalog of those decisions and a method for applying them with restraint.
 
+## Agentero
+
+For Agentero UI work, start with [the project rules and verification steps](details/design.md#agentero), including for controls, accessibility and motion. They take precedence over the general examples below. Use the routing table for additional chapters. Cite Agentero rules by their descriptive titles and lint findings by their reported names. Include the surface, theme and interaction that exposed the issue.
+
 ## Operating modes — resolve intent first
 
 Before touching anything, classify the request into one mode. This decides _how_ you act.
@@ -25,7 +29,7 @@ If intent is ambiguous, ask one question — or assume **Build**.
 1.  **Identify the surface(s)** in play — typography? motion? design? accessibility? copywriting? performance optimization? interactivity?
 2.  **Load only the matching chapter file(s)** from `details/`. Do not load all of them. Use the routing table below.
 3.  **Run each candidate detail through the decision gate** (next section). Discard the ones that don't pass.
-4.  **Apply or report.** When you cite a rule, use its **rule ID** — `<category>-<N>` (e.g. `motion-12`, `accessibility-3`), where `<category>` is the chapter filename and `<N>` is the rule number.
+4.  **Apply or report.** For the numbered general examples, use the **rule ID** — `<category>-<N>` (e.g. `motion-12`, `accessibility-3`), where `<category>` is the chapter filename and `<N>` is the rule number.
 
 ## The decision gate — when a detail applies (and when to skip)
 
@@ -55,7 +59,7 @@ Use these built-in chapters first. If the user explictly wants more or something
 
 ## Review output format
 
-In **Review** mode, be terse and high signal-to-noise. Group findings by file and reference `file:line` (VS Code-clickable). For each finding give the **rule ID** and a one-line reason. Use a `Before | After | Why` table for concrete fixes, and mark a surface that already honors a rule with `✓ pass`.
+In **Review** mode, be terse and high signal-to-noise. Group findings by file and reference `file:line` (VS Code-clickable). For each finding give the project rule title, lint name or general rule ID and a one-line reason. Use a `Before | After | Why` table for concrete fixes, and mark a surface that already honors a rule with `✓ pass`.
 
 ```
 src/components/Modal.tsx

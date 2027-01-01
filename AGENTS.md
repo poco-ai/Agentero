@@ -21,6 +21,12 @@
 - Windows 本地 ACP 经 `agentero-cli --acp-wrap --`，同版本且 `--probe` 通过，否则原样启动。
 - `PdfEngineHost`、`EditorDndProvider` 放 StrictMode 外。
 
+## 界面设计与验收
+
+- 改工作区 UI、主题或共享组件前，先读 [Agentero 界面约定](.agents/skills/interface-details/details/design.md#agentero)。项目约定优先于通用设计示例。沿用 `src/index.css` 和共享组件的语义色与交互状态。
+- 默认主题用低彩度黑灰，Modern Minimal 用蓝色。固定面板用细分隔线，列表选中用平面浅底和加重文字。按钮悬停要在实际底色上可见，保留键盘焦点、快捷键可读性和品牌图标原色。
+- 改共享样式时运行 `pnpm design:check` 和 `pnpm exec vitest run test/ui-theme-colors.test.ts`。前者也在提交前检查暂存文件，CI 检查全量。修复 error，按界面语境判断 warning。按上述约定在实际界面检查受影响的状态。报告验证过的主题、模式和操作。涉及 PDF 选区时检查同页译文和保留原文。
+
 ## 工作区
 
 - Dockview 固定 7.0.4，挂载后决定面板、布局和焦点，store 只存快照；命令先定策略再调它，挂载前只记意图，同步后补发活动/可见面板；激活事件不按 `origin` 过滤，`onWillMutateLayout` 不 `preventDefault`。
@@ -33,5 +39,5 @@
 - 主窗只在 `vault:opened` 持有 Vault，弹出窗打开后持有、离开释放；Agent 订阅按窗口建立，`pagehide` 退订；移窗先监听、发 ready、交接快照，收到 ack 后重绑。
 - 同步写入保留并发修改和冲突副本。改 IPC 定义或 Rust 文档注释时，用 `AGENTERO_UPDATE_BINDINGS=1 cargo test -p agentero export_typescript_bindings` 更新 `src/generated/bindings.ts`；新事件加入 `desktop_events!` 清单，由宏派生 `registered_event_names()`。
 - 按范围检查：依赖变化跑 `pnpm typecheck`、`pnpm deps:check`；IPC 跑 `export_typescript_bindings`、`app::events_contract`；界面 `pnpm tauri dev`；文档站 `pnpm --dir docs build`。
-- 行为改动写针对性测试，新测试验证后移除；纯文案和样式不加测试。
+- 行为改动写针对性测试，新测试验证后移除。纯文案和局部样式不加测试。可静态判断的跨组件规则放在 `scripts/check-design.mjs`，主题颜色计算放在 `test/ui-theme-colors.test.ts`。避免绑定具体类名的组件快照。
 - 改 `templates/` 下 Skill/AGENTS 时同步版本；按目的分开提交，用无 emoji 的 Conventional Commits，关联 Issue 时引用（`Fix #123`）；无关改动用 `git commit --only -m "msg" -- <path...>`。

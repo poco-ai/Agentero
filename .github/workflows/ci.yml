@@ -65,6 +65,9 @@ jobs:
       - name: Check formatting and lint
         if: matrix.task == 'quality'
         run: pnpm exec biome ci .
+      - name: Check UI design rules
+        if: matrix.task == 'quality'
+        run: pnpm design:check
       - name: Check TypeScript types
         if: matrix.task == 'quality'
         run: pnpm typecheck

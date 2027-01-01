@@ -34,6 +34,7 @@
 		"fix:ts": "biome check --write .",
 		"fix:rs": "cargo fmt --all && pnpm run lint:rs",
 		"prepare": "husky",
+		"design:check": "node scripts/check-design.mjs",
 		"deps:check": "node scripts/check-ipc.mjs && node scripts/check-domains.mjs",
 		"openui:catalog": "node scripts/generate-openui-catalog.mjs",
 		"dictionary:stage": "node scripts/prepare-dictionary.mjs",

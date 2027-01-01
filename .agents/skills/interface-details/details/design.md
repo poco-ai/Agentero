@@ -2,6 +2,29 @@
 
 Visual craft across layout, surfaces, browser chrome, media, spacing, and platform presentation.
 
+## Agentero
+
+Apply these rules to the affected surfaces in Build, Polish and Review. The examples in the remaining sections are optional.
+
+| Rule | Implementation | Check in the running app |
+| --- | --- | --- |
+| Theme colors | Use `--primary` for interaction. Keep the default charcoal in light mode and light neutral in dark mode. Modern Minimal uses blue. Derive `--selected-tint-bg` from the active primary and mix `--selected-tint-ink` in OKLab to avoid a purple shift. Reserve `--brand` and status colors for their own roles. Use `--default-primary` for the built-in preview. | Switch Default → Modern Minimal → Default in light and dark mode. Check the preview, primary action, selected text and focus ring. |
+| Workspace surfaces | Use `--hairline` for pane boundaries and `--tab-strip-bg` for the recessed tab strip. Keep the active tab on the canvas color. Show short dividers between inactive tabs and hide them next to the active or hovered tab. Use the existing elevation for floating menus. | Compare adjacent tabs and pane headers at rest and on hover. Check that the active tab and resize boundary stay visible. |
+| List selection | Reuse `src/components/sidebar/tree-row-styles.ts` for tree and session rows. Hover, keyboard cursor and selection share a flat tint. Selected rows use medium weight and tinted ink. Keep focus rings and semantic diff colors. Avoid solid inverse fills, left bars, shadows and blur on these rows. | Open one row, move to another, then navigate by keyboard. Check that the open row stays identifiable and its trailing action has its own hover fill. |
+| Controls and search | Use `Button` sizes and padding to enlarge the hit area while keeping glyph size and row height stable. Ghost buttons use `--button-hover` and `--button-active`. Reuse `InputGroup` for search with leading icons and optional clear actions. | Try idle, hover, press, expanded, keyboard focus and disabled states on the actual sidebar and toolbar. Verify the search icon focuses the input and clearing it preserves the host’s keyboard behavior. |
+| Shortcuts, logos and status | Pair `TooltipContent` with `Kbd` and the popover foreground. Keep brand marks in menus and selects free of blanket descendant recoloring. Use semantic ink and a labeled dot for agent health. Keep provenance and default badges distinct from health. | Check shortcut text against its actual background (at least 4.5∶1), including a multi-key chord. Hover and keyboard-focus a menu item containing a multicolor logo. |
+| PDF selection | Paper tone is independent of the app theme. Keep text selection separate from list tints. On mixed pages, the clicked text determines which layer paints the selection. | In translated view, double-click both a retained source sentence and a translated sentence on the same page. Compare with drag selection. Each has one visible fill while the toolbar is open. Move the pointer away, then press Esc to clear. |
+
+### Verification
+
+Run `pnpm design:check` for the full scan or pass specific files, e.g. `pnpm design:check src/components/ui/select.tsx`. The pre-commit hook passes staged files after Biome. CI runs the full scan.
+
+- **Errors** block blanket recoloring of menu descendants (`no-menu-icon-recolor`) and background-colored text on tooltip surfaces (`no-tooltip-background-text`).
+- **Warnings** cover control colors (`prefer-semantic-colors`), selection (`prefer-flat-selection`), row depth (`no-row-elevation`), search (`prefer-input-group`), dividers (`prefer-hairline-dividers`) and hover feedback (`preserve-ghost-hover`). Review in context. Favorite stars and category markers use color to convey meaning. A keyboard-driven listbox can own its search field, and a parent row may provide hover feedback.
+- The scanner reads static JSX classes and local class expressions. Run `pnpm exec vitest run test/ui-theme-colors.test.ts` for computed theme colors. Verify actual layout, contrast and interaction in the app. Compare the same view mode, content and action on both revisions when investigating regressions.
+
+## General design examples
+
 **Skip when:** The surface is plain text, a throwaway internal screen, or a layout that does not benefit from visual polish. Prefer consistency with the product system over one-off styling.
 
 ## 1. Match nested border radius to padding
@@ -34,13 +57,13 @@ img {
 
 ## 4. Reveal alignment guides only on hover, hide them on click
 
-Persistent gridlines and row highlights become noise. Show the guide on table hover so the eye can trace a value, then temporarily fade it out on click so the active selection highlight stands alone.
+Use this effect only for transient table guides. Keep persistent selection, keyboard focus and text highlights visible. In Agentero, follow **List selection** and **PDF selection** above.
 
 ```css
-.row:hover {
+.row-guide:hover {
 	background: var(--guide-tint);
 }
-.table.is-clicking .row:hover {
+.table.is-clicking .row-guide:hover {
 	background: transparent;
 }
 ```

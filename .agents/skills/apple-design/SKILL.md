@@ -9,6 +9,10 @@ How Apple builds interfaces that stop feeling like a computer and start feeling 
 
 The through-line: **an interface feels alive when motion starts from the current on-screen value, inherits the user's velocity, projects momentum forward, and can be grabbed and reversed at any instant.** Springs are the tool that makes all of this natural, because they are inherently interruptible and velocity-aware.
 
+## Agentero
+
+Read [Agentero’s project rules](../interface-details/details/design.md#agentero) before applying the examples below. Preserve the existing workspace hierarchy and shared controls. Use §12 for floating surfaces where content scrolls underneath. Fixed pane headers, tab strips, list rows and toolbars keep their existing flat surfaces and hairlines. Use the shared press and focus states for frequent actions.
+
 ## The Core Idea
 
 > "When we align the interface to the way we think and move, something magical happens — it stops feeling like a computer and starts feeling like a seamless extension of us."
@@ -172,7 +176,7 @@ Smoothness is about *what's in the frames*, not just the frame rate.
 
 Apple uses translucent materials as a floating functional layer that brings structure without stealing focus. On the web, approximate with `backdrop-filter`.
 
-- **Build nav/toolbars/sheets as translucent layers** (`backdrop-filter: blur()` + a semi-transparent background) with content scrolling underneath — not opaque bars that consume a fixed strip.
+- **Floating navigation, toolbars and sheets** can use a translucent layer when they overlap scrolling content. Reuse the existing material and keep an opaque fallback.
 - **Material weight encodes hierarchy:** darker/heavier materials separate structural regions (sidebars); lighter materials draw attention to interactive elements (buttons). **Never stack a light translucent surface on another** — legibility collapses.
 - **Bigger surfaces should read as thicker:** stronger blur + a deeper shadow than small chips. Consider context-aware shadow — heavier over busy/text content for separation, lighter over plain backgrounds.
 - **Dim to focus, separate to keep flow.** A modal task pairs the surface with a dimming scrim and pushes the background back/down. A parallel, non-blocking panel uses translucency and offset *without* a scrim so the flow isn't broken. For stacked sheets, progressively dim and push back each parent layer.
@@ -277,7 +281,7 @@ Tactical rules that serve these:
 | 1:1 drag | Pointer Events + capture | respect the grab offset |
 | Feedback | On pointer-down, continuous | never only at the end |
 | Boundary | Rubber-band, don't hard-stop | progressive resistance |
-| Translucent chrome | `backdrop-filter` layer | content scrolls under |
+| Floating overlays | Existing translucent material | only where content scrolls under |
 | Type tracking | Size-specific, never fixed | tighten large text (`-0.02em`), body near `0` |
 | Reduced motion | Cross-fade, not slide/spring | `@media (prefers-reduced-motion)` |
 
