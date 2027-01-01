@@ -1,13 +1,22 @@
 import type { OpenReviewKind, OpenReviewNote } from "@/generated/bindings";
 
 const order: Record<OpenReviewKind, number> = {
-	decision: 0,
-	review: 1,
-	metaReview: 2,
-	authorResponse: 3,
-	reviewerComment: 3,
-	comment: 3,
+	review: 0,
+	metaReview: 1,
+	authorResponse: 2,
+	reviewerComment: 2,
+	comment: 2,
+	decision: 3,
 };
+
+export type OpenReviewGroup = "review" | "metaReview" | "comment" | "decision";
+
+export function openReviewGroup(kind: OpenReviewKind): OpenReviewGroup {
+	if (kind === "review" || kind === "metaReview" || kind === "decision") {
+		return kind;
+	}
+	return "comment";
+}
 
 export type ReviewThread = {
 	note: OpenReviewNote;
@@ -67,4 +76,37 @@ export function openReviewThreads(notes: OpenReviewNote[]): ReviewThread[] {
  * scales (including fractions or verbal ratings) as supplied by the venue. */
 export function shortOpenReviewScore(score: string): string {
 	return /^(-?\d+(?:\.\d+)?)\s*[:：]/.exec(score)?.[1] ?? score;
+}
+
+function numericOpenReviewScore(
+	score: string | null | undefined,
+): number | null {
+	if (!score) return null;
+	const match = /^(-?\d+(?:\.\d+)?)(?:\s*[:：]|$)/.exec(score.trim());
+	if (!match) return null;
+	const value = Number(match[1]);
+	return Number.isFinite(value) ? value : null;
+}
+
+/** Average numeric rating and confidence across public review notes only. */
+export function openReviewAverages(threads: ReviewThread[]): {
+	rating: number | null;
+	confidence: number | null;
+} {
+	const average = (key: "rating" | "confidence") => {
+		let sum = 0;
+		let count = 0;
+		for (const { note } of threads) {
+			if (note.kind !== "review") continue;
+			const value = numericOpenReviewScore(note[key]);
+			if (value == null) continue;
+			sum += value;
+			count += 1;
+		}
+		return count > 0 ? sum / count : null;
+	};
+	return {
+		rating: average("rating"),
+		confidence: average("confidence"),
+	};
 }

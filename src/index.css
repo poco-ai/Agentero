@@ -102,6 +102,7 @@
 
 .openreview-action:not(:disabled):active {
 	background-color: color-mix(in oklab, var(--foreground) 16%, transparent);
+	transition-duration: 0ms;
 }
 
 /* Reading states keep their semantic blue and green across presets. */

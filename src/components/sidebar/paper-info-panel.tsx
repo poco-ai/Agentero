@@ -2,7 +2,6 @@ import {
 	ArrowLeft,
 	BookOpen,
 	Calendar,
-	ChevronDown,
 	ChevronRight,
 	ExternalLink,
 	FileCode2,
@@ -156,13 +155,15 @@ function LinkChip({
 	label,
 	icon,
 	onOpenInSidebar,
-	trailing,
+	hideDestination,
+	linkRef,
 }: {
 	href: string;
 	label: string;
 	icon: ReactNode;
 	onOpenInSidebar?: React.MouseEventHandler<HTMLAnchorElement>;
-	trailing?: ReactNode;
+	hideDestination?: boolean;
+	linkRef?: React.Ref<HTMLAnchorElement>;
 }) {
 	const { t } = useTranslation("sidebar");
 	const sidebarDefault = useSettings((s) => s.browserLinkTarget === "sidebar");
@@ -175,17 +176,15 @@ function LinkChip({
 		sidebar ? "paperInfo.openInSidebar" : "paperInfo.openInBrowser",
 		{ label },
 	);
-	const link = (
+	return (
 		<Button
 			asChild
 			variant="outline"
 			size="sm"
-			className={cn(
-				"@container/paper-link min-w-0 px-1 text-caption",
-				trailing && "flex-1 rounded-r-none focus-visible:z-10",
-			)}
+			className="@container/paper-link min-w-0 px-1 text-caption"
 		>
 			<a
+				ref={linkRef}
 				href={href}
 				onClick={
 					onOpenInSidebar ??
@@ -201,19 +200,14 @@ function LinkChip({
 			>
 				{icon}
 				<span className="truncate">{label}</span>
-				<Destination
-					className="size-3 text-muted-foreground @max-[7rem]/paper-link:hidden"
-					aria-hidden
-				/>
+				{!hideDestination && (
+					<Destination
+						className="size-3 text-muted-foreground @max-[7rem]/paper-link:hidden"
+						aria-hidden
+					/>
+				)}
 			</a>
 		</Button>
-	);
-	if (!trailing) return link;
-	return (
-		<div className="flex min-w-0 flex-[1_1_8.5rem]">
-			{link}
-			{trailing}
-		</div>
 	);
 }
 
@@ -596,7 +590,8 @@ export function PaperInfoPanel({
 	);
 	const showingReviews = !!reviews.current;
 	const infoBody = useRef<HTMLDivElement>(null);
-	const reviewButton = useRef<HTMLButtonElement>(null);
+	const backButton = useRef<HTMLButtonElement>(null);
+	const openReviewLink = useRef<HTMLAnchorElement>(null);
 	const scrollBeforeReviews = useRef(0);
 	const switchingViews = useRef(false);
 
@@ -607,8 +602,28 @@ export function PaperInfoPanel({
 		if (!showingReviews && infoBody.current) {
 			infoBody.current.scrollTop = scrollBeforeReviews.current;
 		}
-		reviewButton.current?.focus({ preventScroll: true });
+		if (showingReviews) {
+			backButton.current?.focus({ preventScroll: true });
+		} else {
+			openReviewLink.current?.focus({ preventScroll: true });
+		}
 	}, [showingReviews]);
+
+	const openForumAndReviews = (event: React.MouseEvent<HTMLAnchorElement>) => {
+		const openInPlace =
+			!event.defaultPrevented &&
+			event.button === 0 &&
+			!event.shiftKey &&
+			!event.altKey &&
+			!event.metaKey &&
+			!event.ctrlKey;
+		openReviewInSidebar(event);
+		if (!openInPlace) return;
+		scrollBeforeReviews.current = infoBody.current?.scrollTop ?? 0;
+		switchingViews.current = true;
+		setPaperInfoLayout({ open: true });
+		void reviews.load();
+	};
 
 	const showPdf =
 		(!targets.arxivUrl && !targets.doiUrl) ||
@@ -679,14 +694,15 @@ export function PaperInfoPanel({
 					<CollapsibleTrigger
 						className={cn(
 							"ml-1 flex h-6 min-w-0 flex-1 items-center gap-1.5 rounded-md px-1 text-left outline-none transition-colors duration-(--motion-duration-micro)",
-							"text-muted-foreground text-sm font-medium",
+							"text-sm font-medium",
+							showingReviews ? "text-foreground" : "text-muted-foreground",
 							"openreview-action",
 							"focus-visible:ring-1 focus-visible:ring-ring",
 						)}
 					>
 						<ChevronRight
 							className={cn(
-								"size-3.5 shrink-0 transition-transform",
+								"size-3.5 shrink-0 text-muted-foreground transition-transform duration-(--motion-duration-fast) ease-(--motion-ease-out)",
 								open && "rotate-90",
 							)}
 							aria-hidden
@@ -716,8 +732,8 @@ export function PaperInfoPanel({
 							type="button"
 							size="xs"
 							variant="ghost"
-							className="openreview-action"
-							ref={reviewButton}
+							className="openreview-action text-muted-foreground"
+							ref={backButton}
 							onClick={() => {
 								switchingViews.current = true;
 								reviews.close();
@@ -826,14 +842,7 @@ export function PaperInfoPanel({
 									}}
 								/>
 							</MetaRow>
-							<div
-								className={cn(
-									"gap-1.5 px-3 pt-1.5 empty:hidden",
-									forumUrl
-										? "flex flex-wrap [&>a]:flex-[1_1_6.5rem]"
-										: "grid grid-cols-[repeat(auto-fit,minmax(min(100%,6.5rem),1fr))]",
-								)}
-							>
+							<div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,6.5rem),1fr))] gap-1.5 px-3 pt-1.5 empty:hidden">
 								{targets.arxivUrl ? (
 									<LinkChip
 										href={targets.arxivUrl}
@@ -909,30 +918,11 @@ export function PaperInfoPanel({
 								{openreviewUrl ? (
 									<LinkChip
 										href={openreviewUrl}
-										onOpenInSidebar={forumUrl ? openReviewInSidebar : undefined}
+										onOpenInSidebar={forumUrl ? openForumAndReviews : undefined}
+										hideDestination={Boolean(forumUrl)}
+										linkRef={forumUrl ? openReviewLink : undefined}
 										label={t("paperInfo.openreview")}
 										icon={<OpenReviewIcon className="size-3.5 shrink-0" />}
-										trailing={
-											forumUrl && (
-												<Button
-													ref={reviewButton}
-													type="button"
-													variant="outline"
-													size="icon-sm"
-													className="-ml-px rounded-l-none"
-													title={t("paperInfo.reviews.show")}
-													aria-label={t("paperInfo.reviews.show")}
-													onClick={() => {
-														scrollBeforeReviews.current =
-															infoBody.current?.scrollTop ?? 0;
-														switchingViews.current = true;
-														void reviews.load();
-													}}
-												>
-													<ChevronDown aria-hidden />
-												</Button>
-											)
-										}
 									/>
 								) : null}
 							</div>

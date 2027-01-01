@@ -849,7 +849,9 @@
 			"comment": "评论",
 			"replies": "{{count}} 条回复",
 			"rating": "评分",
-			"confidence": "置信度"
+			"confidence": "置信度",
+			"avgRating": "平均评分",
+			"avgConfidence": "平均置信度"
 		},
 		"arxivId": "arXiv 编号",
 		"copyHint": "单击复制 {{label}}",

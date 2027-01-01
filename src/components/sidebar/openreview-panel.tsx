@@ -1,11 +1,15 @@
-import { ExternalLink, RefreshCw } from "lucide-react";
-import { useEffect, useState } from "react";
+import { Loader2, RefreshCw } from "lucide-react";
+import { Fragment, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { openReviewInSidebar } from "@/components/sidebar/openreview-link";
 import { OpenReviewRow } from "@/components/sidebar/openreview-row";
 import { Button } from "@/components/ui/button";
 import { commands, type OpenReviewForum } from "@/generated/bindings";
-import { openReviewThreads } from "@/lib/paper/openreview";
+import { cn } from "@/lib/core/utils";
+import {
+	openReviewAverages,
+	openReviewGroup,
+	openReviewThreads,
+} from "@/lib/paper/openreview";
 import { type ApiError, callCommand } from "@/lib/platform/ipc";
 import { notifyError } from "@/lib/platform/notify";
 
@@ -71,19 +75,68 @@ export function useOpenReview(url: string | null, paperKey: string) {
 	return { current, load, close: () => setState(null) };
 }
 
+const SCORE_FORMAT = new Intl.NumberFormat(undefined, {
+	maximumFractionDigits: 2,
+});
+
 function ReviewList({ forum }: { forum: OpenReviewForum }) {
 	const { t } = useTranslation("sidebar", { keyPrefix: "paperInfo.reviews" });
 	const threads = openReviewThreads(forum.notes);
+	const hasReview = threads.some(({ note }) => note.kind === "review");
+	const averages = openReviewAverages(threads);
+	const avgItems = (
+		[
+			["rating", "avgRating"],
+			["confidence", "avgConfidence"],
+		] as const
+	).flatMap(([key, labelKey]) => {
+		const value = averages[key];
+		return value == null
+			? []
+			: [{ key, label: t(labelKey), value: SCORE_FORMAT.format(value) }];
+	});
 	return (
-		<div className="@container/reviews grid grid-cols-[minmax(0,1fr)_auto] divide-y pt-1">
-			{!threads.some(({ note }) => note.kind === "review") && (
-				<p className="col-span-full py-2 text-xs text-muted-foreground">
+		<div className="@container/reviews content-arrive grid grid-cols-[minmax(0,1fr)_auto] gap-y-0.5">
+			{avgItems.length > 0 && (
+				<div
+					className={cn(
+						"col-span-full mx-2 mb-2 grid overflow-hidden rounded-lg border border-(--hairline) bg-foreground/[0.025]",
+						avgItems.length === 2
+							? "grid-cols-2 divide-x divide-border/50"
+							: "grid-cols-1",
+					)}
+				>
+					{avgItems.map(({ key, label, value }) => (
+						<div key={key} className="flex flex-col gap-1 px-3 py-2">
+							<span className="truncate text-caption leading-none text-muted-foreground">
+								{label}
+							</span>
+							<span className="text-base leading-none font-semibold tracking-tight text-foreground tabular-nums">
+								{value}
+							</span>
+						</div>
+					))}
+				</div>
+			)}
+			{!hasReview && (
+				<p className="col-span-full px-2 py-2 text-xs text-muted-foreground">
 					{t("empty")}
 				</p>
 			)}
-			{threads.map((thread) => (
-				<OpenReviewRow key={thread.note.id} forum={forum} thread={thread} />
-			))}
+			{threads.map((thread, index) => {
+				const group = openReviewGroup(thread.note.kind);
+				const prev = threads[index - 1];
+				const showDivider =
+					index === 0 ? !hasReview : openReviewGroup(prev.note.kind) !== group;
+				return (
+					<Fragment key={thread.note.id}>
+						{showDivider && (
+							<hr className="col-span-full mx-2 my-1.5 border-0 border-t border-(--hairline)" />
+						)}
+						<OpenReviewRow forum={forum} thread={thread} />
+					</Fragment>
+				);
+			})}
 		</div>
 	);
 }
@@ -96,56 +149,47 @@ export function OpenReviewPanel({
 	load: (verify?: boolean) => Promise<void>;
 }) {
 	const { t } = useTranslation("sidebar", { keyPrefix: "paperInfo.reviews" });
-	const { status, url } = state;
+	const { status } = state;
+	const venue = status === "ready" ? state.forum.venue : null;
 	return (
-		<div className="flex min-h-0 flex-1 flex-col px-3 pb-2">
-			<div className="flex shrink-0 items-center gap-2 border-b pb-1.5 text-xs text-muted-foreground">
-				<a
-					href={url}
-					onClick={openReviewInSidebar}
-					target="_blank"
-					rel="noreferrer"
-					title={t("forum")}
-					className="openreview-action inline-flex h-6 min-w-0 items-center gap-1 rounded-md px-1 transition-colors duration-(--motion-duration-micro) hover:underline focus-visible:ring-1 focus-visible:ring-ring focus-visible:outline-none"
+		<div className="flex min-h-0 flex-1 flex-col">
+			{venue && (
+				<p
+					title={venue}
+					className="shrink-0 truncate px-3 pt-0.5 pb-2 text-caption text-muted-foreground/85"
 				>
-					<span className="truncate">
-						{(status === "ready" && state.forum.venue) || "OpenReview"}
-					</span>
-					<ExternalLink className="size-3 shrink-0" aria-hidden />
-				</a>
-				{status === "ready" && (
-					<Button
-						type="button"
-						variant="ghost"
-						className="openreview-action ml-auto"
-						size="icon-xs"
-						title={t("refresh")}
-						aria-label={t("refresh")}
-						onClick={() => void load()}
-					>
-						<RefreshCw aria-hidden />
-					</Button>
-				)}
-			</div>
+					{venue}
+				</p>
+			)}
 			<div
 				data-review-scroll
-				className="min-h-0 flex-1 overflow-y-auto overscroll-contain [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
+				className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-1 pb-2.5 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
 			>
 				{status === "ready" ? (
 					<ReviewList forum={state.forum} />
+				) : status === "loading" ? (
+					<p
+						role="status"
+						className="flex items-center gap-2 px-2 py-2.5 text-xs text-muted-foreground"
+					>
+						<Loader2
+							className="size-3.5 shrink-0 animate-spin motion-reduce:animate-none"
+							aria-hidden
+						/>
+						<span>{t("loading")}</span>
+					</p>
 				) : (
-					<div className="flex flex-col items-start gap-2 py-2 text-xs text-muted-foreground">
+					<div className="content-arrive flex flex-col items-start gap-2.5 px-2 py-2.5 text-xs leading-relaxed text-muted-foreground">
 						<p role="status">{t(status)}</p>
-						{status !== "loading" && (
-							<Button
-								type="button"
-								variant="outline"
-								size="xs"
-								onClick={() => void load(status === "verification")}
-							>
-								{status === "verification" ? t("verify") : t("retry")}
-							</Button>
-						)}
+						<Button
+							type="button"
+							variant="outline"
+							size="xs"
+							onClick={() => void load(status === "verification")}
+						>
+							<RefreshCw aria-hidden />
+							{status === "verification" ? t("verify") : t("retry")}
+						</Button>
 					</div>
 				)}
 			</div>

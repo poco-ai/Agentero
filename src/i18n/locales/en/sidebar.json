@@ -890,7 +890,9 @@
 			"replies_one": "{{count}} reply",
 			"replies_other": "{{count}} replies",
 			"rating": "Rating",
-			"confidence": "Confidence"
+			"confidence": "Confidence",
+			"avgRating": "Avg rating",
+			"avgConfidence": "Avg confidence"
 		},
 		"arxivId": "arXiv ID",
 		"copyHint": "Click to copy {{label}}",
