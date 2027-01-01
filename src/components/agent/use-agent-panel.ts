@@ -14,6 +14,7 @@ import {
 	useState,
 } from "react";
 import { useTranslation } from "react-i18next";
+import type { ComposerInlineInputHandle } from "@/components/agent/composer/composer-inline-input";
 import { useAgentComposer } from "@/components/agent/hooks/use-agent-composer";
 import { useAgentConfig } from "@/components/agent/hooks/use-agent-config";
 import { useAgentHistory } from "@/components/agent/hooks/use-agent-history";
@@ -220,6 +221,10 @@ export function useAgentPanel({
 		[submittingRef],
 	);
 
+	const composerInputRef = useRef<ComposerInlineInputHandle>(null);
+	const flushPendingInput = useCallback(() => {
+		composerInputRef.current?.flushComposition();
+	}, []);
 	const composerState = useSessionComposerState({
 		vaultPath,
 		agentId: selectedAgentId,
@@ -227,6 +232,7 @@ export function useAgentPanel({
 		selectedVaultPath,
 		// Current paper/file is always in context by default (no click-to-add).
 		defaultIncludeSelectedFile: true,
+		flushPendingInput,
 	});
 	const {
 		text: composerText,
@@ -312,12 +318,14 @@ export function useAgentPanel({
 		setLines,
 	});
 
-	const options = buildOptions(registry, catalog);
+	const options = useMemo(
+		() => buildOptions(registry, catalog),
+		[registry, catalog],
+	);
 	const selected = resolveSelected(options, selectedAgentId, registry);
-	// PERF: depend on the primitive template id — `selected` comes from
-	// buildOptions/resolveSelected with a fresh identity every render, which
-	// made selectedLogin → onAgentLogin unstable and defeated
-	// memo(ChatTranscript).
+	// PERF: depend on the primitive template id — `selected` gets a fresh
+	// identity on every registry / catalog refresh, which would make
+	// selectedLogin → onAgentLogin unstable and defeat memo(ChatTranscript).
 	const selectedTemplateId = selected?.templateId ?? selected?.template ?? null;
 	const currentFilePath = includeSelectedFile ? selectedVaultPath : null;
 	const selectedLogin = useMemo(() => {
@@ -503,7 +511,6 @@ export function useAgentPanel({
 		handleComposerDrop,
 		setComposerCaret,
 		onComposerTextChangeFromUser,
-		composerInputRef,
 	} = useAgentComposer({
 		refs,
 		composer: composerState,
@@ -521,6 +528,7 @@ export function useAgentPanel({
 		lines,
 		activeTabIsRunning,
 		cancelCurrentRun,
+		composerInputRef,
 	});
 
 	// Vault switch: cancel running sessions and reset the whole panel context.
@@ -695,91 +703,116 @@ export function useAgentPanel({
 		vaultPath,
 	]);
 
-	const selectAgent = async (
-		opt: AgentOption,
-		selectOpts?: { preserveConversation?: boolean },
-	) => {
-		if (
-			!isTauri() ||
-			switchingRef.current ||
-			isActiveTabRunning(sessionStore.getState()) ||
-			submittingRef.current
-		)
-			return;
-		if (opt.id && opt.id === selectedAgentId) return;
-
-		switchingRef.current = true;
-		setSwitching(true);
-		try {
-			let agentId = opt.id;
-			if (!agentId && opt.templateId) {
-				const agent = await ensureCatalogAgent(opt.templateId, true);
-				agentId = agent.id;
-			} else if (agentId) {
-				await setDefaultAgent(agentId);
-			} else {
+	const selectAgent = useCallback(
+		async (
+			opt: AgentOption,
+			selectOpts?: { preserveConversation?: boolean },
+		) => {
+			if (
+				!isTauri() ||
+				switchingRef.current ||
+				isActiveTabRunning(sessionStore.getState()) ||
+				submittingRef.current
+			)
 				return;
-			}
-			const currentTab = activeTabRef.current;
-			const currentSession = sessionHistoryRef.current.find(
-				(item) => item.id === currentTab,
-			);
-			const shouldPreserve =
-				Boolean(selectOpts?.preserveConversation) &&
-				Boolean(currentSession && currentSession.lines.length > 0);
+			if (opt.id && opt.id === selectedAgentId) return;
 
-			selectedAgentIdRef.current = agentId;
-			activeConversationRef.current = null;
-			if (shouldPreserve && currentSession) {
-				// Seamless cross-agent handoff: retain visible transcript and drop
-				// the previous harness's providerSessionId so the next turn injects
-				// prior context cleanly into the newly selected harness.
-				setSessionHistory((prev) =>
-					prev.map((item) =>
-						item.id === currentSession.id
-							? {
-									...item,
-									agentId: agentId as string,
-									agentName: opt.name,
-									providerSessionId: null,
-									resumeable: false,
-								}
-							: item,
-					),
+			switchingRef.current = true;
+			setSwitching(true);
+			try {
+				let agentId = opt.id;
+				if (!agentId && opt.templateId) {
+					const agent = await ensureCatalogAgent(opt.templateId, true);
+					agentId = agent.id;
+				} else if (agentId) {
+					await setDefaultAgent(agentId);
+				} else {
+					return;
+				}
+				const currentTab = activeTabRef.current;
+				const currentSession = sessionHistoryRef.current.find(
+					(item) => item.id === currentTab,
 				);
-			} else {
-				const runningIds = new Set(
-					sessionStore
-						.getState()
-						.sessions.filter((item) => item.status === "running")
-						.map((item) => item.id),
-				);
-				resetSessionContext({ preserveSessionIds: runningIds });
-				activateComposerSession("draft");
-				activeTabRef.current = "draft";
-				startDraft();
-				setSessionHistory((prev) =>
-					retainSessionsAcrossAgentSwitch(prev, agentId),
-				);
-			}
-			setSelectedAgentId(agentId);
-			await refresh({ forceCatalog: true });
-		} catch (e) {
-			setLines((p) => [...p, errorChatLine(errorText(e))]);
-		} finally {
-			switchingRef.current = false;
-			setSwitching(false);
-		}
-	};
+				const shouldPreserve =
+					Boolean(selectOpts?.preserveConversation) &&
+					Boolean(currentSession && currentSession.lines.length > 0);
 
-	const newConversation = () => {
+				selectedAgentIdRef.current = agentId;
+				activeConversationRef.current = null;
+				if (shouldPreserve && currentSession) {
+					// Seamless cross-agent handoff: retain visible transcript and drop
+					// the previous harness's providerSessionId so the next turn injects
+					// prior context cleanly into the newly selected harness.
+					setSessionHistory((prev) =>
+						prev.map((item) =>
+							item.id === currentSession.id
+								? {
+										...item,
+										agentId: agentId as string,
+										agentName: opt.name,
+										providerSessionId: null,
+										resumeable: false,
+									}
+								: item,
+						),
+					);
+				} else {
+					const runningIds = new Set(
+						sessionStore
+							.getState()
+							.sessions.filter((item) => item.status === "running")
+							.map((item) => item.id),
+					);
+					resetSessionContext({ preserveSessionIds: runningIds });
+					activateComposerSession("draft");
+					activeTabRef.current = "draft";
+					startDraft();
+					setSessionHistory((prev) =>
+						retainSessionsAcrossAgentSwitch(prev, agentId),
+					);
+				}
+				setSelectedAgentId(agentId);
+				await refresh({ forceCatalog: true });
+			} catch (e) {
+				setLines((p) => [...p, errorChatLine(errorText(e))]);
+			} finally {
+				switchingRef.current = false;
+				setSwitching(false);
+			}
+		},
+		[
+			activateComposerSession,
+			activeConversationRef,
+			activeTabRef,
+			refresh,
+			resetSessionContext,
+			selectedAgentId,
+			selectedAgentIdRef,
+			sessionHistoryRef,
+			sessionStore,
+			setLines,
+			setSessionHistory,
+			startDraft,
+			submittingRef,
+			switchingRef,
+		],
+	);
+
+	const newConversation = useCallback(() => {
 		if (submittingRef.current) return;
 		historyHydrationGenRef.current += 1;
 		startDraft();
 		resetComposerSession("draft");
 		activeTabRef.current = "draft";
 		activeConversationRef.current = null;
-	};
+	}, [
+		activeConversationRef,
+		activeTabRef,
+		historyHydrationGenRef,
+		resetComposerSession,
+		startDraft,
+		submittingRef,
+	]);
 
 	const {
 		openHistorySession,

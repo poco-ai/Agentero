@@ -27,7 +27,7 @@ import type {
 	ReactNode,
 	RefObject,
 } from "react";
-import { useMemo, useRef, useState } from "react";
+import { memo, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { PromptInputButton } from "@/components/agent/composer/prompt-input";
 import { ContextPathIcon } from "@/components/agent/context-path-icon";
@@ -144,7 +144,8 @@ type SectionItem =
 
 type SectionPickerProps = {
 	section: ComposerAddSection;
-	data: ComposerAddMenuData;
+	/** Built on first read, so a closed menu never pays for the sort. */
+	getData: () => ComposerAddMenuData;
 	directoryPaths: ReadonlySet<string>;
 	paperPaths: ReadonlySet<string>;
 	onAttachPath: (path: string) => void;
@@ -155,7 +156,7 @@ type SectionPickerProps = {
 /** The "+" submenu and pinned sections share one keyboard and search surface. */
 function ComposerAddSectionList({
 	section,
-	data,
+	getData,
 	directoryPaths,
 	paperPaths,
 	searchRef,
@@ -185,7 +186,7 @@ function ComposerAddSectionList({
 			? t("composer.addMenu.quickActions")
 			: t(COMPOSER_ADD_BUILTIN_META[section].labelKey);
 	const items = useMemo<SectionItem[]>(() => {
-		if (section !== "quickActions") return data[section];
+		if (section !== "quickActions") return getData()[section];
 		return (quickActions ?? []).map((action) => {
 			const hint = quickActionPreviewHint(action, formatPrompt);
 			const tokensMeta = [
@@ -200,7 +201,7 @@ function ComposerAddSectionList({
 					`${action.label} ${hint ?? ""} ${tokensMeta}`.toLocaleLowerCase(),
 			};
 		});
-	}, [section, data, quickActions, formatPrompt]);
+	}, [section, getData, quickActions, formatPrompt]);
 	// Keep the Vault's recent-first order and the composer's @, $ and / prefixes.
 	const visibleItems = useMemo(
 		() => filterComposerAddMenuItems(items, query),
@@ -396,9 +397,9 @@ export type ComposerAddExtraSection = {
 	panel?: (props: { close: () => void }) => React.ReactNode;
 };
 
-export function ComposerAddMenu({
+export const ComposerAddMenu = memo(function ComposerAddMenu({
 	disabled,
-	data,
+	getData,
 	directoryPaths,
 	paperPaths,
 	labelForPath,
@@ -411,7 +412,7 @@ export function ComposerAddMenu({
 	extraSections,
 }: {
 	disabled?: boolean;
-	data: ComposerAddMenuData;
+	getData: () => ComposerAddMenuData;
 	directoryPaths: ReadonlySet<string>;
 	paperPaths: ReadonlySet<string>;
 	labelForPath?: (path: string) => string;
@@ -823,7 +824,7 @@ export function ComposerAddMenu({
 										key={section}
 										section={section}
 										searchRef={searchRef}
-										data={data}
+										getData={getData}
 										directoryPaths={directoryPaths}
 										paperPaths={paperPaths}
 										onFocus={() => setLevel("sub")}
@@ -864,4 +865,4 @@ export function ComposerAddMenu({
 			) : null}
 		</Popover>
 	);
-}
+});
