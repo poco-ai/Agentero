@@ -46,6 +46,11 @@ export const JOB_UI_META = {
 		titleKey: "app:tasks.layoutTranslate",
 		notifyTitleKey: "app:tasks.layoutTranslate",
 	},
+	paperRead: {
+		surface: "panel",
+		titleKey: "app:tasks.paperRead",
+		notifyTitleKey: "app:tasks.paperRead",
+	},
 	parseRefs: {
 		surface: "panel",
 		titleKey: "app:tasks.parseRefs",

@@ -1099,6 +1099,21 @@ pub async fn job_download_assets_enqueue(
 }
 
 #[tauri::command]
+pub async fn job_paper_read_enqueue(
+    app: tauri::AppHandle,
+    center: State<'_, JobCenter>,
+    args: JobEnqueueArgs,
+) -> Result<JobSnapshot, CommandError> {
+    let (vault, path) = validate_job_paper(&args.vault_path, &args.path)?;
+    let lane = parse_lane(args.lane);
+    Ok(center
+        .submit_and_spawn(&app, || {
+            center.enqueue_paper_read(&vault, &path, lane, args.force)
+        })
+        .await)
+}
+
+#[tauri::command]
 pub async fn job_jev_smart_highlights_enqueue(
     app: tauri::AppHandle,
     center: State<'_, JobCenter>,

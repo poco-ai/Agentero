@@ -60,6 +60,7 @@ macro_rules! command_list {
             crate::features::paper::import::job_commands::job_parse_body_enqueue,
             crate::features::paper::import::job_commands::job_layout_analyze_enqueue,
             crate::features::paper::import::job_commands::job_layout_translate_enqueue,
+            crate::features::paper::import::job_commands::job_paper_read_enqueue,
             crate::features::jobs::commands::job_renderer_claim,
             crate::features::jobs::commands::job_renderer_release,
             crate::features::paper::import::job_commands::job_download_assets_enqueue,

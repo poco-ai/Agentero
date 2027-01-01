@@ -162,6 +162,7 @@ export const commands = {
 	jobLayoutAnalyzeEnqueue: (args: JobLayoutAnalyzeEnqueueArgs_Deserialize, options?: InvokeOptions) => typedError<JobSnapshot_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("job_layout_analyze_enqueue", { args }, options)),
 	/** Request a document translation through the same queue used by imports. */
 	jobLayoutTranslateEnqueue: (args: JobLayoutTranslateEnqueueArgs_Deserialize, options?: InvokeOptions) => typedError<JobSnapshot_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("job_layout_translate_enqueue", { args }, options)),
+	jobPaperReadEnqueue: (args: JobEnqueueArgs_Deserialize, options?: InvokeOptions) => typedError<JobSnapshot_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("job_paper_read_enqueue", { args }, options)),
 	jobRendererClaim: (args: JobRendererClaimArgs, options?: InvokeOptions) => typedError<JobRendererClaim_Serialize | null, ErrorBody_Serialize>(__TAURI_INVOKE("job_renderer_claim", { args }, options)),
 	jobRendererRelease: (instance: string, options?: InvokeOptions) => typedError<null, ErrorBody_Serialize>(__TAURI_INVOKE("job_renderer_release", { instance }, options)),
 	jobDownloadAssetsEnqueue: (args: JobEnqueueArgs_Deserialize, options?: InvokeOptions) => typedError<JobSnapshot_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("job_download_assets_enqueue", { args }, options)),
@@ -4917,7 +4918,7 @@ export type JobFocusPaperArgs = {
 	path: string,
 };
 
-export type JobKind = "parseRefs" | "parseBody" | "downloadAssets" | "recognizeMetadata" | "modelDownload" | "latexCompile" | "jevSmartHighlights" | "citationCheck" | "zoteroMigrate" | "nodeInstall" | "latexInstall" | "layoutAnalyze" | "layoutTranslate" | "import" | "citingScan" | "libraryIo" | "metadataRefresh";
+export type JobKind = "parseRefs" | "parseBody" | "downloadAssets" | "recognizeMetadata" | "modelDownload" | "latexCompile" | "jevSmartHighlights" | "citationCheck" | "zoteroMigrate" | "nodeInstall" | "latexInstall" | "layoutAnalyze" | "layoutTranslate" | "import" | "citingScan" | "libraryIo" | "metadataRefresh" | "paperRead";
 
 export type JobLane = "focus" | "normal" | "idle";
 
@@ -7968,7 +7969,7 @@ export type RemoteWriteTextArgs = {
 	content: string,
 };
 
-export type RendererJobKind = "layoutAnalyze" | "layoutTranslate" | "import" | "citingScan" | "libraryIo" | "metadataRefresh";
+export type RendererJobKind = "layoutAnalyze" | "layoutTranslate" | "import" | "citingScan" | "libraryIo" | "metadataRefresh" | "paperRead";
 
 /**  A parsed occurrence enriched with one deterministic resolution result. */
 export type ResolvedLink = ResolvedLink_Serialize | ResolvedLink_Deserialize;

@@ -5,6 +5,7 @@ import {
 } from "@/lib/jobs/job-center";
 import { startTaskRuntime } from "@/lib/jobs/tasks";
 import { registerLibraryTaskExecutors } from "@/lib/paper/library-tasks";
+import { registerPaperReadTaskExecutor } from "@/lib/paper/reader";
 import { registerLayoutTaskExecutor } from "@/lib/pdf/layout/enqueue-paper-layout";
 import { registerLayoutTranslateTaskExecutor } from "@/lib/pdf/layout/headless-translate";
 import { isTauri } from "@/lib/platform/tauri";
@@ -39,6 +40,7 @@ export function useInteractiveTasks(workspace = false) {
 			registerLibraryTaskExecutors();
 			registerLayoutTaskExecutor();
 			registerLayoutTranslateTaskExecutor();
+			registerPaperReadTaskExecutor();
 		}
 		verifyJobExecutors(isWorkspace);
 		return startTaskRuntime({
