@@ -37,12 +37,14 @@ import {
 	findChipAfter,
 	findChipBefore,
 	hideChipTooltip,
+	isCaretAtEnd,
 	paintImageChip,
 	paintVisualChip,
 	placeCaretAfter,
 	placeCaretAtEnd,
 	placeCaretAtSerializedOffset,
 	renderChip,
+	scrollCaretIntoView,
 	serializedOffset,
 	serializeEditor,
 } from "./composer-inline-dom";
@@ -70,12 +72,22 @@ export type ComposerInlineInputHandle = {
 	 * instead of jumping to the end.
 	 */
 	setPendingCaret: (offset: number, value: string) => void;
+	/**
+	 * Report IME text that is still only in the DOM, treating the composition as
+	 * finished. Returns that text, or null when nothing was being composed.
+	 */
+	flushComposition: () => string | null;
 };
 
 export type ComposerInlineInputProps = {
 	id?: string;
 	value: string;
+	/**
+	 * Fires once when an IME composition ends, not while it runs, unless a
+	 * completion menu (`aria-expanded`) was open when it began.
+	 */
 	onValueChange: (text: string) => void;
+	onComposingChange?: (composing: boolean) => void;
 	onFocus?: () => void;
 	onCaretChange?: (offset: number | null) => void;
 	onKeyDown?: (event: KeyboardEvent<HTMLDivElement>) => void;
@@ -140,6 +152,7 @@ export const ComposerInlineInput = forwardRef<
 			id,
 			value,
 			onValueChange,
+			onComposingChange,
 			onCaretChange,
 			onFocus,
 			onKeyDown,
@@ -175,6 +188,8 @@ export const ComposerInlineInput = forwardRef<
 		/** null until first paint so the initial `value` always hydrates into the DOM. */
 		const lastValueRef = useRef<string | null>(null);
 		const composingRef = useRef(false);
+		/** A composition is running that the parent hears about only at its end. */
+		const reportsPausedRef = useRef(false);
 		const awaitingParentEchoRef = useRef(false);
 		const { isBlockedByIme, isComposing, compositionProps } = useImeGuard();
 		const renderedTokensRef = useRef<Set<string>>(new Set());
@@ -202,6 +217,9 @@ export const ComposerInlineInput = forwardRef<
 				range.startOffset,
 			);
 			caretOffsetRef.current = offset;
+			// The parent does not have the composed text yet, so this offset would
+			// not match its value.
+			if (reportsPausedRef.current) return;
 			onCaretChange?.(
 				selection.isCollapsed &&
 					(standalone || lastValueRef.current?.includes("@"))
@@ -214,9 +232,13 @@ export const ComposerInlineInput = forwardRef<
 			const root = editorRef.current;
 			if (!root) return;
 			const next = serializeEditor(root);
+			const changed = next !== lastValueRef.current;
 			lastValueRef.current = next;
-			awaitingParentEchoRef.current = true;
 			syncCaret();
+			// A `compositionend` after a flush repeats text the parent already has.
+			// It may have cleared or moved that draft since, and would send no echo.
+			if (!changed) return;
+			awaitingParentEchoRef.current = true;
 			onValueChange(next);
 		}, [onValueChange, syncCaret]);
 
@@ -224,6 +246,64 @@ export const ComposerInlineInput = forwardRef<
 			const root = editorRef.current;
 			if (!root || document.activeElement !== root) return;
 			root.scrollTop = root.scrollHeight;
+		}, []);
+
+		/**
+		 * Keep the padding under the last line visible while appending. An edit
+		 * further up keeps its scroll position, and skips the forced layout.
+		 */
+		const followCaretAtEnd = useCallback(() => {
+			const root = editorRef.current;
+			if (root && isCaretAtEnd(root)) scrollEditorToBottom();
+		}, [scrollEditorToBottom]);
+
+		const startComposition = () => {
+			composingRef.current = true;
+			// An open menu filters on the composed text. Decided once per
+			// composition: WebKit can report an empty caret during `input`, which
+			// closes the menu for a moment.
+			reportsPausedRef.current = aria["aria-expanded"] !== true;
+			compositionProps.onCompositionStart();
+			onComposingChange?.(true);
+		};
+
+		const endComposition = () => {
+			composingRef.current = false;
+			reportsPausedRef.current = false;
+			compositionProps.onCompositionEnd();
+			onComposingChange?.(false);
+			emitFromDom();
+		};
+
+		const flushComposition = () => {
+			if (!composingRef.current) return null;
+			endComposition();
+			// The caller takes the text over: whatever it sets next (a cleared draft,
+			// another session) must replace the DOM rather than wait for an echo.
+			awaitingParentEchoRef.current = false;
+			return lastValueRef.current;
+		};
+		const flushCompositionRef = useRef(flushComposition);
+		flushCompositionRef.current = flushComposition;
+
+		// Hiding the chat removes the field without a blur.
+		useLayoutEffect(
+			() => () => {
+				flushCompositionRef.current();
+			},
+			[],
+		);
+
+		// WebKit sends `blur` without `focusout` when the window loses focus, and
+		// React's onBlur listens to `focusout`.
+		useEffect(() => {
+			const root = editorRef.current;
+			if (!root) return;
+			const flush = () => {
+				flushCompositionRef.current();
+			};
+			root.addEventListener("blur", flush);
+			return () => root.removeEventListener("blur", flush);
 		}, []);
 
 		const renderValue = useCallback(
@@ -306,7 +386,9 @@ export const ComposerInlineInput = forwardRef<
 				root.focus({ preventScroll: true });
 				placeCaretAtSerializedOffset(root, pending.offset);
 				caretOffsetRef.current = pending.offset;
-				scrollEditorToBottom();
+				if (isCaretAtEnd(root) || !scrollCaretIntoView(root)) {
+					scrollEditorToBottom();
+				}
 			} else if (root && document.activeElement === root) {
 				placeCaretAtEnd(root);
 				scrollEditorToBottom();
@@ -335,6 +417,7 @@ export const ComposerInlineInput = forwardRef<
 				setPendingCaret: (offset: number, nextValue: string) => {
 					pendingCaretRef.current = { offset, value: nextValue };
 				},
+				flushComposition: () => flushCompositionRef.current(),
 				insertAtCursor: (token: string, atEnd = false) => {
 					const root = editorRef.current;
 					if (!root) return;
@@ -384,12 +467,13 @@ export const ComposerInlineInput = forwardRef<
 					}
 
 					emitFromDom();
-					scrollEditorToBottom();
+					followCaretAtEnd();
 				},
 			}),
 			[
 				effectiveImages,
 				emitFromDom,
+				followCaretAtEnd,
 				labelForPath,
 				scrollEditorToBottom,
 				skillLabel,
@@ -403,20 +487,26 @@ export const ComposerInlineInput = forwardRef<
 		);
 
 		const handleInput = (_event: FormEvent<HTMLDivElement>) => {
-			emitFromDom();
-			scrollEditorToBottom();
+			// The composed text is provisional: reporting each step would run the
+			// parent's whole sync pipeline per keystroke.
+			if (reportsPausedRef.current) syncCaret();
+			else emitFromDom();
+			followCaretAtEnd();
 		};
 
-		const handleCompositionStart = () => {
-			composingRef.current = true;
-			compositionProps.onCompositionStart();
+		const handleCompositionUpdate = () => {
+			// A composition can outlive a flush, e.g. when the window loses focus.
+			if (!composingRef.current) startComposition();
 		};
 
 		const handleCompositionEnd = () => {
-			composingRef.current = false;
-			compositionProps.onCompositionEnd();
-			emitFromDom();
-			scrollEditorToBottom();
+			endComposition();
+			followCaretAtEnd();
+		};
+
+		const handleBlur = () => {
+			flushComposition();
+			onCaretChange?.(null);
 		};
 
 		const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -645,11 +735,14 @@ export const ComposerInlineInput = forwardRef<
 			}
 		};
 
-		const isVisuallyEmpty = parseInlineTokenParts(value).every(
-			(part) =>
-				part.type === "text" &&
-				part.value.replaceAll(CARET_PAD, "").trim().length === 0,
-		);
+		// `value` lags behind the DOM while composing.
+		const isVisuallyEmpty =
+			!isComposing &&
+			parseInlineTokenParts(value).every(
+				(part) =>
+					part.type === "text" &&
+					part.value.replaceAll(CARET_PAD, "").trim().length === 0,
+			);
 
 		return (
 			<>
@@ -712,14 +805,15 @@ export const ComposerInlineInput = forwardRef<
 							syncCaret();
 							onFocus?.();
 						}}
-						onBlur={() => onCaretChange?.(null)}
+						onBlur={handleBlur}
 						onKeyDown={handleKeyDown}
 						onKeyUp={compositionProps.onKeyUp}
 						onPaste={handlePaste}
 						onClick={handleChipClick}
 						onMouseOver={(event) => handleReferencePointer(event, "enter")}
 						onMouseOut={(event) => handleReferencePointer(event, "leave")}
-						onCompositionStart={handleCompositionStart}
+						onCompositionStart={startComposition}
+						onCompositionUpdate={handleCompositionUpdate}
 						onCompositionEnd={handleCompositionEnd}
 						{...aria}
 					/>
