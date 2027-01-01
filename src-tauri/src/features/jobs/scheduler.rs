@@ -160,6 +160,7 @@ impl JobRequest {
             host: kind.exec_host(),
             input: params,
             params: summary,
+            result: None,
             task_id,
         }
     }
@@ -1182,9 +1183,31 @@ impl JobCenter {
                     )
                     .await
                 }
+                RunOutcome::SucceededWithResult(result) => {
+                    self.finish_with_result(
+                        &job_id,
+                        JobState::Succeeded,
+                        Some(100.0),
+                        Some("completed"),
+                        None,
+                        Some(result),
+                    )
+                    .await
+                }
                 RunOutcome::Failed(error) => {
                     self.finish(&job_id, JobState::Failed, None, Some("failed"), error)
                         .await
+                }
+                RunOutcome::FailedWithResult { error, result } => {
+                    self.finish_with_result(
+                        &job_id,
+                        JobState::Failed,
+                        None,
+                        Some("failed"),
+                        Some(error),
+                        Some(result),
+                    )
+                    .await
                 }
                 RunOutcome::FailedWithPhase { phase, error } => {
                     self.finish(&job_id, JobState::Failed, None, Some(phase), Some(error))
@@ -1486,6 +1509,19 @@ impl JobCenter {
         phase: Option<&str>,
         error: Option<String>,
     ) -> Option<JobSnapshot> {
+        self.finish_with_result(job_id, state, progress, phase, error, None)
+            .await
+    }
+
+    pub(super) async fn finish_with_result(
+        &self,
+        job_id: &str,
+        state: JobState,
+        progress: Option<f32>,
+        phase: Option<&str>,
+        error: Option<String>,
+        result: Option<serde_json::Value>,
+    ) -> Option<JobSnapshot> {
         let mut inner = self.inner.lock().await;
         let id = JobId(job_id.to_string());
         let job = inner.jobs.get_mut(&id)?;
@@ -1496,6 +1532,9 @@ impl JobCenter {
         job.progress = progress;
         job.phase = phase.map(str::to_string);
         job.error = error;
+        if let Some(result) = result {
+            job.result = Some(result);
+        }
         settle_locked(&mut inner, &id, state)
     }
 
@@ -1534,6 +1573,7 @@ impl JobCenter {
             error,
             state,
             None,
+            None,
         )
     }
 
@@ -1542,12 +1582,31 @@ impl JobCenter {
         label: &str,
         args: super::commands::JobReportArgs,
     ) -> Option<JobSnapshot> {
+        const MAX_RESULT_BYTES: usize = 64 * 1024;
         let mut inner = self.inner.lock().await;
         let id = JobId(args.job_id);
         let owner = inner.renderer_owners.get(&id)?;
         let job = inner.jobs.get(&id)?;
         if !job.renderer_claimed || owner.label != label || owner.instance != args.instance {
             return None;
+        }
+        // Only terminal reports may attach a compact structured workflow summary.
+        // If a terminal summary exceeds the snapshot byte budget, drop it rather
+        // than rejecting settlement and wedging the job in Running.
+        let mut result = args.result;
+        if let Some(value) = &result {
+            if !args.state.is_some_and(is_terminal_state) || !value.is_object() {
+                return None;
+            }
+            if serde_json::to_vec(value).map_or(true, |bytes| bytes.len() > MAX_RESULT_BYTES) {
+                log::warn!(
+                    target: "agentero::jobs",
+                    "dropping oversized terminal result for job {} ({:?})",
+                    id.0,
+                    job.kind
+                );
+                result = None;
+            }
         }
         // Translation progress is the only renderer output in the snapshot.
         // A patch must never be allowed to rewrite the job's input.
@@ -1589,9 +1648,11 @@ impl JobCenter {
             args.error,
             args.state,
             patch,
+            result,
         )
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn apply_report(
         inner: &mut JobCenterInner,
         id: &JobId,
@@ -1600,6 +1661,7 @@ impl JobCenter {
         error: Option<String>,
         state: Option<JobState>,
         patch: Option<serde_json::Value>,
+        result: Option<serde_json::Value>,
     ) -> Option<JobSnapshot> {
         {
             let job = inner.jobs.get(id)?;
@@ -1637,6 +1699,9 @@ impl JobCenter {
             job.error = error;
         }
         if let Some(next) = terminal {
+            if let Some(result) = result {
+                job.result = Some(result);
+            }
             return settle_locked(inner, id, next);
         }
         if let Some(seq) = non_terminal_seq {
@@ -1766,6 +1831,7 @@ impl JobCenter {
             host: kind.exec_host(),
             input: None,
             params: None,
+            result: None,
             task_id: None,
         };
         inner.lanes.push(JobLane::Normal, id.clone());

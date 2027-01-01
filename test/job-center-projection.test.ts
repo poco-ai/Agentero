@@ -333,6 +333,7 @@ describe("job task projection", () => {
 			error: null,
 			state: "cancelled",
 			params: null,
+			result: null,
 		});
 
 		// Settling the executor disposes its per-offer listener.

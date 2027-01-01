@@ -5132,6 +5132,7 @@ export type JobReportArgs_Deserialize = {
 	error?: string | null,
 	state?: JobState | null,
 	params?: Json | null,
+	result?: Json | null,
 };
 
 export type JobReportArgs_Serialize = {
@@ -5142,6 +5143,7 @@ export type JobReportArgs_Serialize = {
 	error: string | null,
 	state: JobState | null,
 	params: Json | null,
+	result: Json | null,
 };
 
 export type JobSnapshot = JobSnapshot_Serialize | JobSnapshot_Deserialize;
@@ -5177,6 +5179,7 @@ export type JobSnapshot_Deserialize = {
 	error?: string | null,
 	force: boolean,
 	params?: Json | null,
+	result?: Json | null,
 	host: ExecHost,
 };
 
@@ -5211,6 +5214,7 @@ export type JobSnapshot_Serialize = {
 	error: string | null,
 	force: boolean,
 	params: Json | null,
+	result: Json | null,
 	host: ExecHost,
 };
 

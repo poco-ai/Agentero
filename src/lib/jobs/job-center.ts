@@ -268,6 +268,7 @@ export async function jobReport(args: {
 	error?: string | null;
 	state?: JobState | null;
 	params?: Json | null;
+	result?: Json | null;
 }): Promise<void> {
 	const current = jobSnapshot(args.jobId);
 	if (current && isTerminalJobState(current.state)) return;
@@ -281,6 +282,7 @@ export async function jobReport(args: {
 				error: args.error ?? null,
 				state: args.state ?? null,
 				params: args.params ?? null,
+				result: args.result ?? null,
 			} satisfies JobReportArgs),
 		);
 	} catch (error) {

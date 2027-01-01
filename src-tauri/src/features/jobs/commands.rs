@@ -48,6 +48,9 @@ pub struct JobReportArgs {
     #[serde(default)]
     #[specta(type = Option<crate::core::json::Json>)]
     pub params: Option<serde_json::Value>,
+    #[serde(default)]
+    #[specta(type = Option<crate::core::json::Json>)]
+    pub result: Option<serde_json::Value>,
 }
 
 #[derive(Debug, Deserialize, specta::Type)]
