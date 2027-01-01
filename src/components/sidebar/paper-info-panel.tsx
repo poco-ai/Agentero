@@ -594,7 +594,7 @@ export function PaperInfoPanel({
 		forumUrl,
 		`${vaultPath ?? ""}\0${meta?.path || meta?.id || ""}`,
 	);
-	const showingReviews = open && !!reviews.current;
+	const showingReviews = !!reviews.current;
 	const infoBody = useRef<HTMLDivElement>(null);
 	const reviewButton = useRef<HTMLButtonElement>(null);
 	const scrollBeforeReviews = useRef(0);
@@ -711,7 +711,7 @@ export function PaperInfoPanel({
 							{paperId}
 						</button>
 					) : null}
-					{showingReviews && (
+					{open && showingReviews && (
 						<Button
 							type="button"
 							size="xs"
