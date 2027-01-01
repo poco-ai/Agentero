@@ -113,4 +113,67 @@ agentero paper search "retrieval augmented generation" --plain | head -3 |
 
 `paper download` 为已收录论文补齐 PDF/TeX：依次尝试已存链接、arXiv、Crossref、Unpaywall、PMC、OpenAlex 开放获取副本，最后走机构代理（需要先在桌面端[配置机构代理](/usage/advanced/campus-access/)）。失败时会给出具体原因，例如「机构代理未配置」或「会话已过期」，照着提示回桌面端处理后重试。
 
+## 运行科研工作流与管理后台任务
+
+`workflow` 和 `job` 命令组通过已运行的 Agentero 桌面端调用内置科研工作流，并统一管理任务的提交、进度查询、等待、取消和结果获取。需要桌面端已运行并打开目标知识库；桌面托管 Agent 回合不能调用这两组命令。
+
+```sh
+agentero workflow --help
+agentero help workflow --json
+agentero help workflow deep-read --json
+```
+
+目前支持七类工作流。
+
+| 命令 | 作用 |
+| --- | --- |
+| `workflow analyze <paper>` | 使用桌面端当前解析服务执行版面解析（`--refresh` 强制重解析） |
+| `workflow translate <paper>` | 执行保留版面的 PDF 全文翻译，自动复用前置版面解析依赖 |
+| `workflow deep-read <paper>` | 复用桌面端精读 Agent、模型、Skill 和 `NOTES.md` 校验流程 |
+| `workflow review <target>` | 对知识库内的 TeX 项目或本地 PDF 发起[论文预审](/usage/agents/paper-review/)，生成审稿单 |
+| `workflow scan-citing` | 扫描引用当前论文库的新论文，结果写入 `.agentero/citing-scan.json` |
+| `workflow refresh <paper>...` / `--all` | 刷新论文题录与发表信息（`--citations-only` 仅更新引用量；全库需 `--yes` 确认） |
+| `workflow check-citations <tex>` | 核查写作项目参考文献（`--refresh` 全量重查），发现问题仍返回完整统计 |
+
+工作流默认等待任务完成。传入 `--async` 可立即返回任务 ID；`--timeout <秒>` 限制等待时间（与 `--async` 互斥），超时或按 Ctrl+C 只结束等待，桌面端任务继续运行。
+
+```sh
+agentero workflow deep-read papers/atlas --json
+agentero workflow translate papers/atlas --async --json
+agentero job list --workflow translate
+agentero job status <id> --limit 20 --json
+agentero job wait <id> --timeout 600 --json
+agentero job cancel <id>
+```
+
+- `job list` 默认只列出当前知识库的活动工作流任务，`--all` 包含近期已完成任务，支持按 `--workflow` 和 `--state` 筛选。
+- `job status` 的退出码表示查询是否成功，因此可正常读取失败或已取消任务的详情；集合型结果（如反向引用候选或批量失败列表）支持 `--limit` 和 `--cursor` 分页。
+- `job wait` 的退出码反映任务终态；等待超时返回 `job_wait_timeout`，前置任务失败返回 `dependency_failed`，取消作用于共享任务本身。
+
+### 预览并确认论文预审
+
+先检查准备发给 Agent 的匿名稿。TeX 会包含项目中引用的子文件，PDF 按页提取可读文本。`--preview` 仅在本地处理，不启动 Swarm。请检查匿名处理有无遗漏，尤其是正文中的身份信息。所选 Agent 可能使用云端模型。
+
+```sh
+agentero workflow review writing/main.tex --preview
+agentero workflow review papers/atlas/paper.pdf --preview --json
+```
+
+交互式运行时，CLI 会展示稿件、审稿重点和 Agent，确认后才会发送。用 `--agent` 指定 Agent ID，省略时沿用桌面配置。`--async` 只改变提交后的等待方式。
+
+```sh
+agentero workflow review writing/main.tex --focus "核对实验设计与结论" --async
+```
+
+使用 `--json`、`--no-input` 或非交互终端时，先用相同的路径、`--agent` 和 `--focus` 预览。核对 `result.manuscript`、`result.agent_id` 和 `result.model_id` 后，将 `result.confirmation` 的值传给 `--confirm`。缺少授权或预览内容发生变化时，CLI 返回 `needs_confirmation`（退出码 5），不发送稿件。
+
+```sh
+agentero workflow review writing/main.tex --preview --json
+agentero workflow review writing/main.tex --confirm "$CONFIRMATION" --async --json
+agentero job list --workflow review
+agentero job wait "$JOB_ID" --json --fields result
+```
+
+首份有效审稿单必须引用至少两位不同读者的报告。即使没有发现问题，汇总有效也会成功。审读结束仍缺少有效汇总时任务失败。`job cancel` 会中断对应的预审。`job status` 和 `job wait` 在完成后返回 `result.swarm_id`、`result.summary`、`result.reviews` 和 `result.findings`。可在桌面端打开同一稿件继续处理意见和复核。后续操作不会改写首次任务结果，CLI 也不会改动原稿。
+
 接下来：[用 MCP 连接外部工具](/usage/advanced/mcp/)。

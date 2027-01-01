@@ -160,6 +160,34 @@ function reviewRequest(
 	};
 }
 
+export async function prepareCliReview(
+	vault: string,
+	path: string,
+	focus: string,
+	agentId?: string,
+) {
+	const session = currentVaultSession();
+	if (!matchesVault(session.vaultPath, vault))
+		throw new Error(i18n.t("agent:paperReview.sourceError"));
+	const { source, launch, install } = await prepareReview(
+		vault,
+		path,
+		session.signal,
+		agentId,
+	);
+	session.signal.throwIfAborted();
+	if (agentId && launch.coordinator.id !== agentId)
+		throw new Error(i18n.t("agent:swarm.errors.noAgent"));
+	return reviewRequest(
+		source,
+		launch,
+		install,
+		focus,
+		source.input.trim(),
+		false,
+	);
+}
+
 export async function preparePaperReview(options: Options = {}) {
 	const session = currentVaultSession();
 	const vault = session.vaultPath;

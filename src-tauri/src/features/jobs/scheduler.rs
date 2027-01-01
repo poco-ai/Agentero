@@ -915,7 +915,7 @@ impl JobCenter {
 
     /// A user request keeps the slot and dedupe key while the executor stops.
     /// Queued jobs and unclaimed offers have no worker to acknowledge a stop.
-    pub(super) async fn request_cancel(&self, job_id: &str) -> Option<JobSnapshot> {
+    pub(crate) async fn request_cancel(&self, job_id: &str) -> Option<JobSnapshot> {
         let mut inner = self.inner.lock().await;
         let id = JobId(job_id.to_owned());
         let job = inner.jobs.get(&id)?;
@@ -1049,11 +1049,17 @@ impl JobCenter {
             .map(Job::snapshot)
     }
 
+    pub(crate) async fn review_result(&self, id: &str) -> Option<serde_json::Value> {
+        let inner = self.inner.lock().await;
+        let job = inner.jobs.get(&JobId(id.to_owned()))?;
+        job.result.clone()
+    }
+
     pub async fn list(&self, vault: Option<&Path>, path: Option<&str>) -> Vec<JobSnapshot> {
         self.list_filtered(vault, path, false).await
     }
 
-    pub(super) async fn list_filtered(
+    pub(crate) async fn list_filtered(
         &self,
         vault: Option<&Path>,
         path: Option<&str>,

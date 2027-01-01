@@ -101,6 +101,17 @@ pub enum NativeCommand {
     AppClose,
     AppWindow,
     AppPresent,
+    WorkflowAnalyze,
+    WorkflowTranslate,
+    WorkflowDeepRead,
+    WorkflowReview,
+    WorkflowScanCiting,
+    WorkflowRefresh,
+    WorkflowCheckCitations,
+    JobList,
+    JobStatus,
+    JobWait,
+    JobCancel,
     McpServe,
     McpTools,
     Help,
@@ -124,8 +135,12 @@ pub static OPERATIONS: LazyLock<Vec<Operation>> = LazyLock::new(|| {
     if let Some(prefix) = HOSTED_PREFIX.as_deref() {
         let example_prefix = format!("{prefix} ");
         catalog.retain_mut(|op| {
-            if agentero_core::ops::get(&op.path.replace(' ', "."))
-                .is_some_and(|spec| spec.requires_standalone_cli())
+            if op.path == "workflow"
+                || op.path.starts_with("workflow ")
+                || op.path == "job"
+                || op.path.starts_with("job ")
+                || agentero_core::ops::get(&op.path.replace(' ', "."))
+                    .is_some_and(|spec| spec.requires_standalone_cli())
             {
                 return false;
             }
@@ -144,7 +159,7 @@ pub static OPERATIONS: LazyLock<Vec<Operation>> = LazyLock::new(|| {
     }
     for op in &mut catalog {
         if op.result.is_some() && op.tool.is_none() {
-            let route = Value::String(op.path.replace(' ', "_"));
+            let route = Value::String(op.path.replace([' ', '-'], "_"));
             op.native = Some(
                 serde_json::from_value(route)
                     .unwrap_or_else(|_| panic!("no CLI handler for {}", op.path)),
@@ -372,6 +387,12 @@ fn build(op: &Operation, chinese: bool) -> Command {
         }
         if param.name == "dry-run" && op.args.iter().any(|p| p.name == "apply") {
             arg = arg.conflicts_with("apply");
+        }
+        if param.name == "async" && op.args.iter().any(|p| p.name == "timeout") {
+            arg = arg.conflicts_with("timeout");
+        }
+        if op.path == "workflow review" && param.name == "preview" {
+            arg = arg.conflicts_with_all(["confirm", "async", "timeout"]);
         }
         cmd = cmd.arg(arg);
     }

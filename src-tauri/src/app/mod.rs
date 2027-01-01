@@ -13,6 +13,8 @@ mod services;
 mod sidebar_browser;
 pub mod vault_session;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub(crate) mod workflow_cli;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub(crate) mod workspace_cli;
 
 #[cfg(not(target_os = "ios"))]

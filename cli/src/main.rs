@@ -294,15 +294,24 @@ fn main() -> ExitCode {
         .ok()
         .flatten()
         .map(String::as_str);
-    let (interrupted,mut result)=runtime.block_on(async {
-        let work=dispatch::run(op,args,&g);
+    let (interrupted, mut result) = runtime.block_on(async {
+        let work = dispatch::run(op, args, &g);
         tokio::pin!(work);
-        if path == "mcp serve" { return (false, Some(work.await)); }
-        tokio::select!{
+        if path == "mcp serve" {
+            return (false, Some(work.await));
+        }
+        tokio::select! {
             output=&mut work=>(false,Some(output)),
             _=tokio::signal::ctrl_c()=>{
                 cancelled.store(true,Ordering::Release);
-                let finish_write=agentero_core::ops::get(&path.replace(' ',".")).is_some_and(|o|matches!(o.side_effects,agentero_core::ops::OpSideEffect::Write|agentero_core::ops::OpSideEffect::Destructive));
+                let finish_write = !path.starts_with("workflow ")
+                    && agentero_core::ops::get(&path.replace(' ', ".")).is_some_and(|o| {
+                        matches!(
+                            o.side_effects,
+                            agentero_core::ops::OpSideEffect::Write
+                                | agentero_core::ops::OpSideEffect::Destructive
+                        )
+                    });
                 let receipt=if finish_write{Some(work.await)}else{None};
                 (true,receipt)
             }

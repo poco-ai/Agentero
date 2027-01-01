@@ -2694,5 +2694,444 @@
 		"about_en": "Show help for a command path",
 		"behavior": "不指定命令时显示总览。使用 --json 查看命令及其子命令的参数、互斥选项、返回结果和示例。",
 		"returns": "Help · 命令定义"
+	},
+	{
+		"path": "workflow",
+		"about": "通过 Agentero 桌面端运行科研工作流",
+		"example": "agentero workflow --help\nagentero help workflow --json",
+		"args": [],
+		"about_en": "Run research workflows through Agentero desktop"
+	},
+	{
+		"path": "workflow analyze",
+		"sideEffects": "write",
+		"permission": "desktop",
+		"stability": "stable",
+		"about": "解析论文 PDF 版面",
+		"example": "agentero workflow analyze papers/atlas\nagentero workflow analyze papers/atlas --refresh --async",
+		"result": "Job",
+		"args": [
+			{
+				"name": "paper",
+				"positional": true,
+				"required": true,
+				"help": "论文 ID 或论文在知识库中的目录",
+				"help_en": "Paper ID or vault-relative paper folder"
+			},
+			{
+				"name": "refresh",
+				"kind": "bool",
+				"help": "强制重新解析版面",
+				"help_en": "Force layout re-analysis even when a valid cache exists"
+			},
+			{
+				"name": "async",
+				"kind": "bool",
+				"help": "提交任务后立即返回任务 ID",
+				"help_en": "Submit the job and return immediately with its ID"
+			},
+			{
+				"name": "timeout",
+				"kind": "integer",
+				"min": 1.0,
+				"help": "同步等待的最大秒数（与 --async 互斥）",
+				"help_en": "Maximum seconds to wait (conflicts with --async)"
+			}
+		],
+		"about_en": "Analyze a paper's PDF layout",
+		"behavior": "复用桌面端 LayoutAnalyze 队列、解析服务配置与完整性校验。默认复用有效缓存并等待完成，--async 仅返回任务 ID。",
+		"returns": "Job · id, workflow, state, target, seq, progress, phase, depends_on, result, error"
+	},
+	{
+		"path": "workflow translate",
+		"sideEffects": "write",
+		"permission": "desktop",
+		"stability": "stable",
+		"online": true,
+		"about": "执行保留版面的 PDF 全文翻译",
+		"example": "agentero workflow translate papers/atlas\nagentero workflow translate papers/atlas --async --json",
+		"result": "Job",
+		"args": [
+			{
+				"name": "paper",
+				"positional": true,
+				"required": true,
+				"help": "论文 ID 或论文在知识库中的目录",
+				"help_en": "Paper ID or vault-relative paper folder"
+			},
+			{
+				"name": "refresh",
+				"kind": "bool",
+				"help": "强制重新翻译所有块",
+				"help_en": "Force re-translation of existing cached blocks"
+			},
+			{
+				"name": "async",
+				"kind": "bool",
+				"help": "提交任务后立即返回任务 ID",
+				"help_en": "Submit the job and return immediately with its ID"
+			},
+			{
+				"name": "timeout",
+				"kind": "integer",
+				"min": 1.0,
+				"help": "同步等待的最大秒数（与 --async 互斥）",
+				"help_en": "Maximum seconds to wait (conflicts with --async)"
+			}
+		],
+		"about_en": "Translate a full paper with layout preservation",
+		"behavior": "复用桌面端 LayoutTranslate 队列与前置 LayoutAnalyze 依赖。默认复用已有翻译缓存并仅翻译缺失块。",
+		"returns": "Job · id, workflow, state, target, seq, progress, phase, depends_on, result, error"
+	},
+	{
+		"path": "workflow deep-read",
+		"sideEffects": "write",
+		"permission": "desktop",
+		"stability": "stable",
+		"online": true,
+		"about": "精读论文并生成结构化笔记",
+		"example": "agentero workflow deep-read papers/atlas\nagentero workflow deep-read papers/atlas --async --json",
+		"result": "Job",
+		"args": [
+			{
+				"name": "paper",
+				"positional": true,
+				"required": true,
+				"help": "论文 ID 或论文在知识库中的目录",
+				"help_en": "Paper ID or vault-relative paper folder"
+			},
+			{
+				"name": "async",
+				"kind": "bool",
+				"help": "提交任务后立即返回任务 ID",
+				"help_en": "Submit the job and return immediately with its ID"
+			},
+			{
+				"name": "timeout",
+				"kind": "integer",
+				"min": 1.0,
+				"help": "同步等待的最大秒数（与 --async 互斥）",
+				"help_en": "Maximum seconds to wait (conflicts with --async)"
+			}
+		],
+		"about_en": "Read a paper and generate structured notes",
+		"behavior": "复用桌面端配置的精读 Agent、模型、paper-reader Skill、笔记语言与权限设置。仅在 NOTES.md 校验通过并更新已读状态后标记成功。",
+		"returns": "Job · id, workflow, state, target, seq, progress, phase, depends_on, result, error"
+	},
+	{
+		"path": "workflow review",
+		"sideEffects": "write",
+		"permission": "desktop",
+		"stability": "stable",
+		"online": true,
+		"about": "预览匿名稿或确认后交给 Agent 预审",
+		"example": "agentero workflow review writing/main.tex --preview --json\nagentero workflow review writing/main.tex --focus \"Check the evidence\"\nagentero workflow review papers/atlas/paper.pdf --confirm <confirmation> --async --json",
+		"result": "Job",
+		"args": [
+			{
+				"name": "target",
+				"positional": true,
+				"required": true,
+				"help": "知识库内的 TeX 或 PDF 文件",
+				"help_en": "Vault-relative .tex or .pdf file"
+			},
+			{
+				"name": "preview",
+				"kind": "bool",
+				"help": "仅预览匿名稿、Agent 和确认码，不发送",
+				"help_en": "Show the masked draft, agent and confirmation code locally without sending"
+			},
+			{
+				"name": "agent",
+				"help": "指定接收匿名稿的 Agent ID，默认使用桌面端配置",
+				"help_en": "Review agent ID (defaults to the desktop selection)"
+			},
+			{
+				"name": "focus",
+				"help": "随稿发送的审稿重点",
+				"help_en": "Review focus to send with the manuscript"
+			},
+			{
+				"name": "confirm",
+				"help": "确认将预览中的稿件发给所选 Agent，可能使用云端模型",
+				"help_en": "Approve the preview code for this draft and agent, which may use a cloud model"
+			},
+			{
+				"name": "async",
+				"kind": "bool",
+				"help": "提交任务后立即返回任务 ID",
+				"help_en": "Submit the job and return immediately with its ID"
+			},
+			{
+				"name": "timeout",
+				"kind": "integer",
+				"min": 1.0,
+				"help": "同步等待的最大秒数（与 --async 互斥）",
+				"help_en": "Maximum seconds to wait (conflicts with --async)"
+			}
+		],
+		"about_en": "Preview a masked TeX or PDF manuscript or confirm review by an agent",
+		"behavior": "预览仅在本地处理。核对匿名稿和 Agent 后用 --confirm 提交，可能使用云端模型。首份有效汇总即完成，作者可在桌面继续处理。",
+		"returns": "Job · result.swarm_id, result.summary, result.findings, result.reviews. Preview · result.manuscript, result.agent_id, result.model_id, result.confirmation, result.warning"
+	},
+	{
+		"path": "workflow scan-citing",
+		"sideEffects": "read",
+		"permission": "desktop",
+		"stability": "stable",
+		"online": true,
+		"about": "扫描引用当前论文库的新论文",
+		"example": "agentero workflow scan-citing --json\nagentero workflow scan-citing --async --json",
+		"result": "Job",
+		"args": [
+			{
+				"name": "async",
+				"kind": "bool",
+				"help": "提交任务后立即返回任务 ID",
+				"help_en": "Submit the job and return immediately with its ID"
+			},
+			{
+				"name": "timeout",
+				"kind": "integer",
+				"min": 1.0,
+				"help": "同步等待的最大秒数（与 --async 互斥）",
+				"help_en": "Maximum seconds to wait (conflicts with --async)"
+			}
+		],
+		"about_en": "Discover new papers citing your library",
+		"behavior": "复用桌面端 CitingScan 队列与过滤排序逻辑。候选结果写入 .agentero/citing-scan.json，并可通过 job status --limit/--cursor 分页读取。",
+		"returns": "Job · id, workflow, state, target, seq, progress, phase, depends_on, result, error"
+	},
+	{
+		"path": "workflow refresh",
+		"sideEffects": "write",
+		"permission": "desktop",
+		"stability": "stable",
+		"online": true,
+		"about": "刷新论文题录、发表信息和引用量",
+		"example": "agentero workflow refresh papers/atlas\nagentero workflow refresh --all --citations-only --yes --async",
+		"result": "Job",
+		"args": [
+			{
+				"name": "papers",
+				"positional": true,
+				"many": true,
+				"help": "一个或多个论文 ID 或目录",
+				"help_en": "One or more paper IDs or vault-relative folders"
+			},
+			{
+				"name": "all",
+				"kind": "bool",
+				"help": "刷新整个论文库（与指定论文互斥）",
+				"help_en": "Refresh all papers in the vault"
+			},
+			{
+				"name": "citations-only",
+				"kind": "bool",
+				"help": "仅更新引用量，保留其他题录字段",
+				"help_en": "Refresh citation counts only without overwriting other metadata"
+			},
+			{
+				"name": "yes",
+				"kind": "bool",
+				"help": "确认全库刷新操作（配合 --all --no-input 使用）",
+				"help_en": "Confirm whole-vault refresh without prompting"
+			},
+			{
+				"name": "async",
+				"kind": "bool",
+				"help": "提交任务后立即返回任务 ID",
+				"help_en": "Submit the job and return immediately with its ID"
+			},
+			{
+				"name": "timeout",
+				"kind": "integer",
+				"min": 1.0,
+				"help": "同步等待的最大秒数（与 --async 互斥）",
+				"help_en": "Maximum seconds to wait (conflicts with --async)"
+			}
+		],
+		"about_en": "Refresh publication metadata and citation counts",
+		"behavior": "复用桌面端 MetadataRefresh 队列与分批限流逻辑。部分失败时保留已完成更新，并在 result 中返回统计和失败列表。",
+		"returns": "Job · id, workflow, state, target, seq, progress, phase, depends_on, result, error"
+	},
+	{
+		"path": "workflow check-citations",
+		"sideEffects": "write",
+		"permission": "desktop",
+		"stability": "stable",
+		"online": true,
+		"about": "核查写作项目的参考文献",
+		"example": "agentero workflow check-citations writing/my-paper/main.tex --json\nagentero workflow check-citations writing/my-paper/main.tex --refresh --async",
+		"result": "Job",
+		"args": [
+			{
+				"name": "tex",
+				"positional": true,
+				"required": true,
+				"help": "写作项目的 .tex 入口或独立 .bib 文件（知识库相对路径）",
+				"help_en": "Vault-relative .tex root or standalone .bib file"
+			},
+			{
+				"name": "refresh",
+				"kind": "bool",
+				"help": "强制重新核查全部参考文献",
+				"help_en": "Re-verify all bibliography entries instead of incremental cache"
+			},
+			{
+				"name": "async",
+				"kind": "bool",
+				"help": "提交任务后立即返回任务 ID",
+				"help_en": "Submit the job and return immediately with its ID"
+			},
+			{
+				"name": "timeout",
+				"kind": "integer",
+				"min": 1.0,
+				"help": "同步等待的最大秒数（与 --async 互斥）",
+				"help_en": "Maximum seconds to wait (conflicts with --async)"
+			}
+		],
+		"about_en": "Verify references in a writing project",
+		"behavior": "复用桌面端 CitationCheck 队列与增量缓存。核查完成后即使发现重大引用问题也返回完整统计与报告路径。",
+		"returns": "Job · id, workflow, state, target, seq, progress, phase, depends_on, result, error"
+	},
+	{
+		"path": "job",
+		"about": "查询和管理桌面端后台工作流任务",
+		"example": "agentero job list\nagentero job status <id>",
+		"args": [],
+		"about_en": "Inspect and control background workflow jobs"
+	},
+	{
+		"path": "job list",
+		"sideEffects": "read",
+		"permission": "desktop",
+		"stability": "stable",
+		"about": "查看当前知识库的后台工作流任务",
+		"example": "agentero job list\nagentero job list --all --json",
+		"result": "Jobs",
+		"args": [
+			{
+				"name": "all",
+				"kind": "bool",
+				"help": "包含近期已完成的任务",
+				"help_en": "Include recently completed jobs"
+			},
+			{
+				"name": "workflow",
+				"choices": [
+					"analyze",
+					"translate",
+					"deep-read",
+					"review",
+					"scan-citing",
+					"refresh",
+					"check-citations"
+				],
+				"help": "按工作流名称筛选",
+				"help_en": "Filter by workflow name"
+			},
+			{
+				"name": "state",
+				"choices": [
+					"queued",
+					"running",
+					"succeeded",
+					"failed",
+					"cancelled",
+					"skipped"
+				],
+				"help": "按任务状态筛选",
+				"help_en": "Filter by job state"
+			}
+		],
+		"about_en": "List workflow jobs for the current vault",
+		"behavior": "默认仅显示当前知识库的活动工作流任务。传入 --all 可包含近期已完成的任务。需要 Agentero 桌面端已运行并打开目标知识库。",
+		"returns": "Jobs · items"
+	},
+	{
+		"path": "job status",
+		"sideEffects": "read",
+		"permission": "desktop",
+		"stability": "stable",
+		"about": "查看工作流任务详情、进度和结果",
+		"example": "agentero job status <id>\nagentero job status <id> --json",
+		"result": "Job",
+		"args": [
+			{
+				"name": "id",
+				"positional": true,
+				"required": true,
+				"help": "任务 ID",
+				"help_en": "Job ID"
+			},
+			{
+				"name": "limit",
+				"kind": "integer",
+				"default": "50",
+				"min": 1.0,
+				"max": 200.0,
+				"help": "分页返回集合结果时的最大条数",
+				"help_en": "Maximum collection items to return"
+			},
+			{
+				"name": "cursor",
+				"help": "从上次返回的 next_cursor 继续",
+				"help_en": "Continue using a previously returned cursor"
+			}
+		],
+		"about_en": "Show status, progress and result for a workflow job",
+		"behavior": "退出码表示查询是否成功，因此可正常读取失败或已取消任务的详情。集合型结果支持 --limit 和 --cursor 分页。",
+		"returns": "Job · id, workflow, state, target, seq, progress, phase, depends_on, result, error"
+	},
+	{
+		"path": "job wait",
+		"sideEffects": "read",
+		"permission": "desktop",
+		"stability": "stable",
+		"about": "等待工作流任务进入终态",
+		"example": "agentero job wait <id> --timeout 600 --json",
+		"result": "Job",
+		"args": [
+			{
+				"name": "id",
+				"positional": true,
+				"required": true,
+				"help": "任务 ID",
+				"help_en": "Job ID"
+			},
+			{
+				"name": "timeout",
+				"kind": "integer",
+				"min": 1.0,
+				"help": "最多等待的秒数（超时后后台任务继续运行）",
+				"help_en": "Maximum seconds to wait (the desktop job keeps running on timeout)"
+			}
+		],
+		"about_en": "Wait for a workflow job to reach a terminal state",
+		"behavior": "在 CLI 侧定期查询状态，不阻塞单次 IPC。退出码反映任务终态；等待超时返回 job_wait_timeout，Ctrl+C 仅中断等待。",
+		"returns": "Job · id, workflow, state, target, seq, progress, phase, depends_on, result, error"
+	},
+	{
+		"path": "job cancel",
+		"sideEffects": "write",
+		"permission": "desktop",
+		"stability": "stable",
+		"about": "请求取消指定的工作流任务",
+		"example": "agentero job cancel <id>",
+		"result": "Job",
+		"args": [
+			{
+				"name": "id",
+				"positional": true,
+				"required": true,
+				"help": "任务 ID",
+				"help_en": "Job ID"
+			}
+		],
+		"about_en": "Request cancellation of a workflow job",
+		"behavior": "取消作用于共享任务本身。排队中的任务立即取消，运行中的任务发送取消信号并由执行器收尾。",
+		"returns": "Job · id, workflow, state, target, seq, progress, phase, depends_on, result, error"
 	}
 ]

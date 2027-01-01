@@ -204,18 +204,23 @@ pub fn print(
 
 // Only switch hosted defaults when the text view carries the next-step data.
 pub fn compact(path: &str) -> bool {
-    matches!(
-        path,
-        "read"
-            | "search"
-            | "paper list"
-            | "paper get"
-            | "paper update"
-            | "paper regions"
-            | "paper relations"
-            | "annotation list"
-            | "paper render"
-    )
+    path.starts_with("workflow ")
+        || matches!(
+            path,
+            "read"
+                | "search"
+                | "paper list"
+                | "paper get"
+                | "paper update"
+                | "paper regions"
+                | "paper relations"
+                | "annotation list"
+                | "paper render"
+                | "job list"
+                | "job status"
+                | "job wait"
+                | "job cancel"
+        )
 }
 
 fn text<'a>(data: &'a Value, key: &str) -> &'a str {
@@ -242,6 +247,69 @@ fn strings(value: &Value) -> String {
 }
 
 fn render(out: &mut impl Write, path: &str, data: &Value, style: Style) -> io::Result<()> {
+    if path == "job list" {
+        for item in data["items"].as_array().into_iter().flatten() {
+            writeln!(
+                out,
+                "{}",
+                join(&[
+                    &style.dim(text(item, "id")),
+                    text(item, "workflow"),
+                    text(item, "state"),
+                    text(item, "target"),
+                    &item["progress"]
+                        .as_u64()
+                        .map(|p| format!("{p}%"))
+                        .unwrap_or_default(),
+                    text(item, "phase"),
+                ])
+            )?;
+        }
+        return Ok(());
+    }
+    if path == "workflow review" && data["state"] == "preview" {
+        writeln!(out, "{}", crate::commands::workflow::preview_text(data))?;
+        return Ok(());
+    }
+    if path.starts_with("workflow ") || matches!(path, "job status" | "job wait" | "job cancel") {
+        writeln!(
+            out,
+            "{}",
+            join(&[
+                &style.bold(text(data, "workflow")),
+                text(data, "state"),
+                &style.dim(text(data, "id")),
+            ])
+        )?;
+        let target = text(data, "target");
+        if !target.is_empty() {
+            writeln!(out, "target  {}", style.path(target))?;
+        }
+        if let Some(progress) = data["progress"].as_u64() {
+            writeln!(out, "progress  {progress}%")?;
+        }
+        let phase = text(data, "phase");
+        if !phase.is_empty() {
+            writeln!(out, "phase  {phase}")?;
+        }
+        if let Some(deps) = data["depends_on"].as_array().filter(|d| !d.is_empty()) {
+            writeln!(out, "depends_on  {}", strings(&Value::Array(deps.clone())))?;
+        }
+        if !data["result"].is_null() {
+            writeln!(out, "result  {}", data["result"])?;
+        }
+        if !data["error"].is_null() {
+            writeln!(
+                out,
+                "error  {}",
+                join(&[
+                    text(&data["error"], "code"),
+                    text(&data["error"], "message")
+                ])
+            )?;
+        }
+        return Ok(());
+    }
     match path {
         "read" => return read(out, data),
         "paper get" => return paper(out, data, style),
