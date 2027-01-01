@@ -1,0 +1,19 @@
+src/lib/translate/dictionary-cache.ts
+  s_68a6159c574443::t_f934a80bc78eed 69,88,135-136,155,188
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "261c59f7f076bce60f81acab5d16022e11e4bbda",
+  "prompts": {},
+  "sessions": {
+    "s_68a6159c574443": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2ccac-32eb-75d3-9a12-b45af132150a",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  }
+}
