@@ -35,29 +35,36 @@ fn same_provider_key(a: &Value, b: &Value) -> bool {
             .all(|key| a["source"][key] == b["source"][key])
 }
 
+fn take_items(sidecar: &mut Value) -> Vec<Value> {
+    sidecar
+        .get_mut("items")
+        .and_then(Value::as_array_mut)
+        .map(std::mem::take)
+        .unwrap_or_default()
+}
+
 fn write_cache(path: &Path, mut sidecar: Value, preserve: bool) -> Result<(), AppError> {
     let _guard = CACHE_WRITE
         .lock()
         .unwrap_or_else(|poison| poison.into_inner());
-    let incoming_ids: std::collections::HashSet<&str> = sidecar["items"]
-        .as_array()
-        .into_iter()
-        .flatten()
+    let incoming = take_items(&mut sidecar);
+    let incoming_ids: std::collections::HashSet<&str> = incoming
+        .iter()
         .filter_map(|item| item["id"].as_str())
         .collect();
     let mut items = std::collections::BTreeMap::<String, Value>::new();
     let mut mark_mixed = false;
     if preserve {
         if let Ok(bytes) = std::fs::read(path) {
-            if let Ok(existing) = serde_json::from_slice::<Value>(&bytes) {
+            if let Ok(mut existing) = serde_json::from_slice::<Value>(&bytes) {
                 if same_language(&existing, &sidecar) {
                     let mut retained_existing_only = false;
-                    for item in existing["items"].as_array().into_iter().flatten() {
+                    for item in take_items(&mut existing) {
                         if let Some(id) = item["id"].as_str() {
                             if !incoming_ids.contains(id) {
                                 retained_existing_only = true;
                             }
-                            items.insert(id.to_string(), item.clone());
+                            items.insert(id.to_string(), item);
                         }
                     }
                     if retained_existing_only && !same_provider_key(&existing, &sidecar) {
@@ -67,9 +74,9 @@ fn write_cache(path: &Path, mut sidecar: Value, preserve: bool) -> Result<(), Ap
             }
         }
     }
-    for item in sidecar["items"].as_array().into_iter().flatten() {
+    for item in incoming {
         if let Some(id) = item["id"].as_str() {
-            items.insert(id.to_string(), item.clone());
+            items.insert(id.to_string(), item);
         }
     }
     if mark_mixed {
