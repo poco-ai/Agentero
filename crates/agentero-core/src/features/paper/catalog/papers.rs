@@ -923,7 +923,6 @@ fn dedupe_records_by_id(vault_root: &Path, rows: Vec<PaperRecord>) -> Vec<PaperR
 
     let mut best_by_id: HashMap<(String, Option<String>), PaperRecord> = HashMap::new();
     for row in rows {
-        let existing_path_exists = path_exists(&row.path);
         best_by_id
             // A filename-derived local id is not a scholarly identity. Never
             // hide distinct local PDFs just because their names collide.
@@ -933,6 +932,7 @@ fn dedupe_records_by_id(vault_root: &Path, rows: Vec<PaperRecord>) -> Vec<PaperR
                     .then(|| row.path.clone()),
             ))
             .and_modify(|best| {
+                let existing_path_exists = path_exists(&row.path);
                 let best_path_exists = path_exists(&best.path);
                 let replace = match (
                     existing_path_exists,
