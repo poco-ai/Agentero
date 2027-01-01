@@ -137,6 +137,12 @@ pub struct SwarmStartRequest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
     pub goal: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub skill_ids: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub source_paths: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub isolated_input: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub coordinator_agent_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -244,6 +250,10 @@ pub struct SwarmSnapshot {
     pub swarm_id: String,
     pub title: String,
     pub goal: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub skill_ids: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub source_paths: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub vault_path: Option<String>,
     pub status: SwarmStatus,

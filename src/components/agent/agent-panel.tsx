@@ -57,6 +57,7 @@ import {
 } from "@/components/ui/tooltip";
 import {
 	useActiveChatLines,
+	useAgentSessionScope,
 	useAgentSessionStore,
 } from "@/hooks/use-agent-scope";
 import { useMessageSelectionStore } from "@/hooks/use-app-stores";
@@ -65,8 +66,8 @@ import {
 	extractLeadingSlashCommand,
 	formatSwarmInput,
 } from "@/lib/agent/prompt-references";
-
 import { cn } from "@/lib/core/utils";
+import { preparePaperReview } from "@/lib/workspace/agent/paper-review";
 
 const COMPOSER_MIN_HEIGHT_PX = 84;
 const COMPOSER_MAX_HEIGHT_PX = 360;
@@ -521,6 +522,7 @@ export const AgentPanel = memo(function AgentPanel({
 			[activeTabId],
 		),
 	);
+	const { store: reviewSession } = useAgentSessionScope();
 	const swarmBridge = useSwarmChatBridge({
 		vaultPath,
 		activeTabId,
@@ -916,6 +918,20 @@ export const AgentPanel = memo(function AgentPanel({
 										if (fork.matched) {
 											await actions.handleForkSession();
 											onComposerTextChangeFromUser(fork.restRaw);
+											return;
+										}
+										const review = extractLeadingSlashCommand(
+											text,
+											"paper-review",
+										);
+										if (review.matched) {
+											void preparePaperReview({
+												focus: formatSwarmInput(review.restRaw, t),
+												agentId: selectedAgentId,
+												modelId,
+												session: reviewSession,
+												onOpen: () => onComposerTextChangeFromUser(""),
+											});
 											return;
 										}
 										const swarm = extractLeadingSlashCommand(text, "swarm");

@@ -1048,6 +1048,10 @@ function TexEditorResizableSplit({
 						className="min-h-0 min-w-0"
 					>
 						<TexReviewPanel
+							path={path}
+							onOpenReview={() => {
+								if (!draft) setReviewOpen(false);
+							}}
 							threads={fileThreads}
 							draft={draft}
 							activeId={activeCommentId}

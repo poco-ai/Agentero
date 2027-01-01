@@ -443,6 +443,7 @@ export function textLanguageExtensions(path: string): Extension[] {
 					fileName: basenameOf(path),
 				}),
 				texEnterKeymap,
+				bibEntryFlashExtension(),
 				latexLanguage.data.of({
 					autocomplete: texPathCompletionSource(path, listVaultDirForTex),
 				}),

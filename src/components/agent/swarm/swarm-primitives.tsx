@@ -3,10 +3,16 @@
  * Antigravity-inspired Swarm side panel and inline chat trigger.
  */
 
-import { CircleCheck, CircleX, Crown, User } from "lucide-react";
+import { Circle, CircleCheck, CircleX } from "lucide-react";
 import type { ComponentProps } from "react";
 import { useTranslation } from "react-i18next";
-import { AgentLogo } from "@/components/agent/agent-logo";
+import { Badge } from "@/components/ui/badge";
+import { Spinner } from "@/components/ui/spinner";
+import {
+	isPaperReview,
+	isReviewReport,
+	reviewPostText,
+} from "@/lib/agent/paper-review";
 import {
 	extractPostHeadline,
 	isSwarmMemberActive,
@@ -155,7 +161,14 @@ export type SwarmThreadSummary = {
 export function deriveSwarmThreads(swarm: SwarmSnapshot): SwarmThreadSummary[] {
 	const workers = swarm.members.filter((m) => !m.isCoordinator);
 	return workers.map((worker) => {
-		const done = isWorkerTaskDone(worker, swarm.posts, swarm.status);
+		const done =
+			isWorkerTaskDone(worker, swarm.posts, swarm.status) ||
+			(isPaperReview(swarm) &&
+				worker.status === "idle" &&
+				!worker.lastError &&
+				swarm.posts.some(
+					(post) => post.from === worker.name && isReviewReport(post),
+				));
 		const briefHead = extractPostHeadline(worker.brief).headline;
 		const title = worker.roleName?.trim() || briefHead || `@${worker.name}`;
 
@@ -239,13 +252,16 @@ export function getMemberLatestSnippet(
 		return stream.activeToolTitle;
 	}
 	if (stream?.text.trim()) {
-		return extractPostHeadline(stream.text).headline;
+		return extractPostHeadline(parsePostSemanticTag(stream.text).body).headline;
 	}
 	for (let i = posts.length - 1; i >= 0; i -= 1) {
 		const post = posts[i];
 		if (post.from === member.name && post.kind !== "system") {
-			const parsed = parsePostSemanticTag(post.content);
-			const head = extractPostHeadline(parsed.body || post.content).headline;
+			const content = post.content.includes("```paper-review")
+				? reviewPostText(post)
+				: post.content;
+			const parsed = parsePostSemanticTag(content);
+			const head = extractPostHeadline(parsed.body || content).headline;
 			if (head) return head;
 		}
 	}
@@ -261,35 +277,26 @@ export function SwarmStatusDot({
 	status: SwarmStatus;
 	className?: string;
 }) {
-	const color =
-		status === "running"
-			? "bg-success"
-			: status === "waiting"
-				? "bg-foreground/65"
-				: status === "done"
-					? "bg-success"
-					: status === "stalled" || status === "budget-exceeded"
-						? "bg-warning"
-						: status === "failed"
-							? "bg-destructive"
-							: "bg-muted-foreground/50";
-	const pulsing = status === "running";
+	if (status === "running")
+		return <Spinner className={cn("size-3 text-success", className)} />;
 	return (
-		<span
+		<Circle
+			aria-hidden
 			className={cn(
-				"relative inline-flex size-2.5 shrink-0 items-center justify-center",
+				"size-1.5 fill-current",
+				status === "done"
+					? "text-success"
+					: status === "stalled" || status === "budget-exceeded"
+						? "text-warning"
+						: status === "failed"
+							? "text-destructive"
+							: "text-muted-foreground",
 				className,
 			)}
-		>
-			{pulsing ? (
-				<span className="absolute size-2.5 animate-ping rounded-full bg-success/35 motion-reduce:hidden" />
-			) : null}
-			<span className={cn("relative size-1.5 rounded-full", color)} />
-		</span>
+		/>
 	);
 }
 
-/** Ambient per-member lifecycle dot. */
 export function SwarmMemberStatusDot({
 	status,
 	className,
@@ -299,118 +306,24 @@ export function SwarmMemberStatusDot({
 }) {
 	const { t } = useTranslation("agent");
 	const label = t(`swarm.memberStatus.${status}`);
-
-	const dotColor =
-		status === "running" || status === "starting"
-			? "bg-foreground/80"
-			: status === "awaiting-permission"
-				? "bg-warning"
-				: status === "failing"
-					? "bg-destructive"
-					: status === "idle"
-						? "bg-success"
-						: "bg-muted-foreground/45";
-
-	const pulsing = status === "running" || status === "starting";
-
+	if (status === "running" || status === "starting")
+		return <Spinner className={cn("size-3", className)} aria-label={label} />;
 	return (
-		<span
+		<Circle
 			role="img"
 			aria-label={label}
-			title={label}
 			className={cn(
-				"relative inline-flex size-2.5 shrink-0 items-center justify-center",
+				"size-1.5 fill-current",
+				status === "idle"
+					? "text-success"
+					: status === "failing"
+						? "text-destructive"
+						: status === "awaiting-permission"
+							? "text-warning"
+							: "text-muted-foreground",
 				className,
 			)}
-		>
-			{pulsing ? (
-				<span className="absolute size-2.5 animate-ping rounded-full bg-foreground/25 motion-reduce:hidden" />
-			) : null}
-			<span className={cn("relative size-1.5 rounded-full", dotColor)} />
-		</span>
-	);
-}
-
-/**
- * Rounded-square avatar tile matching Antigravity's calm Swarm cards while
- * using Agentero's AgentLogo marks and inset hairline rings (`design-3`).
- */
-export function SwarmMemberAvatar({
-	member,
-	fallbackAuthor,
-	size = "md",
-	showStatusDot = false,
-	className,
-}: {
-	member?: SwarmMemberSnapshot | null;
-	fallbackAuthor?: string;
-	size?: "sm" | "md" | "lg";
-	showStatusDot?: boolean;
-	className?: string;
-}) {
-	const sizeClass =
-		size === "sm"
-			? "size-6 rounded-lg"
-			: size === "lg"
-				? "size-10 rounded-xl"
-				: "size-8 rounded-lg";
-	const iconClass =
-		size === "sm" ? "size-3.5" : size === "lg" ? "size-5" : "size-4";
-
-	if (!member) {
-		const isUser = fallbackAuthor === "user";
-		return (
-			<span
-				aria-hidden
-				className={cn(
-					"relative inline-flex shrink-0 items-center justify-center bg-foreground/[0.05] text-muted-foreground ring-1 ring-inset ring-foreground/[0.08]",
-					sizeClass,
-					isUser &&
-						"bg-foreground/[0.08] text-foreground/85 ring-foreground/[0.14]",
-					className,
-				)}
-			>
-				{isUser ? (
-					<User className={iconClass} />
-				) : (
-					<SwarmHiveIcon className={iconClass} />
-				)}
-			</span>
-		);
-	}
-
-	const retired = member.status === "stopped" && !member.isCoordinator;
-
-	return (
-		<span
-			aria-hidden
-			className={cn(
-				"relative inline-flex shrink-0 items-center justify-center ring-1 ring-inset",
-				sizeClass,
-				member.isCoordinator
-					? "bg-foreground/[0.06] ring-foreground/[0.16]"
-					: "bg-background/80 ring-foreground/[0.09] dark:bg-foreground/[0.05]",
-				retired && "opacity-60 grayscale",
-				className,
-			)}
-		>
-			<AgentLogo
-				template={member.agentTemplate}
-				plain
-				className="size-full"
-				iconClassName={iconClass}
-			/>
-			{member.isCoordinator && size !== "sm" ? (
-				<span className="absolute -top-1 -right-1 flex size-3.5 items-center justify-center rounded-full bg-background text-foreground/80 shadow-xs ring-1 ring-foreground/[0.14]">
-					<Crown className="size-2" />
-				</span>
-			) : null}
-			{showStatusDot ? (
-				<span className="absolute -right-0.5 -bottom-0.5 flex size-2.5 items-center justify-center rounded-full bg-sidebar ring-1 ring-sidebar">
-					<SwarmMemberStatusDot status={member.status} className="size-2" />
-				</span>
-			) : null}
-		</span>
+		/>
 	);
 }
 
@@ -434,15 +347,12 @@ export function SwarmSemanticTagBadge({
 						: "border-foreground/15 bg-foreground/[0.04] text-muted-foreground";
 
 	return (
-		<span
-			className={cn(
-				"inline-flex shrink-0 items-center rounded border px-1 py-0.2 text-[10px] font-semibold tracking-[0.04em] leading-tight uppercase",
-				tone,
-				className,
-			)}
+		<Badge
+			variant="outline"
+			className={cn("h-4 rounded px-1 text-[10px]", tone, className)}
 		>
 			{tag}
-		</span>
+		</Badge>
 	);
 }
 
@@ -455,13 +365,5 @@ export function ToolStatusGlyph({ status }: { status: string }) {
 	if (normalized === "failed" || normalized === "error") {
 		return <CircleX className="size-3 shrink-0 text-destructive" aria-hidden />;
 	}
-	return (
-		<span
-			className="relative flex size-3 shrink-0 items-center justify-center"
-			aria-hidden
-		>
-			<span className="absolute size-2.5 animate-ping rounded-full bg-foreground/25 motion-reduce:hidden" />
-			<span className="relative size-1.5 rounded-full bg-foreground/75" />
-		</span>
-	);
+	return <Spinner className="size-3 shrink-0" />;
 }
