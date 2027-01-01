@@ -106,10 +106,14 @@ export function openReviewBrowserUrl(
 /** Only a live, unambiguous forum page can be retargeted to a different post. */
 export function openReviewTabForum(value?: string | null): string | null {
 	if (!value?.startsWith("https://openreview.net/forum?")) return null;
-	const params = new URL(value).searchParams;
-	if (params.getAll("id").length !== 1 || params.getAll("noteId").length > 1)
-		return null;
-	return openReviewSourceHref(value);
+	const url = new URL(value);
+	// A referrer is presentation metadata. Preserve other workflows such
+	// as editing a submission or composing a response in a different tab.
+	url.searchParams.delete("referrer");
+	const normalized = openReviewBrowserUrl(url.href);
+	return openReviewDiscussionHref(normalized) === normalized
+		? openReviewSourceHref(normalized)
+		: null;
 }
 
 export type PaperLinkTargets = {

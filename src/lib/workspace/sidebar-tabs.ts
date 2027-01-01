@@ -8,7 +8,7 @@ import type {
 	SerializedDockview,
 } from "dockview-react";
 import { createStore } from "zustand/vanilla";
-import type { Json } from "@/generated/bindings";
+import { commands, type Json } from "@/generated/bindings";
 import { isAgentDockPath } from "@/lib/agent/agent-dock-path";
 import type { AgentSessionRef } from "@/lib/agent/session-ref";
 import {
@@ -35,6 +35,7 @@ import {
 import { libraryStore } from "@/lib/paper/library-store";
 import { notesPathForPaper } from "@/lib/paper/paths";
 import { cancelPdfNavigationForTab } from "@/lib/pdf/pending-pdf-page";
+import { callCommandResult } from "@/lib/platform/ipc";
 import { isWorkspaceWindowLabel } from "@/lib/platform/window-label";
 import { layout, setLayoutMode, uiStore } from "@/lib/shell/ui-store";
 import { paperDirFromPath } from "@/lib/vault/paper-folders";
@@ -48,6 +49,7 @@ import {
 import {
 	type SidebarBrowserTarget,
 	sidebarBrowserUrl,
+	supportsSidebarBrowser,
 } from "@/lib/web-view/sidebar-browser-url";
 import { isCrossDockTransfer } from "@/lib/workspace/dock-transfer-registry";
 import {
@@ -511,7 +513,7 @@ function createSidebarDock(
 		);
 	// Reuse a forum only on explicit post opens. Restoring a saved layout
 	// must keep distinct tabs, even for posts on the same paper.
-	const openPost = (target: SidebarPanelTarget) => {
+	const findPost = (target: SidebarPanelTarget) => {
 		if (target.kind !== "browser" || !target.url) return;
 		const forum = openReviewTabForum(target.url);
 		if (!forum) return;
@@ -532,14 +534,12 @@ function createSidebarDock(
 			}
 			if (!match || api.activePanel === panel) match = panel;
 		}
-		if (!match) return;
-		const current = targetOf(match);
-		match.api.updateParameters({
-			target: sameTarget(current, target) ? current : target,
-			browserNavigation: { url },
-		} satisfies SidebarPanelParams);
-		return match;
+		return match && { panel: match, forum, url };
 	};
+	const openingPosts = new WeakMap<
+		IDockviewPanel,
+		ReturnType<typeof findPost>
+	>();
 	// Prefer an open discussion over a pending sign-in. Never collapse
 	// the two views when restoring a saved layout.
 	const findSignIn = (target: SidebarPanelTarget) => {
@@ -1078,12 +1078,42 @@ function createSidebarDock(
 					: (index + delta + tabs.length) % tabs.length;
 			tabs[next].api.setActive();
 		},
-		openOrActivate(
+		async openOrActivate(
 			target: SidebarPanelTarget,
-			{ replace, file, onOpen }: OpenOptions,
+			{ replace, file, onOpen, canOpen }: OpenOptions,
 		) {
+			let post = findPost(target);
+			if (post && supportsSidebarBrowser()) {
+				// Hidden tabs are not polled. The site may have redirected to a
+				// sign-in form or another page since the last visible frame.
+				const { panel, forum } = post;
+				openingPosts.set(panel, post);
+				const live = await callCommandResult(() =>
+					commands.sidebarBrowserCommand(panel.id, { kind: "read" }),
+				);
+				if (
+					openingPosts.get(panel) !== post ||
+					!current() ||
+					api.getPanel(panel.id) !== panel ||
+					(canOpen && !canOpen())
+				)
+					return;
+				openingPosts.delete(panel);
+				if (live.status === "error") post = undefined;
+				else if (live.data && openReviewTabForum(live.data.url) !== forum) {
+					this.updateBrowser(panel.id, live.data.url, live.data.title);
+					post = undefined;
+				}
+			}
+			if (post) {
+				const tab = targetOf(post.panel);
+				post.panel.api.updateParameters({
+					target: sameTarget(tab, target) ? tab : target,
+					browserNavigation: { url: post.url },
+				} satisfies SidebarPanelParams);
+			}
 			const replaced = replace ? api.getPanel(replace) : undefined;
-			const existing = openPost(target) ?? find(target) ?? findSignIn(target);
+			const existing = post?.panel ?? find(target) ?? findSignIn(target);
 			const replacedGroup = replaced?.api.group;
 			const panel =
 				existing ??
@@ -1256,7 +1286,7 @@ export function openOrActivateSidebarTarget(
 	const { canOpen = () => true } = options;
 	if (!vaultPath || !canOpen()) return Promise.resolve(undefined);
 	if (dock?.ready && matchesVault(vaultPath, dock.vaultPath)) {
-		return Promise.resolve(dock.openOrActivate(target, options));
+		return dock.openOrActivate(target, options);
 	}
 	const generation = vaultLoadGeneration();
 	return new Promise((resolve) => {
