@@ -1,0 +1,24 @@
+src-tauri/src/features/translate/layout_cache.rs
+  s_e1eda3ee182c6a::t_0232b10d0344e1 110-116
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "6f8a6f1609c043f3e8320e69fad92cf0bca8d83e",
+  "prompts": {},
+  "humans": {
+    "h_9c6f47a8199ae5": {
+      "author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  },
+  "sessions": {
+    "s_e1eda3ee182c6a": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2cacb-b2b4-75e0-bb63-5096276246f9",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": "Qiyuan Chen <chenqiyuan1012@gmail.com>"
+    }
+  }
+}
