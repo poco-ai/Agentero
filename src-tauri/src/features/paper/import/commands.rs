@@ -4,6 +4,8 @@ use crate::core::error::{AppError, CommandError};
 use crate::core::fs::resolve_vault;
 use crate::core::log_util::{trunc, OpTimer};
 use crate::core::remote::parse_remote_handle;
+use crate::core::vault_session::{holder_key, VaultHolders};
+use crate::features::paper::catalog::commands::PaperOpenBundleArgs;
 use crate::features::paper::catalog::papers::PaperRecord;
 use crate::features::paper::catalog::CapsCache;
 use crate::features::paper::import::openreview::reviews;
@@ -20,13 +22,27 @@ use serde::Deserialize;
 use std::sync::Arc;
 use tauri::State;
 
-/// Read public OpenReview notes. Only the explicit verification action opens a window.
+/// Read public notes. Only a local paper in this window's vault can own a cache.
 #[tauri::command]
 pub async fn paper_openreview_reviews(
+    window: tauri::Window,
+    holders: State<'_, VaultHolders>,
     forum_url: String,
-    verify: bool,
-) -> Result<reviews::OpenReviewForum, CommandError> {
-    reviews::fetch(&forum_url, verify).await.map_err(Into::into)
+    action: reviews::OpenReviewAction,
+    paper: Option<PaperOpenBundleArgs>,
+) -> Result<reviews::OpenReviewResult, CommandError> {
+    let location = match paper {
+        Some(paper) if parse_remote_handle(&paper.vault_path).is_none() => {
+            let key = holder_key(&paper.vault_path).await;
+            holders
+                .holds(&key, window.label())
+                .then(|| (key.into(), paper.path))
+        }
+        _ => None,
+    };
+    reviews::fetch(&forum_url, action, location)
+        .await
+        .map_err(Into::into)
 }
 
 #[derive(serde::Serialize, specta::Type)]

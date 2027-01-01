@@ -1,11 +1,18 @@
-import { Loader2, RefreshCw } from "lucide-react";
+import { FolderOpen, Loader2, RefreshCw } from "lucide-react";
 import { Fragment, useEffect, useEffectEvent, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { OpenReviewRow } from "@/components/sidebar/openreview-row";
 import { Button } from "@/components/ui/button";
-import { commands, events, type OpenReviewForum } from "@/generated/bindings";
+import {
+	commands,
+	events,
+	type OpenReviewAction,
+	type OpenReviewForum,
+	type OpenReviewResult,
+} from "@/generated/bindings";
 import { useTauriEvent } from "@/hooks/use-tauri-event";
 import { cn } from "@/lib/core/utils";
+import type { PaperMetadata } from "@/lib/paper";
 import {
 	openReviewAverages,
 	openReviewGroup,
@@ -13,15 +20,26 @@ import {
 } from "@/lib/paper/openreview";
 import { type ApiError, callCommand } from "@/lib/platform/ipc";
 import { notifyError } from "@/lib/platform/notify";
+import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
 import { supportsSidebarBrowser } from "@/lib/web-view/sidebar-browser-url";
+import { revealFilePath } from "@/lib/workspace/file-path-actions";
 
 type ReviewState = { url: string; paperKey: string } & (
 	| { status: "loading" }
 	| {
 			verificationAtStart: number;
-			status: "verification" | "accessRequired" | "rateLimited" | "failed";
+			status:
+				| "verification"
+				| "accessRequired"
+				| "notPublic"
+				| "rateLimited"
+				| "failed";
 	  }
-	| { status: "ready"; forum: OpenReviewForum }
+	| ({
+			status: "ready";
+			refreshing?: boolean;
+			refreshError?: "failed" | "rateLimited";
+	  } & OpenReviewResult)
 );
 
 function reviewFailure(error: unknown) {
@@ -30,6 +48,8 @@ function reviewFailure(error: unknown) {
 			return "verification";
 		case "openreview_access_required":
 			return "accessRequired";
+		case "openreview_not_public":
+			return "notPublic";
 		case "openreview_rate_limited":
 			return "rateLimited";
 		default:
@@ -37,7 +57,14 @@ function reviewFailure(error: unknown) {
 	}
 }
 
-export function useOpenReview(url: string | null, paperKey: string) {
+export function useOpenReview(
+	url: string | null,
+	vaultPath: string | null,
+	meta: PaperMetadata | null,
+) {
+	// Two papers can share a forum, including across vaults. Never use a
+	// logical paper ID as a filesystem path.
+	const paperKey = `${vaultPath ?? ""}\0${meta?.path || meta?.id || ""}`;
 	const { t } = useTranslation("sidebar", { keyPrefix: "paperInfo.reviews" });
 	const [state, setState] = useState<ReviewState | null>(null);
 	const [verification, setVerification] = useState(0);
@@ -51,7 +78,7 @@ export function useOpenReview(url: string | null, paperKey: string) {
 		() => setVerification((v) => v + 1),
 		{ scope: "window" },
 	);
-	const retry = useEffectEvent(() => void load());
+	const retry = useEffectEvent(() => void load("refresh"));
 	useEffect(() => {
 		if (
 			(current?.status === "verification" ||
@@ -67,28 +94,52 @@ export function useOpenReview(url: string | null, paperKey: string) {
 		);
 	}, [url, paperKey]);
 
+	const reportFailure = useEffectEvent((state: ReviewState | null) => {
+		if (state?.status === "failed") notifyError(t("failed"));
+		if (state?.status === "ready" && state.refreshError) {
+			notifyError(
+				t(state.refreshError === "failed" ? "refreshFailed" : "rateLimited"),
+			);
+		}
+	});
 	useEffect(() => {
-		if (current?.status === "failed") notifyError(t("failed"));
-	}, [current, t]);
+		reportFailure(current);
+	}, [current]);
 
 	// Discard stale results even if the user reopens the very same paper.
-	async function load(verify = false) {
+	async function load(action: OpenReviewAction = "open") {
 		if (!url || current?.status === "loading") return;
-		const pending: ReviewState = { url, paperKey, status: "loading" };
+		const last = current?.status === "ready" ? current : null;
+		if (last?.refreshing) return;
+		const pending: ReviewState = last
+			? { ...last, refreshing: true, refreshError: undefined }
+			: { url, paperKey, status: "loading" };
 		setState(pending);
 		let result: ReviewState;
 		try {
-			const forum = await callCommand(() =>
-				commands.paperOpenreviewReviews(url, verify),
+			const snapshot = await callCommand(() =>
+				commands.paperOpenreviewReviews(
+					url,
+					action,
+					vaultPath && meta?.path && !isRemoteVaultHandle(vaultPath)
+						? { vaultPath, path: meta.path }
+						: null,
+				),
 			);
-			result = { url, paperKey, status: "ready", forum };
-		} catch (error) {
 			result = {
 				url,
 				paperKey,
-				verificationAtStart: verification,
-				status: reviewFailure(error),
+				status: "ready",
+				...snapshot,
 			};
+		} catch (error) {
+			const status = reviewFailure(error);
+			// Keep the current reviews after network errors, but never
+			// keep using a snapshot after the server denies access.
+			result =
+				last && (status === "failed" || status === "rateLimited")
+					? { ...last, refreshError: status }
+					: { url, paperKey, status, verificationAtStart: verification };
 		}
 		setState((previous) => (previous === pending ? result : previous));
 	}
@@ -162,32 +213,112 @@ function ReviewList({ forum }: { forum: OpenReviewForum }) {
 	);
 }
 
+function ReviewTimestamp({ forum, cached, cachePath }: OpenReviewResult) {
+	const { t, i18n } = useTranslation("sidebar", {
+		keyPrefix: "paperInfo.reviews",
+	});
+	const time = new Date(forum.fetchedAt).toLocaleString(i18n.language, {
+		month: "numeric",
+		day: "numeric",
+		hour: "2-digit",
+		minute: "2-digit",
+	});
+	const label = (
+		<time className="block truncate" dateTime={forum.fetchedAt} title={time}>
+			{t(cached ? "cached" : "updated", { time })}
+		</time>
+	);
+	return (
+		<div className="min-w-0 flex-1 text-caption tabular-nums">
+			{cachePath ? (
+				<button
+					type="button"
+					className="openreview-action -ml-1 inline-flex h-6 max-w-full items-center gap-1 rounded-md px-1 transition-colors duration-(--motion-duration-micro) hover:underline focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring"
+					title={t("showCache")}
+					aria-label={t("showCache")}
+					onClick={() =>
+						void revealFilePath(cachePath).catch(() =>
+							notifyError(i18n.t("sidebar:fileTree.revealFailed")),
+						)
+					}
+				>
+					<FolderOpen className="size-3 shrink-0" aria-hidden />
+					{label}
+				</button>
+			) : (
+				label
+			)}
+		</div>
+	);
+}
+
 export function OpenReviewPanel({
 	state,
 	load,
 }: {
 	state: ReviewState;
-	load: (verify?: boolean) => Promise<void>;
+	load: (action: OpenReviewAction) => Promise<void>;
 }) {
 	const { t } = useTranslation("sidebar", { keyPrefix: "paperInfo.reviews" });
 	const { status } = state;
 	const venue = status === "ready" ? state.forum.venue : null;
 	return (
 		<div className="flex min-h-0 flex-1 flex-col">
-			{venue && (
-				<p
-					title={venue}
-					className="shrink-0 truncate px-3 pt-0.5 pb-2 text-caption text-muted-foreground/85"
-				>
-					{venue}
-				</p>
+			{status === "ready" && (
+				<div className="shrink-0 px-3 pb-2 text-muted-foreground">
+					{venue && (
+						<p
+							title={venue}
+							className="truncate pt-0.5 text-caption text-muted-foreground/85"
+						>
+							{venue}
+						</p>
+					)}
+					<div className="flex items-center justify-between gap-1 pt-0.5">
+						<ReviewTimestamp {...state} />
+						<Button
+							type="button"
+							variant="ghost"
+							className="openreview-action -mr-1 shrink-0"
+							size="icon-xs"
+							title={t("refresh")}
+							aria-label={t("refresh")}
+							disabled={state.refreshing}
+							aria-busy={state.refreshing}
+							onClick={() => void load("refresh")}
+						>
+							<RefreshCw
+								className={
+									state.refreshing
+										? "animate-spin motion-reduce:animate-none"
+										: undefined
+								}
+								aria-hidden
+							/>
+						</Button>
+					</div>
+				</div>
 			)}
 			<div
 				data-review-scroll
 				className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-1 pb-2.5 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
 			>
 				{status === "ready" ? (
-					<ReviewList forum={state.forum} />
+					<>
+						{state.refreshError && (
+							<p
+								className="px-2 pb-2 text-xs text-muted-foreground"
+								role="status"
+							>
+								{t(
+									state.refreshError === "failed"
+										? "refreshFailed"
+										: "rateLimited",
+								)}
+							</p>
+						)}
+						<ReviewList forum={state.forum} />
+					</>
 				) : status === "loading" ? (
 					<p
 						role="status"
@@ -209,8 +340,11 @@ export function OpenReviewPanel({
 						<Button
 							type="button"
 							variant="outline"
+							className="openreview-action"
 							size="xs"
-							onClick={() => void load(status === "verification")}
+							onClick={() =>
+								void load(status === "verification" ? "verify" : "refresh")
+							}
 						>
 							<RefreshCw aria-hidden />
 							{status === "verification" ? t("verify") : t("retry")}

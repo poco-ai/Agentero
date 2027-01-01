@@ -798,19 +798,6 @@ impl Git {
     /// Remove excluded index entries after staging, even if a nested
     /// .gitignore negates a managed rule. Leave the working files in place.
     async fn unstage_new_exclusions(&self, scope: &SyncScope) -> Result<(), AppError> {
-        // `is_all()` skips ignore rules for the original three categories.
-        // A closed translation directory still has to be unstaged, or
-        // `git add -A` commits it while PDF, source, and attachments are on.
-        if !scope.has_exclusions() {
-            return Ok(());
-        }
-        let listed = checked(
-            self.run(["ls-files", "-z", "--", "papers/"], LOCAL_TIMEOUT)
-                .await?,
-            "git ls-files",
-        )?;
-        let paths: Vec<_> = listed_paths(&listed.stdout).collect();
-        let roots = scope::paper_roots(paths.iter().copied());
         let additions = checked(
             self.run(
                 [
@@ -828,6 +815,22 @@ impl Git {
             .await?,
             "git diff",
         )?;
+        if additions.stdout.is_empty() {
+            return Ok(());
+        }
+        // A recursive ignore glob would also hide user attachments. Resolve
+        // the paper root even with all asset categories enabled.
+        let roots =
+            if scope.has_exclusions() || scope::has_review_cache(listed_paths(&additions.stdout)) {
+                let listed = checked(
+                    self.run(["ls-files", "-z", "--", "papers/"], LOCAL_TIMEOUT)
+                        .await?,
+                    "git ls-files",
+                )?;
+                scope::paper_roots(listed_paths(&listed.stdout))
+            } else {
+                Default::default()
+            };
         let excluded =
             listed_paths(&additions.stdout).filter(|rel| scope::excluded(scope, rel, &roots));
         let mut entries = Vec::new();

@@ -9,10 +9,13 @@ use crate::features::paper::import::{
 use futures_util::future::BoxFuture;
 use reqwest::header::{HeaderValue, COOKIE};
 use reqwest::StatusCode;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
 use std::sync::OnceLock;
+
+mod cache;
 
 // Read on demand so clearing the browser session immediately revokes it.
 // The Host restricts this header to the public notes endpoint below.
@@ -23,8 +26,24 @@ pub fn install_browser_verification_provider(provider: BrowserVerification) {
     let _ = BROWSER_VERIFICATION.set(provider);
 }
 
+#[derive(Debug, Deserialize, PartialEq, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub enum OpenReviewAction {
+    Open,
+    Refresh,
+    Verify,
+}
+
 #[derive(Debug, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
+pub struct OpenReviewResult {
+    pub forum: OpenReviewForum,
+    pub cached: bool,
+    pub cache_path: Option<String>,
+}
+
+#[derive(Debug, Deserialize, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct OpenReviewForum {
     pub url: String,
     pub fetched_at: String,
@@ -33,7 +52,7 @@ pub struct OpenReviewForum {
     pub notes: Vec<OpenReviewNote>,
 }
 
-#[derive(Debug, Serialize, specta::Type)]
+#[derive(Debug, Deserialize, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub enum OpenReviewKind {
     Review,
@@ -44,8 +63,8 @@ pub enum OpenReviewKind {
     Comment,
 }
 
-#[derive(Debug, Serialize, specta::Type)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Deserialize, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct OpenReviewNote {
     pub id: String,
     pub reply_to: Option<String>,
@@ -187,17 +206,20 @@ fn kind(note: &Value) -> Option<OpenReviewKind> {
     None
 }
 
+fn valid_note_id(id: &str, forum: &str) -> bool {
+    !id.is_empty()
+        && id != forum
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b))
+}
+
 fn review_note(note: &Value, forum: &str) -> Option<OpenReviewNote> {
     if note["forum"] != forum || !public(note, false) {
         return None;
     }
     let id = note["id"].as_str()?;
-    if id.is_empty()
-        || id == forum
-        || !id
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b))
-    {
+    if !valid_note_id(id, forum) {
         return None;
     }
     let kind = kind(note)?;
@@ -265,6 +287,13 @@ fn unavailable() -> AppError {
     AppError::domain("openreview_unavailable", "OpenReview forum unavailable")
 }
 
+fn not_public() -> AppError {
+    AppError::domain(
+        "openreview_not_public",
+        "OpenReview discussion no longer public",
+    )
+}
+
 fn parse(data: &Value, id: &str) -> Result<OpenReviewForum, AppError> {
     let paper = data["notes"]
         .as_array()
@@ -273,7 +302,7 @@ fn parse(data: &Value, id: &str) -> Result<OpenReviewForum, AppError> {
                 .iter()
                 .find(|n| n["id"] == id && n["forum"] == id && public(n, false))
         })
-        .ok_or_else(unavailable)?;
+        .ok_or_else(not_public)?;
     let replies = paper["details"]["replies"]
         .as_array()
         .ok_or_else(unavailable)?;
@@ -334,8 +363,16 @@ fn denied(response: &reqwest::Response) -> bool {
     )
 }
 
-pub async fn fetch(url: &str, verify: bool) -> Result<OpenReviewForum, AppError> {
+pub async fn fetch(
+    url: &str,
+    action: OpenReviewAction,
+    paper: Option<(PathBuf, String)>,
+) -> Result<OpenReviewResult, AppError> {
     let (id, _) = forum_url(url).ok_or_else(unavailable)?;
+    // Bind the destination before a network request or verification window can
+    // outlive the original paper. Neither operation holds a filesystem guard.
+    let cache = cache::PaperCache::capture(paper, &id).await;
+    let verify = action == OpenReviewAction::Verify;
     if verify {
         // Only the explicit Verify action can open a window. Never navigate
         // that window to a user-supplied host or an API response URL.
@@ -343,7 +380,12 @@ pub async fn fetch(url: &str, verify: bool) -> Result<OpenReviewForum, AppError>
             .await
             .ok_or_else(verification_required)?;
     }
-    download(&id, verify).await
+    cache::load(
+        cache,
+        action == OpenReviewAction::Open,
+        download(&id, verify),
+    )
+    .await
 }
 
 async fn public_notes(
@@ -413,6 +455,7 @@ async fn download(id: &str, verify: bool) -> Result<OpenReviewForum, AppError> {
         _ => public_notes(request, &endpoint, verify).await?,
     };
     match response.status() {
+        StatusCode::NOT_FOUND | StatusCode::GONE => Err(not_public()),
         StatusCode::TOO_MANY_REQUESTS => Err(AppError::domain(
             "openreview_rate_limited",
             "OpenReview rate limit reached",
