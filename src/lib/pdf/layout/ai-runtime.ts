@@ -7,7 +7,13 @@ import {
 import { createAiRuntime } from "@embedpdf/ai/web";
 import { createLayoutInferenceClient } from "@/lib/pdf/layout/inference-client";
 import { layoutModelLocalUrl } from "@/lib/pdf/layout/model";
-import { isTauri, isWindows } from "@/lib/platform/tauri";
+import {
+	isMacOS,
+	isMobileApp,
+	isTauri,
+	isWebKitEngine,
+	isWindows,
+} from "@/lib/platform/tauri";
 
 /**
  * Shared browser AI runtime for EmbedPDF layout analysis.
@@ -20,6 +26,18 @@ import { isTauri, isWindows } from "@/lib/platform/tauri";
  * not double-cache the Host-managed file.
  */
 let runtime: AiRuntime | null = null;
+
+function shouldUseLayoutWorker(): boolean {
+	// EmbedPDF auto-selects WebGPU on Mac only with ARM client hints.
+	// WKWebView without those hints uses WASM, which can retire with its worker.
+	return (
+		isWindows() ||
+		(isMacOS() &&
+			isWebKitEngine() &&
+			!isMobileApp() &&
+			!("userAgentData" in navigator))
+	);
+}
 
 export function getPdfAiRuntime(): AiRuntime {
 	if (!runtime) {
@@ -39,15 +57,15 @@ export function getPdfAiRuntime(): AiRuntime {
 			models,
 		});
 		const inference =
-			modelUrl && typeof Worker !== "undefined" && isWindows()
+			modelUrl && typeof Worker !== "undefined" && shouldUseLayoutWorker()
 				? createLayoutInferenceClient(modelUrl, (input) =>
 						shared.run(new LayoutDetectionPipeline(), input),
 					)
 				: undefined;
 		// Viewer unmount and the headless registry both call `runtime.destroy()`,
 		// which releases the ONNX session. A second in-flight layout job then
-		// fails with "cannot run inference. invalid session id". The Windows
-		// layout worker retires on inference idle, independent of plugin lifetime.
+		// fails with "cannot run inference. invalid session id". The layout
+		// worker retires on inference idle, independent of plugin lifetime.
 		runtime = new Proxy(shared, {
 			get(target, prop, receiver) {
 				if (prop === "destroy") return () => Promise.resolve();
