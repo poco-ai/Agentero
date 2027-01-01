@@ -177,16 +177,17 @@ export function useBottomChat(
 			window.removeEventListener("keydown", onEscape);
 		};
 	}, [bottom, mode, collapse]);
+	const activate = useCallback(() => {
+		clearHoverTimers();
+		setHoverBarOpen(false);
+		setSessionMenuOpen(false);
+		setMode(hasConversation ? "conversation" : "editing");
+	}, [clearHoverTimers, hasConversation]);
 	return {
 		mode,
 		collapse,
 		minimize,
-		activate: () => {
-			clearHoverTimers();
-			setHoverBarOpen(false);
-			setSessionMenuOpen(false);
-			setMode(hasConversation ? "conversation" : "editing");
-		},
+		activate,
 		showHoverBar:
 			bottom && mode === "compact" && (hoverBarOpen || sessionMenuOpen),
 		sessionMenuOpen,

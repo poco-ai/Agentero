@@ -40,7 +40,7 @@ import {
 	WandSparkles,
 	Zap,
 } from "lucide-react";
-import { type ReactNode, useEffect, useRef } from "react";
+import { memo, type ReactNode, useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import {
 	COMPOSER_ADD_BUILTIN_META,
@@ -147,7 +147,7 @@ export type ComposerQuickBarProps = {
 	dockToggle?: ReactNode;
 	disabled?: boolean;
 	compact?: boolean;
-	data: ComposerAddMenuData;
+	getData: () => ComposerAddMenuData;
 	directoryPaths: ReadonlySet<string>;
 	paperPaths: ReadonlySet<string>;
 	imagePicking?: boolean;
@@ -162,12 +162,12 @@ export type ComposerQuickBarProps = {
 	) => void;
 };
 
-export function ComposerQuickBar({
+export const ComposerQuickBar = memo(function ComposerQuickBar({
 	className,
 	dockToggle,
 	disabled,
 	compact = false,
-	data,
+	getData,
 	directoryPaths,
 	paperPaths,
 	imagePicking = false,
@@ -291,7 +291,7 @@ export function ComposerQuickBar({
 									<ComposerAddSectionPopover
 										section={action.builtinId}
 										disabled={disabled}
-										data={data}
+										getData={getData}
 										directoryPaths={directoryPaths}
 										paperPaths={paperPaths}
 										onAttachPath={onAttachPath}
@@ -409,4 +409,4 @@ export function ComposerQuickBar({
 			</div>
 		</div>
 	);
-}
+});

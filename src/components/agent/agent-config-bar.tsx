@@ -10,7 +10,7 @@ import {
 	X,
 	Zap,
 } from "lucide-react";
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { ComposerAddExtraSection } from "@/components/agent/composer/composer-add-menu";
 import {
@@ -678,143 +678,177 @@ function DockModelPanel({
  * Build unified extra sections for the bottom dock's "+" add menu so model
  * and permission rows share its single active highlight and right-side panel.
  */
-export function useDockAddMenuSections(
-	props: Omit<
-		AgentConfigBarProps,
-		"usage" | "modelSelectorOpen" | "onModelSelectorOpenChange"
-	> & {
-		onToggleDock?: () => void;
-	},
-): ComposerAddExtraSection[] {
+export function useDockAddMenuSections({
+	models,
+	groupedModels,
+	modelId,
+	selectedModelName,
+	favoriteIds,
+	warming,
+	onPickModel,
+	onToggleFavorite,
+	effortOptions,
+	reasoningEffort,
+	onReasoningEffortChange,
+	fastAvailable,
+	fastEnabled,
+	onFastEnabledToggle,
+	onToggleDock,
+}: Omit<
+	AgentConfigBarProps,
+	"usage" | "modelSelectorOpen" | "onModelSelectorOpenChange"
+> & {
+	onToggleDock?: () => void;
+}): ComposerAddExtraSection[] {
 	const { t } = useTranslation("agent");
 	const mode = useSettings((s) => s.agentPermissionMode);
-	const shortModeLabel = t(`permission.control.short.${mode}`);
-	const selectedFamily = resolveSelectedModelFamily(
-		props.models,
-		props.modelId,
-		props.selectedModelName,
-	);
-	const activeEffortLabel = resolveActiveEffortLabel(
-		props.effortOptions,
-		props.reasoningEffort,
-	);
+	// The panel renders on every keystroke; a stable array lets the "+" menu skip it.
+	return useMemo(() => {
+		const shortModeLabel = t(`permission.control.short.${mode}`);
+		const selectedFamily = resolveSelectedModelFamily(
+			models,
+			modelId,
+			selectedModelName,
+		);
+		const activeEffortLabel = resolveActiveEffortLabel(
+			effortOptions,
+			reasoningEffort,
+		);
 
-	const sections: ComposerAddExtraSection[] = [
-		{
-			id: "dock-model",
-			panelClassName: "w-auto p-1",
-			trigger: ({ active, onHover, onSelect }) => (
-				<button
-					key="dock-model"
-					type="button"
-					onPointerEnter={onHover}
-					onFocus={onHover}
-					onClick={onSelect}
-					className={cn(
-						"flex w-full min-w-0 items-center gap-2 rounded-md py-1.5 pr-1.5 pl-2 text-left text-xs text-popover-foreground outline-none",
-						active && "bg-muted",
-					)}
-				>
-					<ModelFamilyLogo family={selectedFamily} />
-					<span className="min-w-0 flex-1 truncate">
-						{props.selectedModelName ??
-							(props.warming ? t("models.loading") : t("models.button"))}
-					</span>
-					{activeEffortLabel ? (
-						<span className="shrink-0 text-muted-foreground">
-							{activeEffortLabel}
-						</span>
-					) : null}
-					<ChevronRight
-						className="size-3.5 shrink-0 text-muted-foreground/70"
-						aria-hidden
-					/>
-				</button>
-			),
-			panel: ({ close }) => (
-				<DockModelPanel
-					models={props.models}
-					groupedModels={props.groupedModels}
-					modelId={props.modelId}
-					favoriteIds={props.favoriteIds}
-					warming={props.warming}
-					onPickModel={props.onPickModel}
-					onToggleFavorite={props.onToggleFavorite}
-					effortOptions={props.effortOptions}
-					reasoningEffort={props.reasoningEffort}
-					onReasoningEffortChange={props.onReasoningEffortChange}
-					fastAvailable={props.fastAvailable}
-					fastEnabled={props.fastEnabled}
-					onFastEnabledToggle={props.onFastEnabledToggle}
-					onClose={close}
-				/>
-			),
-		},
-		{
-			id: "dock-permission",
-			panelClassName: "w-72 p-1.5",
-			trigger: ({ active, onHover, onSelect }) => (
-				<button
-					key="dock-permission"
-					type="button"
-					onPointerEnter={onHover}
-					onFocus={onHover}
-					onClick={onSelect}
-					className={cn(
-						"flex w-full min-w-0 items-center gap-2 rounded-md py-1.5 pr-1.5 pl-2 text-left text-xs text-popover-foreground outline-none",
-						active && "bg-muted",
-					)}
-				>
-					<PermissionModeIcon
-						mode={mode}
+		const sections: ComposerAddExtraSection[] = [
+			{
+				id: "dock-model",
+				panelClassName: "w-auto p-1",
+				trigger: ({ active, onHover, onSelect }) => (
+					<button
+						key="dock-model"
+						type="button"
+						onPointerEnter={onHover}
+						onFocus={onHover}
+						onClick={onSelect}
 						className={cn(
-							"size-3.5 shrink-0",
-							mode === "auto"
-								? "text-amber-600 dark:text-amber-400"
-								: mode === "ask"
-									? "text-foreground"
-									: "text-muted-foreground",
+							"flex w-full min-w-0 items-center gap-2 rounded-md py-1.5 pr-1.5 pl-2 text-left text-xs text-popover-foreground outline-none",
+							active && "bg-muted",
 						)}
+					>
+						<ModelFamilyLogo family={selectedFamily} />
+						<span className="min-w-0 flex-1 truncate">
+							{selectedModelName ??
+								(warming ? t("models.loading") : t("models.button"))}
+						</span>
+						{activeEffortLabel ? (
+							<span className="shrink-0 text-muted-foreground">
+								{activeEffortLabel}
+							</span>
+						) : null}
+						<ChevronRight
+							className="size-3.5 shrink-0 text-muted-foreground/70"
+							aria-hidden
+						/>
+					</button>
+				),
+				panel: ({ close }) => (
+					<DockModelPanel
+						models={models}
+						groupedModels={groupedModels}
+						modelId={modelId}
+						favoriteIds={favoriteIds}
+						warming={warming}
+						onPickModel={onPickModel}
+						onToggleFavorite={onToggleFavorite}
+						effortOptions={effortOptions}
+						reasoningEffort={reasoningEffort}
+						onReasoningEffortChange={onReasoningEffortChange}
+						fastAvailable={fastAvailable}
+						fastEnabled={fastEnabled}
+						onFastEnabledToggle={onFastEnabledToggle}
+						onClose={close}
 					/>
-					<span className="min-w-0 flex-1 truncate">{shortModeLabel}</span>
-					<ChevronRight
-						className="size-3.5 shrink-0 text-muted-foreground/70"
-						aria-hidden
-					/>
-				</button>
-			),
-			panel: ({ close }) => <PermissionModeList onSelected={close} />,
-		},
-	];
-	if (props.onToggleDock) {
-		const toggleDock = props.onToggleDock;
-		sections.push({
-			id: "dock-to-side",
-			trigger: ({ active, onHover, close }) => (
-				<button
-					key="dock-to-side"
-					type="button"
-					onPointerEnter={onHover}
-					onFocus={onHover}
-					onClick={() => {
-						close();
-						toggleDock();
-					}}
-					className={cn(
-						"flex w-full min-w-0 items-center gap-2 rounded-md py-1.5 pr-1.5 pl-2 text-left text-xs text-popover-foreground outline-none",
-						active && "bg-muted",
-					)}
-				>
-					<PanelRight
-						className="size-3.5 shrink-0 text-muted-foreground"
-						aria-hidden
-					/>
-					<span className="min-w-0 flex-1 truncate">{t("dock.toSide")}</span>
-				</button>
-			),
-		});
-	}
-	return sections;
+				),
+			},
+			{
+				id: "dock-permission",
+				panelClassName: "w-72 p-1.5",
+				trigger: ({ active, onHover, onSelect }) => (
+					<button
+						key="dock-permission"
+						type="button"
+						onPointerEnter={onHover}
+						onFocus={onHover}
+						onClick={onSelect}
+						className={cn(
+							"flex w-full min-w-0 items-center gap-2 rounded-md py-1.5 pr-1.5 pl-2 text-left text-xs text-popover-foreground outline-none",
+							active && "bg-muted",
+						)}
+					>
+						<PermissionModeIcon
+							mode={mode}
+							className={cn(
+								"size-3.5 shrink-0",
+								mode === "auto"
+									? "text-amber-600 dark:text-amber-400"
+									: mode === "ask"
+										? "text-foreground"
+										: "text-muted-foreground",
+							)}
+						/>
+						<span className="min-w-0 flex-1 truncate">{shortModeLabel}</span>
+						<ChevronRight
+							className="size-3.5 shrink-0 text-muted-foreground/70"
+							aria-hidden
+						/>
+					</button>
+				),
+				panel: ({ close }) => <PermissionModeList onSelected={close} />,
+			},
+		];
+		if (onToggleDock) {
+			sections.push({
+				id: "dock-to-side",
+				trigger: ({ active, onHover, close }) => (
+					<button
+						key="dock-to-side"
+						type="button"
+						onPointerEnter={onHover}
+						onFocus={onHover}
+						onClick={() => {
+							close();
+							onToggleDock();
+						}}
+						className={cn(
+							"flex w-full min-w-0 items-center gap-2 rounded-md py-1.5 pr-1.5 pl-2 text-left text-xs text-popover-foreground outline-none",
+							active && "bg-muted",
+						)}
+					>
+						<PanelRight
+							className="size-3.5 shrink-0 text-muted-foreground"
+							aria-hidden
+						/>
+						<span className="min-w-0 flex-1 truncate">{t("dock.toSide")}</span>
+					</button>
+				),
+			});
+		}
+		return sections;
+	}, [
+		effortOptions,
+		fastAvailable,
+		fastEnabled,
+		favoriteIds,
+		groupedModels,
+		mode,
+		modelId,
+		models,
+		onFastEnabledToggle,
+		onPickModel,
+		onReasoningEffortChange,
+		onToggleDock,
+		onToggleFavorite,
+		reasoningEffort,
+		selectedModelName,
+		t,
+		warming,
+	]);
 }
 
 /** Model, effort and permission controls in every expanded composer. */
