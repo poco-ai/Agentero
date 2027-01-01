@@ -62,12 +62,16 @@ impl CapsCache {
     /// but not cached.
     pub fn caps_for(&self, vault: &Path, paper_path: &str) -> PaperCaps {
         let vault = crate::fs::canonicalize_best_effort(vault);
+        self.caps_for_canonical_vault(&vault, paper_path)
+    }
+
+    pub(super) fn caps_for_canonical_vault(&self, vault: &Path, paper_path: &str) -> PaperCaps {
         let Ok(paper) = crate::fs::sanitize_vault_rel(paper_path) else {
             return probe_paper_caps(&vault.join(paper_path));
         };
         let key = CapsKey {
-            vault: vault.clone(),
-            paper: paper.clone(),
+            vault: vault.to_path_buf(),
+            paper,
         };
         {
             let inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
@@ -75,7 +79,7 @@ impl CapsCache {
                 return caps.clone();
             }
         }
-        let caps = probe_paper_caps(&vault.join(&paper));
+        let caps = probe_paper_caps(&vault.join(&key.paper));
         let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         inner.insert(key, caps.clone());
         caps
