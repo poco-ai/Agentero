@@ -1,0 +1,19 @@
+src/lib/pdf/layout/ai-runtime.ts
+  s_68a6159c574443::t_55911877b122bb 10-16,30-41,60,67-68
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.8.3",
+  "base_commit_sha": "3ea2dc9b75e3ee933f7a47bb12112f61af7e4393",
+  "prompts": {},
+  "sessions": {
+    "s_68a6159c574443": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2ccac-32eb-75d3-9a12-b45af132150a",
+        "model": "gpt-6.3-astra"
+      },
+      "human_author": null
+    }
+  }
+}
