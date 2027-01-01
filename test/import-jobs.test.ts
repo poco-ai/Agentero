@@ -242,6 +242,7 @@ describe("import job executor", () => {
 				error: null,
 				state: "succeeded",
 				params: null,
+				result: null,
 			},
 		]);
 	});
@@ -270,6 +271,7 @@ describe("import job executor", () => {
 				error: null,
 				state: "succeeded",
 				params: null,
+				result: null,
 			},
 		]);
 	});
@@ -292,6 +294,7 @@ describe("import job executor", () => {
 				error: "translator offline",
 				state: "failed",
 				params: null,
+				result: null,
 			},
 		]);
 	});
@@ -314,6 +317,7 @@ describe("import job executor", () => {
 				error: null,
 				state: "cancelled",
 				params: null,
+				result: null,
 			},
 		]);
 	});
