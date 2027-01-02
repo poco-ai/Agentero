@@ -169,6 +169,116 @@ pub fn authors_compatible(a: &[String], b: &[String]) -> bool {
     ta.iter().any(|tok| tb.contains(tok))
 }
 
+const STOP_WORDS: &[&str] = &[
+    "a", "an", "and", "are", "as", "at", "be", "by", "for", "from", "in", "into", "is", "it", "of",
+    "on", "or", "that", "the", "this", "to", "using", "via", "with",
+];
+
+/// Extract normalized content tokens from a search query (dropping common
+/// English stop words when other meaningful terms are present).
+pub fn query_tokens(query: &str) -> Vec<String> {
+    let key = title_similarity_key(query);
+    let all: Vec<String> = key
+        .split_whitespace()
+        .filter(|t| !t.is_empty())
+        .map(str::to_string)
+        .collect();
+    let content: Vec<String> = all
+        .iter()
+        .filter(|t| !STOP_WORDS.contains(&t.as_str()))
+        .cloned()
+        .collect();
+    let mut tokens = if content.is_empty() { all } else { content };
+    let mut seen = HashSet::new();
+    tokens.retain(|t| seen.insert(t.clone()));
+    tokens
+}
+
+/// Lightweight token match: exact equality scores `1.0`; morphological prefix
+/// overlap (`scale` / `scaling`, `agent` / `agents`, `retrieval` / `retrieve`)
+/// scores `0.85` when both tokens are ASCII and share a ≥4-char root.
+fn token_match_strength(q: &str, cand: &str) -> f64 {
+    if q == cand {
+        return 1.0;
+    }
+    if q.is_ascii() && cand.is_ascii() && q.len() >= 4 && cand.len() >= 4 {
+        let common = q
+            .bytes()
+            .zip(cand.bytes())
+            .take_while(|(a, b)| a == b)
+            .count();
+        let min_len = q.len().min(cand.len());
+        let max_len = q.len().max(cand.len());
+        if common >= 4 && common * 10 >= min_len * 8 && max_len - common <= 4 {
+            return 0.85;
+        }
+    }
+    0.0
+}
+
+/// Fraction of query tokens matched in `text` (0.0..=1.0), with lightweight
+/// stem/prefix matching.
+pub fn token_coverage(query_toks: &[String], text: &str) -> f64 {
+    if query_toks.is_empty() {
+        return 0.0;
+    }
+    let key = title_similarity_key(text);
+    let cand_toks: Vec<&str> = key.split_whitespace().collect();
+    if cand_toks.is_empty() {
+        return 0.0;
+    }
+    let sum: f64 = query_toks
+        .iter()
+        .map(|qt| {
+            cand_toks
+                .iter()
+                .map(|ct| token_match_strength(qt, ct))
+                .fold(0.0_f64, f64::max)
+        })
+        .sum();
+    (sum / query_toks.len() as f64).clamp(0.0, 1.0)
+}
+
+/// True when the normalized query appears as a contiguous substring inside
+/// `text` (useful for exact multi-word phrase queries).
+pub fn phrase_contained(norm_query: &str, text: &str) -> bool {
+    if norm_query.is_empty() {
+        return false;
+    }
+    title_similarity_key(text).contains(norm_query)
+}
+
+/// Blended textual relevance (0.0..=1.0) for keyword/topic discovery queries.
+///
+/// Unlike strict Levenshtein `title_similarity`, this rewards topic queries
+/// whose terms appear across a longer paper title and/or abstract, while still
+/// ranking exact title matches highest.
+pub fn discovery_text_relevance(query: &str, title: &str, abstract_text: Option<&str>) -> f64 {
+    let norm_query = title_similarity_key(query);
+    if norm_query.is_empty() {
+        return 0.0;
+    }
+    let norm_title = title_similarity_key(title);
+    if norm_title == norm_query {
+        return 1.0;
+    }
+    let tokens = query_tokens(query);
+    let title_cov = token_coverage(&tokens, title);
+    let abs_cov = abstract_text
+        .map(|abs| token_coverage(&tokens, abs))
+        .unwrap_or(0.0);
+    let title_sim = title_similarity(&norm_query, &norm_title) as f64 / 100.0;
+    let phrase_bonus = if phrase_contained(&norm_query, title) {
+        0.18
+    } else if abstract_text.is_some_and(|abs| phrase_contained(&norm_query, abs)) {
+        0.08
+    } else {
+        0.0
+    };
+    let lexical = title_cov * 0.58 + abs_cov * 0.22 + title_sim * 0.20 + phrase_bonus;
+    lexical.clamp(0.0, 0.99)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -186,5 +296,33 @@ mod tests {
         let b = vec!["Vaswani, Ashish".into(), "Niki Parmar".into()];
         let overlap = author_overlap(&a, &b);
         assert!((overlap - 0.33).abs() < 0.01);
+    }
+
+    #[test]
+    fn discovery_relevance_scores_topic_queries_over_long_titles() {
+        let exact = discovery_text_relevance(
+            "Attention Is All You Need",
+            "Attention Is All You Need",
+            None,
+        );
+        assert!((exact - 1.0).abs() < f64::EPSILON);
+
+        // Topic query that previously got dropped by Levenshtein < 70.
+        let topic = discovery_text_relevance(
+            "test-time scaling llm",
+            "Scaling LLM Test-Time Compute Optimally can be More Effective than Scaling Model Parameters",
+            Some("We study scaling test-time compute in large language models."),
+        );
+        assert!(topic > 0.70, "expected strong topic score, got {topic}");
+
+        let unrelated = discovery_text_relevance(
+            "test-time scaling llm",
+            "Quantum Chromodynamics on the Lattice",
+            Some("Gauge field theory simulations."),
+        );
+        assert!(
+            unrelated < 0.20,
+            "unrelated should score low, got {unrelated}"
+        );
     }
 }

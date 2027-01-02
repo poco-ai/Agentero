@@ -15,7 +15,7 @@ use crate::features::scholar_api::client;
 use crate::features::scholar_api::identifiers::strip_arxiv_version;
 use crate::features::scholar_api::traits::AcademicApi;
 use crate::features::scholar_api::{
-    ApiCapability, ApiError, ApiPaper, ApiQuery, PaperIdentifiers, PaperUrls,
+    ApiCapability, ApiError, ApiPaper, ApiQuery, PaperIdentifiers, PaperUrls, SearchQuery,
 };
 
 const SOURCE: &str = "alphaxiv";
@@ -47,6 +47,10 @@ impl AcademicApi for AlphaxivApi {
             ApiQuery::Title(title) => search_by_title(title, 5).await,
             _ => Err(ApiError::UnsupportedQuery(query.clone())),
         }
+    }
+
+    async fn search(&self, request: &SearchQuery) -> Result<Vec<ApiPaper>, ApiError> {
+        search_by_title(request.query.trim(), request.per_source_limit()).await
     }
 }
 
@@ -82,9 +86,8 @@ fn map_paper(item: &Value) -> Option<ApiPaper> {
     let title = item
         .get("title")
         .and_then(|v| v.as_str())
-        .map(str::trim)
-        .filter(|t| !t.is_empty())?
-        .to_string();
+        .map(crate::features::paper::util::collapse_ws)
+        .filter(|t| !t.is_empty())?;
 
     // Bare arXiv id (canonical_id carries the version suffix instead).
     let arxiv_id = item

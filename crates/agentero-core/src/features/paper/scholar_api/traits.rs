@@ -4,7 +4,7 @@ use async_trait::async_trait;
 use serde_json::Value;
 
 use crate::features::scholar_api::{
-    ApiCapability, ApiError, ApiPaper, ApiQuery, VenueIdentifiers, VenueMetrics,
+    ApiCapability, ApiError, ApiPaper, ApiQuery, SearchQuery, VenueIdentifiers, VenueMetrics,
 };
 
 /// Abstracts a service that can return paper metadata candidates.
@@ -43,6 +43,15 @@ pub trait AcademicApi: Send + Sync {
     /// cannot satisfy a supported query should return an empty vector rather
     /// than an error when the upstream simply has no record.
     async fn fetch(&self, query: &ApiQuery) -> Result<Vec<ApiPaper>, ApiError>;
+
+    /// Structured literature discovery search honoring `limit`, year range,
+    /// sort order, open-access, citation count, venue, and author filters.
+    ///
+    /// Sources supporting native server-side filtering override this method;
+    /// others fall back to [`Self::fetch`] with [`ApiQuery::Title`].
+    async fn search(&self, request: &SearchQuery) -> Result<Vec<ApiPaper>, ApiError> {
+        self.fetch(&ApiQuery::Title(request.query.clone())).await
+    }
 
     /// Fetch outgoing references for a paper identified by DOI or arXiv id.
     ///

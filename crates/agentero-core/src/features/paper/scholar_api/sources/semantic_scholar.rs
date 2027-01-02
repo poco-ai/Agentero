@@ -10,11 +10,12 @@ use crate::features::scholar_api::client;
 use crate::features::scholar_api::identifiers::strip_arxiv_version;
 use crate::features::scholar_api::traits::AcademicApi;
 use crate::features::scholar_api::{
-    ApiCapability, ApiError, ApiPaper, ApiQuery, PaperIdentifiers, PaperUrls,
+    ApiCapability, ApiError, ApiPaper, ApiQuery, PaperIdentifiers, PaperUrls, SearchQuery,
 };
 
 const SOURCE: &str = "s2";
 const API_BASE: &str = "https://api.semanticscholar.org/graph/v1";
+const SEARCH_FIELDS: &str = "title,authors,year,publicationDate,venue,publicationVenue,journal,externalIds,citationCount,url,openAccessPdf,abstract";
 
 /// Semantic Scholar metadata source.
 #[derive(Debug, Clone, Default)]
@@ -30,6 +31,7 @@ impl AcademicApi for SemanticScholarApi {
         ApiCapability::SEARCH_BY_TITLE
             | ApiCapability::FETCH_BY_DOI
             | ApiCapability::FETCH_BY_ARXIV
+            | ApiCapability::PROVIDE_ABSTRACT
             | ApiCapability::PROVIDE_CITATION_COUNT
             | ApiCapability::PROVIDE_VENUE
             | ApiCapability::FETCH_REFERENCES
@@ -46,6 +48,10 @@ impl AcademicApi for SemanticScholarApi {
             ApiQuery::ArxivId(id) => fetch_by_id(&format!("ARXIV:{id}")).await.map(|p| vec![p]),
             _ => Err(ApiError::UnsupportedQuery(query.clone())),
         }
+    }
+
+    async fn search(&self, request: &SearchQuery) -> Result<Vec<ApiPaper>, ApiError> {
+        search_with_options(request).await
     }
 
     async fn fetch_references(
@@ -86,7 +92,7 @@ impl SemanticScholarApi {
     /// trait, so it is exposed as an inherent method.
     pub async fn search_match(&self, title: &str) -> Result<Option<ApiPaper>, ApiError> {
         let url = format!(
-            "{API_BASE}/paper/search/match?query={}&fields=title,authors,year,publicationDate,venue,publicationVenue,journal,externalIds,citationCount,url,openAccessPdf",
+            "{API_BASE}/paper/search/match?query={}&fields={SEARCH_FIELDS}",
             urlencoding::encode(title)
         );
         let value = client::get_json(&url).await?;
@@ -107,18 +113,47 @@ impl SemanticScholarApi {
         // DOI/arXiv id — this path is used for metadata refresh.
         map_paper(item).map(Some).ok_or(ApiError::NotFound)
     }
+
+    /// Lightweight single-paper lookup for OA PDF and cross-ID hints (`arxiv_id`,
+    /// `pmid`, `openAccessPdf`) during the download cascade.
+    pub async fn fetch_oa_hints(
+        &self,
+        doi: Option<&str>,
+        arxiv_id: Option<&str>,
+    ) -> Result<Option<ApiPaper>, ApiError> {
+        if client::bucket_cooled_down(client::SourceBucket::SemanticScholar) {
+            return Err(ApiError::RateLimited);
+        }
+        let id = arxiv_id
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(|a| format!("ARXIV:{}", strip_arxiv_version(a)))
+            .or_else(|| {
+                doi.map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(|d| format!("DOI:{d}"))
+            });
+        let Some(id) = id else {
+            return Ok(None);
+        };
+        match fetch_by_id(&id).await {
+            Ok(p) => Ok(Some(p)),
+            Err(ApiError::NotFound) => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
 }
 
 async fn fetch_by_id(paper_id: &str) -> Result<ApiPaper, ApiError> {
     let (prefix, rest) = paper_id.split_once(':').unwrap_or(("", paper_id));
     let url = if prefix.is_empty() {
         format!(
-            "{API_BASE}/paper/{}?fields=title,authors,year,publicationDate,venue,publicationVenue,journal,externalIds,citationCount,url,openAccessPdf",
+            "{API_BASE}/paper/{}?fields={SEARCH_FIELDS}",
             urlencoding::encode(paper_id)
         )
     } else {
         format!(
-            "{API_BASE}/paper/{}:{}?fields=title,authors,year,publicationDate,venue,publicationVenue,journal,externalIds,citationCount,url,openAccessPdf",
+            "{API_BASE}/paper/{}:{}?fields={SEARCH_FIELDS}",
             prefix,
             urlencoding::encode(rest)
         )
@@ -128,11 +163,58 @@ async fn fetch_by_id(paper_id: &str) -> Result<ApiPaper, ApiError> {
 }
 
 async fn search_by_title(title: &str, limit: usize) -> Result<Vec<ApiPaper>, ApiError> {
-    let url = format!(
-        "{API_BASE}/paper/search?query={}&limit={}&fields=title,authors,year,publicationDate,venue,publicationVenue,journal,externalIds,citationCount,url,openAccessPdf",
-        urlencoding::encode(title),
-        (limit * 4).min(100)
+    let req = SearchQuery::new(title, limit);
+    search_with_options(&req).await
+}
+
+pub(crate) fn build_search_url(request: &SearchQuery) -> String {
+    let mut query_text = request.query.trim().to_string();
+    if let Some(author) = request
+        .author
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        if !query_text
+            .to_ascii_lowercase()
+            .contains(&author.to_ascii_lowercase())
+        {
+            query_text.push(' ');
+            query_text.push_str(author);
+        }
+    }
+    let fetch_limit = request.per_source_limit().saturating_mul(2).clamp(10, 100);
+    let mut url = format!(
+        "{API_BASE}/paper/search?query={}&limit={fetch_limit}&fields={SEARCH_FIELDS}",
+        urlencoding::encode(&query_text)
     );
+    match (request.year.from, request.year.to) {
+        (Some(from), Some(to)) if from == to => url.push_str(&format!("&year={from}")),
+        (Some(from), Some(to)) => url.push_str(&format!("&year={from}-{to}")),
+        (Some(from), None) => url.push_str(&format!("&year={from}-")),
+        (None, Some(to)) => url.push_str(&format!("&year=-{to}")),
+        (None, None) => {}
+    }
+    if let Some(min_cites) = request.min_citations.filter(|&c| c > 0) {
+        url.push_str(&format!("&minCitationCount={min_cites}"));
+    }
+    if request.open_access {
+        url.push_str("&openAccessPdf");
+    }
+    if let Some(venue) = request
+        .venue
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        url.push_str(&format!("&venue={}", urlencoding::encode(venue)));
+    }
+    url
+}
+
+async fn search_with_options(request: &SearchQuery) -> Result<Vec<ApiPaper>, ApiError> {
+    let url = build_search_url(request);
+    let limit = request.per_source_limit();
     let value = client::get_json(&url).await?;
     let Some(items) = value.get("data").and_then(|v| v.as_array()) else {
         return Ok(Vec::new());
@@ -143,8 +225,11 @@ async fn search_by_title(title: &str, limit: usize) -> Result<Vec<ApiPaper>, Api
         let Some(paper) = map_paper(item) else {
             continue;
         };
-        // Skip entries that cannot be imported (no DOI or arXiv id).
-        if paper.identifiers.doi.is_none() && paper.identifiers.arxiv_id.is_none() {
+        // Skip entries that cannot be imported (no DOI, arXiv, or PMID).
+        if paper.identifiers.doi.is_none()
+            && paper.identifiers.arxiv_id.is_none()
+            && paper.identifiers.pmid.is_none()
+        {
             continue;
         }
         out.push(paper);
@@ -159,6 +244,7 @@ fn map_paper(item: &Value) -> Option<ApiPaper> {
     let title = str_field(item, "title")?;
     let doi = str_field_at(item, "/externalIds/DOI");
     let arxiv_id = str_field_at(item, "/externalIds/ArXiv").map(|s| strip_arxiv_version(&s));
+    let pmid = str_field_at(item, "/externalIds/PubMed");
 
     let authors: Vec<String> = item
         .get("authors")
@@ -182,13 +268,14 @@ fn map_paper(item: &Value) -> Option<ApiPaper> {
             .as_deref()
             .map(|id| format!("https://arxiv.org/pdf/{id}"))
     });
+    let abstract_text = str_field(item, "abstract");
 
     Some(ApiPaper {
         identifiers: PaperIdentifiers {
             doi,
             arxiv_id,
             isbn: None,
-            pmid: None,
+            pmid,
         },
         title,
         authors,
@@ -199,7 +286,7 @@ fn map_paper(item: &Value) -> Option<ApiPaper> {
         issue: None,
         pages: None,
         publisher: None,
-        abstract_text: None,
+        abstract_text,
         urls: PaperUrls {
             pdf,
             html: None,

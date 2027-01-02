@@ -54,7 +54,8 @@ pub use skill::{
 pub use crate::features::scholar_api::identifiers::{extract_arxiv_id, strip_arxiv_version};
 pub use search_router::{
     extract_primary_identifier, needs_s2_venue_enrichment, preflight_identifier_batch,
-    resolve_search_queries, search_papers, PaperSearchCandidate, PaperSearchGroup, SkillBatchMode,
+    resolve_search_queries, search_papers, search_papers_with_options, PaperSearchCandidate,
+    PaperSearchGroup, SkillBatchMode,
 };
 // pdf_parse surface consumed by other features (layout_remote compares the
 // cancellation message).
@@ -1181,6 +1182,22 @@ pub async fn resolve_metadata(
                 page_snapshot: PageSnapshotPlan::Skip,
             });
         }
+    }
+    if let Some(work_id) =
+        crate::features::scholar_api::sources::openalex::extract_openalex_work_id(text)
+    {
+        check_task_not_cancelled(task_id)?;
+        let paper = crate::features::scholar_api::sources::openalex::OpenAlexApi
+            .fetch_by_openalex_id(&work_id)
+            .await
+            .map_err(AppError::from)?;
+        check_task_not_cancelled(task_id)?;
+        return Ok(ResolvedMetadata {
+            record: api_paper_to_meta(&paper),
+            used_translator: false,
+            notices: Vec::new(),
+            page_snapshot: PageSnapshotPlan::Skip,
+        });
     }
     // Prefer Translator Runtime. A failure is not fatal for a web URL: the
     // identifier chains run next, and a page with no DOI / arXiv / PMID is

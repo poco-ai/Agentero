@@ -9,7 +9,8 @@ use crate::features::paper::util::{collapse_ws, str_field};
 use crate::features::scholar_api::client;
 use crate::features::scholar_api::traits::AcademicApi;
 use crate::features::scholar_api::{
-    ApiCapability, ApiError, ApiPaper, ApiQuery, PaperIdentifiers, PaperUrls,
+    ApiCapability, ApiError, ApiPaper, ApiQuery, PaperIdentifiers, PaperUrls, SearchQuery,
+    SearchSort,
 };
 
 const SOURCE: &str = "crossref";
@@ -44,6 +45,18 @@ impl AcademicApi for CrossrefApi {
             ApiQuery::Title(title) => search_by_title(title, 5).await,
             _ => Err(ApiError::UnsupportedQuery(query.clone())),
         }
+    }
+
+    async fn search(&self, request: &SearchQuery) -> Result<Vec<ApiPaper>, ApiError> {
+        let url = discovery_search_url(request);
+        let value = client::get_json(&url).await?;
+        let Some(items) = value.pointer("/message/items").and_then(|v| v.as_array()) else {
+            return Ok(Vec::new());
+        };
+        Ok(items
+            .iter()
+            .filter_map(|item| map_work(item, None))
+            .collect())
     }
 
     async fn fetch_references(
@@ -233,6 +246,50 @@ fn title_search_url(title: &str, author: Option<&str>, limit: usize) -> String {
         "{API_BASE}?query.title={}{author_param}&rows={limit}&select=title,author,issued,published-print,published-online,container-title,volume,issue,page,DOI,publisher,URL,type,abstract,is-referenced-by-count&mailto={CROSSREF_MAILTO}",
         urlencoding::encode(title),
     )
+}
+
+fn discovery_search_url(request: &SearchQuery) -> String {
+    let rows = request.per_source_limit().clamp(5, 50);
+    let mut url = format!(
+        "{API_BASE}?query.bibliographic={}&rows={rows}&select=title,author,issued,published-print,published-online,container-title,volume,issue,page,DOI,publisher,URL,type,abstract,is-referenced-by-count",
+        urlencoding::encode(request.query.trim())
+    );
+    if let Some(author) = request
+        .author
+        .as_deref()
+        .map(str::trim)
+        .filter(|a| !a.is_empty())
+    {
+        url.push_str(&format!("&query.author={}", urlencoding::encode(author)));
+    }
+    if let Some(venue) = request
+        .venue
+        .as_deref()
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+    {
+        url.push_str(&format!(
+            "&query.container-title={}",
+            urlencoding::encode(venue)
+        ));
+    }
+    let mut filters = Vec::new();
+    if let Some(from) = request.year.from {
+        filters.push(format!("from-pub-date:{from}-01-01"));
+    }
+    if let Some(to) = request.year.to {
+        filters.push(format!("until-pub-date:{to}-12-31"));
+    }
+    if !filters.is_empty() {
+        url.push_str(&format!("&filter={}", filters.join(",")));
+    }
+    match request.sort {
+        SearchSort::Relevance => {}
+        SearchSort::Citations => url.push_str("&sort=is-referenced-by-count&order=desc"),
+        SearchSort::Date => url.push_str("&sort=published&order=desc"),
+    }
+    url.push_str(&format!("&mailto={CROSSREF_MAILTO}"));
+    url
 }
 
 async fn search_by_title(title: &str, limit: usize) -> Result<Vec<ApiPaper>, ApiError> {

@@ -3,52 +3,53 @@
 //! Replaces the previous hard-coded source-racing logic with a configurable
 //! `SourceScope`: callers pick which sources to query, the module fires them
 //! concurrently, then deduplicates, merges, and ranks the results using
-//! title similarity, RRF, source priority, and citation count.
+//! lexical/topic relevance, RRF multi-source consensus, source priority,
+//! citation impact, and open-access availability.
 
+use std::collections::HashMap;
 use std::time::Duration;
 
 use crate::features::paper::import::api_mapper::merge_api_paper_candidates;
+use crate::features::scholar_api::client::{self, SourceBucket};
 use crate::features::scholar_api::identifiers::{
     normalized_arxiv_id, normalized_doi, normalized_isbn, normalized_pmid, strong_identifiers_agree,
 };
 use crate::features::scholar_api::scoring::{
-    is_same_paper, same_normalized_title, title_similarity, title_similarity_key,
+    discovery_text_relevance, is_same_paper, same_normalized_title, title_similarity,
+    title_similarity_key,
 };
 use crate::features::scholar_api::sources::{
     alphaxiv::AlphaxivApi, arxiv::ArxivApi, crossref::CrossrefApi, openalex::OpenAlexApi,
     pubmed::PubMedApi, semantic_scholar::SemanticScholarApi,
 };
 use crate::features::scholar_api::traits::AcademicApi;
-use crate::features::scholar_api::{ApiError, ApiPaper, ApiQuery};
+use crate::features::scholar_api::{ApiError, ApiPaper, ApiQuery, SearchQuery, SearchSort};
 
 /// Budget for S2's `/paper/search/match` fast path.
 const MATCH_BUDGET: Duration = Duration::from_secs(3);
 
-/// Budget for a single source's title search.
-const FETCH_BUDGET: Duration = Duration::from_secs(8);
+/// Budget for a single source's title/discovery search.
+const FETCH_BUDGET: Duration = Duration::from_secs(12);
 
-/// Default title-similarity threshold for accepting a candidate.
+/// Default title-similarity threshold for strict title-matching mode.
 const MATCH_THRESHOLD: i32 = 70;
+
+/// Minimum lexical relevance for a single-source discovery hit to be kept.
+const DISCOVERY_MIN_RELEVANCE: f64 = 0.15;
 
 /// RRF constant: `1 / (k + rank)`.
 const RRF_K: f64 = 60.0;
 
-/// Weight of title similarity in the final fusion score.
+/// Weight of title similarity in strict title-match fusion.
 const SCORE_TITLE_WEIGHT: f64 = 0.50;
-/// Weight of RRF (multi-source consensus) in the final fusion score.
+/// Weight of RRF (multi-source consensus) in strict title-match fusion.
 const SCORE_RRF_WEIGHT: f64 = 0.30;
-/// Weight of source priority in the final fusion score.
+/// Weight of source priority in strict title-match fusion.
 const SCORE_PRIORITY_WEIGHT: f64 = 0.10;
-/// Weight of citation count in the final fusion score.
+/// Weight of citation count in strict title-match fusion.
 const SCORE_CITATION_WEIGHT: f64 = 0.10;
 
-/// All sources capable of title search, ordered by descending priority.
-///
-/// With six sources firing concurrently under the shared
-/// `GLOBAL_CONCURRENCY = 4` client semaphore, the tail of the batch queues
-/// behind earlier permits — queue time counts against each source's
-/// `FETCH_BUDGET`, so worst-case search latency grows slightly with each
-/// source added here.
+/// All sources capable of title/discovery search, ordered by descending priority.
 const ALL_TITLE_SOURCES: &[&'static dyn AcademicApi] = &[
     &SemanticScholarApi,
     &CrossrefApi,
@@ -61,18 +62,20 @@ const ALL_TITLE_SOURCES: &[&'static dyn AcademicApi] = &[
 /// Preset scopes for title/keyword search.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub enum SourceScope {
-    /// All sources capable of title search.
+    /// All sources capable of title/keyword search.
     #[default]
     All,
+    /// OpenAlex directly (full server-side filtering, sorting, and OA coverage).
+    OpenAlex,
     /// General scholarly sources: S2, Crossref, OpenAlex.
     Scholarly,
-    /// Open-access-friendly sources: arXiv, S2.
+    /// Open-access-friendly sources: OpenAlex, arXiv, S2, alphaXiv.
     OpenAccess,
     /// Preprints only: arXiv.
     Preprint,
-    /// Biomedical sources: PubMed, S2, Crossref.
+    /// Biomedical sources: PubMed, OpenAlex, S2, Crossref.
     Biomedical,
-    /// Explicit source list by machine-readable name, e.g. `["s2", "crossref"]`.
+    /// Explicit source list by machine-readable name, e.g. `["s2", "openalex"]`.
     /// Names are filtered against available sources and then sorted by priority.
     Custom(Vec<String>),
 }
@@ -82,16 +85,40 @@ impl SourceScope {
     fn sources(&self) -> Vec<&'static dyn AcademicApi> {
         match self {
             SourceScope::All => ALL_TITLE_SOURCES.to_vec(),
+            SourceScope::OpenAlex => vec![&OpenAlexApi],
             SourceScope::Scholarly => vec![&SemanticScholarApi, &CrossrefApi, &OpenAlexApi],
-            SourceScope::OpenAccess => vec![&ArxivApi, &SemanticScholarApi],
+            SourceScope::OpenAccess => {
+                vec![&OpenAlexApi, &ArxivApi, &SemanticScholarApi, &AlphaxivApi]
+            }
             SourceScope::Preprint => vec![&ArxivApi],
-            SourceScope::Biomedical => vec![&PubMedApi, &SemanticScholarApi, &CrossrefApi],
+            SourceScope::Biomedical => {
+                vec![&PubMedApi, &OpenAlexApi, &SemanticScholarApi, &CrossrefApi]
+            }
             SourceScope::Custom(names) => ALL_TITLE_SOURCES
                 .iter()
                 .filter(|s| names.contains(&s.name().to_string()))
                 .copied()
                 .collect(),
         }
+    }
+}
+
+/// Fused candidate returned by discovery search, carrying cross-source
+/// provenance (`sources`) and final ranking `score`.
+#[derive(Debug, Clone)]
+pub struct FusedSearchHit {
+    pub paper: ApiPaper,
+    pub sources: Vec<&'static str>,
+    pub score: f64,
+}
+
+fn source_bucket(name: &str) -> Option<SourceBucket> {
+    match name {
+        "s2" => Some(SourceBucket::SemanticScholar),
+        "crossref" => Some(SourceBucket::Crossref),
+        "openalex" => Some(SourceBucket::OpenAlexSearch),
+        "arxiv" => Some(SourceBucket::Arxiv),
+        _ => None,
     }
 }
 
@@ -149,7 +176,7 @@ fn search_failure_error(
     )))
 }
 
-/// One scoped source's title-search outcome for [`search_papers_by_title`].
+/// One scoped source's search outcome.
 enum SourceOutcome {
     Hits(Vec<RankedHit>),
     Failed(SearchFailure),
@@ -168,17 +195,15 @@ struct DuplicateGroup {
     source_ranks: Vec<(&'static str, usize)>,
 }
 
-/// Search papers by title/keyword across the sources selected by `scope`.
+/// Search papers by title across the sources selected by `scope` (strict title
+/// lookup path used by metadata resolution and PDF recognition).
 ///
-/// The search is concurrent per source with independent timeouts. S2's
-/// `/paper/search/match` fast path is used when the scope includes S2. The
-/// returned list is unranked and may still contain duplicates; use
-/// [`fuse_and_rank_candidates`] to
-/// order and trim it.
+/// Honors `limit`, skips sources currently inside a rate-limit cooldown, and
+/// runs S2's `/paper/search/match` fast path concurrently when S2 is in scope.
 pub async fn search_papers_by_title(
     query: &str,
     scope: SourceScope,
-    _limit: usize,
+    limit: usize,
 ) -> Result<Vec<ApiPaper>, ApiError> {
     let query = query.trim();
     if query.is_empty() {
@@ -190,16 +215,56 @@ pub async fn search_papers_by_title(
         return Ok(Vec::new());
     }
 
+    let request = SearchQuery::new(query, limit.clamp(1, 50));
+    let ranked_hits = fetch_ranked_hits(&request, &sources, false).await?;
+    Ok(ranked_hits.into_iter().map(|h| h.paper).collect())
+}
+
+/// Multi-source literature discovery search honoring keyword/topic queries,
+/// year bounds, citation floor, open-access filter, venue/author filters,
+/// sort order, and `limit`.
+pub async fn search_papers_discovery(
+    request: &SearchQuery,
+    scope: SourceScope,
+) -> Result<Vec<FusedSearchHit>, ApiError> {
+    let query = request.query.trim();
+    if query.is_empty() {
+        return Ok(Vec::new());
+    }
+    let sources = scope.sources();
+    if sources.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut normalized = request.clone();
+    normalized.query = query.to_string();
+    normalized.limit = normalized.limit.clamp(1, 50);
+
+    let ranked_hits = fetch_ranked_hits(&normalized, &sources, true).await?;
+    Ok(fuse_and_rank_discovery_ranked(ranked_hits, &normalized))
+}
+
+async fn fetch_ranked_hits(
+    request: &SearchQuery,
+    sources: &[&'static dyn AcademicApi],
+    discovery: bool,
+) -> Result<Vec<RankedHit>, ApiError> {
     let mut ranked_hits: Vec<RankedHit> = Vec::new();
 
-    // S2 match fast path: when scope includes S2, try the single-best-match
-    // endpoint concurrently with the broader title searches.
-    let s2_in_scope = sources.iter().any(|s| s.name() == "s2");
+    // S2 match fast path: when scope includes S2 (and S2 is not cooled down),
+    // try `/paper/search/match` concurrently so pasted exact paper titles get
+    // an immediate hit.
+    let s2_in_scope = sources.iter().any(|s| s.name() == "s2")
+        && !client::bucket_cooled_down(SourceBucket::SemanticScholar);
     let match_future = async {
         if !s2_in_scope {
             return Vec::new();
         }
-        match tokio::time::timeout(MATCH_BUDGET, SemanticScholarApi.search_match(query)).await {
+        match tokio::time::timeout(
+            MATCH_BUDGET,
+            SemanticScholarApi.search_match(&request.query),
+        )
+        .await
+        {
             Ok(Ok(Some(paper))) => vec![RankedHit {
                 paper,
                 source_name: "s2",
@@ -207,7 +272,7 @@ pub async fn search_papers_by_title(
             }],
             Ok(Ok(None)) => Vec::new(),
             Ok(Err(e)) => {
-                log::warn!("title search: S2 match failed ({e}); continuing with title search");
+                log::warn!("title search: S2 match failed ({e}); continuing with search");
                 Vec::new()
             }
             Err(_) => {
@@ -220,13 +285,34 @@ pub async fn search_papers_by_title(
         }
     };
 
-    // Concurrent title search across all scoped sources.
+    // Concurrent search across all scoped sources, skipping cooled-down buckets.
     let fetch_futures = sources.iter().map(|source| {
-        let api_query = ApiQuery::Title(query.to_string());
+        let req = request.clone();
         let source: &'static dyn AcademicApi = *source;
         async move {
             let name = source.name();
-            match tokio::time::timeout(FETCH_BUDGET, source.fetch(&api_query)).await {
+            if let Some(bucket) = source_bucket(name) {
+                if client::bucket_cooled_down(bucket) {
+                    log::debug!(
+                        target: "agentero::search",
+                        "skipping {name} (rate-limit cooldown active for {}s)",
+                        client::bucket_cooldown_remaining_secs(bucket)
+                    );
+                    return SourceOutcome::Failed(SearchFailure {
+                        source: name,
+                        kind: FailureKind::RateLimited,
+                    });
+                }
+            }
+            let fut = async {
+                if discovery {
+                    source.search(&req).await
+                } else {
+                    let api_query = ApiQuery::Title(req.query.clone());
+                    source.fetch(&api_query).await
+                }
+            };
+            match tokio::time::timeout(FETCH_BUDGET, fut).await {
                 Ok(Ok(hits)) => SourceOutcome::Hits(
                     hits.into_iter()
                         .enumerate()
@@ -238,17 +324,14 @@ pub async fn search_papers_by_title(
                         .collect::<Vec<_>>(),
                 ),
                 Ok(Err(e)) => {
-                    log::warn!("title search: {name} failed ({e})");
+                    log::warn!("search: {name} failed ({e})");
                     SourceOutcome::Failed(SearchFailure {
                         source: name,
                         kind: failure_kind(&e),
                     })
                 }
                 Err(_) => {
-                    log::warn!(
-                        "title search: {name} exceeded {}s budget",
-                        FETCH_BUDGET.as_secs()
-                    );
+                    log::warn!("search: {name} exceeded {}s budget", FETCH_BUDGET.as_secs());
                     SourceOutcome::Failed(SearchFailure {
                         source: name,
                         kind: FailureKind::Timeout,
@@ -270,17 +353,19 @@ pub async fn search_papers_by_title(
             SourceOutcome::Failed(failure) => failures.push(failure),
         }
     }
-    // Every scoped source failed: report why instead of an empty result so a
-    // fully rate-limited search is not misreported as "no search results".
     if let Some(e) = search_failure_error(&failures, attempted, ranked_hits.len()) {
         return Err(e);
     }
 
-    // Sort by source priority descending so deduplication keeps the highest
-    // priority source as the merge base.
-    ranked_hits.sort_by_key(|b| std::cmp::Reverse(source_priority(b.source_name)));
+    // Sort by source priority descending (keeping intra-source rank order) so
+    // deduplication keeps the highest-priority source as the merge base.
+    ranked_hits.sort_by(|a, b| {
+        source_priority(b.source_name)
+            .cmp(&source_priority(a.source_name))
+            .then_with(|| a.source_rank.cmp(&b.source_rank))
+    });
 
-    Ok(ranked_hits.into_iter().map(|h| h.paper).collect())
+    Ok(ranked_hits)
 }
 
 /// Resolve the best single candidate for a title query.
@@ -293,49 +378,27 @@ pub async fn resolve_best_by_title(query: &str, scope: SourceScope) -> Result<Ap
     ranked.into_iter().next().ok_or(ApiError::NotFound)
 }
 
-/// Fuse, deduplicate, merge, and rank raw search hits.
-///
-/// 1. Groups duplicates by identifier or fuzzy `is_same_paper`.
-/// 2. Merges each group using source-specific field preferences.
-/// 3. Scores each merged candidate with title similarity + RRF + source priority
-///    + citation count.
-/// 4. Filters out candidates below [`MATCH_THRESHOLD`] and returns the top
-///    `limit` results.
+/// Fuse, deduplicate, merge, and rank raw search hits using strict title
+/// matching (`title_similarity >= 70`). Used for exact title resolution (PDF
+/// metadata recognition, citation refresh title fallback).
 pub fn fuse_and_rank_candidates(hits: Vec<ApiPaper>, query: &str, limit: usize) -> Vec<ApiPaper> {
     if hits.is_empty() || query.trim().is_empty() {
         return Vec::new();
     }
 
-    // Re-attach per-source ranks so RRF can be computed after merge.
-    // `search_papers_by_title` appends results source-by-source in priority
-    // order, so the position within each source name is the intra-source rank.
-    let mut per_source_counts: std::collections::HashMap<&'static str, usize> =
-        std::collections::HashMap::new();
-    let ranked_hits: Vec<RankedHit> = hits
-        .into_iter()
-        .map(|paper| {
-            let source = paper.source;
-            let rank = *per_source_counts.get(source).unwrap_or(&0);
-            per_source_counts.insert(source, rank + 1);
-            RankedHit {
-                paper,
-                source_name: source,
-                source_rank: rank,
-            }
-        })
-        .collect();
-
+    let ranked_hits = attach_source_ranks(hits);
     let groups = group_duplicates(ranked_hits);
     let merged: Vec<MergedCandidate> = groups
         .into_iter()
         .map(|g| {
             let paper = merge_api_paper_candidates(&g.papers);
-            let rrf = g
-                .source_ranks
-                .iter()
-                .map(|(_, rank)| 1.0 / (RRF_K + *rank as f64))
-                .sum::<f64>();
-            MergedCandidate { paper, rrf }
+            let rrf = compute_rrf(&g.source_ranks);
+            let sources = unique_sources(&g.source_ranks);
+            MergedCandidate {
+                paper,
+                rrf,
+                sources,
+            }
         })
         .collect();
 
@@ -387,6 +450,232 @@ pub fn fuse_and_rank_candidates(hits: Vec<ApiPaper>, query: &str, limit: usize) 
 
     scored.truncate(limit.max(1));
     scored.into_iter().map(|s| s.paper).collect()
+}
+
+/// Fuse, deduplicate, filter, and rank hits for keyword/topic discovery.
+///
+/// Unlike [`fuse_and_rank_candidates`], this does not drop topic hits with long
+/// titles via Levenshtein `< 70`; it blends token coverage across title and
+/// abstract, exact phrase bonus, multi-source RRF consensus, citation impact,
+/// and open-access availability, and enforces structured [`SearchQuery`] filters
+/// and sort order.
+pub fn fuse_and_rank_discovery(hits: Vec<ApiPaper>, request: &SearchQuery) -> Vec<FusedSearchHit> {
+    if hits.is_empty() || request.query.trim().is_empty() {
+        return Vec::new();
+    }
+    let ranked_hits = attach_source_ranks(hits);
+    fuse_and_rank_discovery_ranked(ranked_hits, request)
+}
+
+fn fuse_and_rank_discovery_ranked(
+    ranked_hits: Vec<RankedHit>,
+    request: &SearchQuery,
+) -> Vec<FusedSearchHit> {
+    if ranked_hits.is_empty() || request.query.trim().is_empty() {
+        return Vec::new();
+    }
+    let groups = group_duplicates(ranked_hits);
+    let target_key = title_similarity_key(&request.query);
+
+    let mut fused: Vec<FusedSearchHit> = groups
+        .into_iter()
+        .filter_map(|g| {
+            let paper = merge_api_paper_candidates(&g.papers);
+            if !matches_discovery_filters(&paper, request) {
+                return None;
+            }
+            let sources = unique_sources(&g.source_ranks);
+            let rrf = compute_rrf(&g.source_ranks);
+            let text_rel = discovery_text_relevance(
+                &request.query,
+                &paper.title,
+                paper.abstract_text.as_deref(),
+            );
+            // Drop single-source noise that shares almost no tokens with the query,
+            // while keeping multi-source consensus hits and strong lexical hits.
+            if text_rel < DISCOVERY_MIN_RELEVANCE && sources.len() < 2 {
+                return None;
+            }
+            // Normalize RRF relative to 3 top-ranked sources so consensus across
+            // OpenAlex / S2 / Crossref / arXiv lifts authoritative papers cleanly.
+            let rrf_norm = (rrf / (3.0 / RRF_K)).clamp(0.0, 1.0);
+            let citation_norm = paper
+                .citation_count
+                .filter(|&c| c > 0)
+                .map(|c| ((c as f64 + 1.0).log10() / 6.0).clamp(0.0, 1.0))
+                .unwrap_or(0.0);
+            let priority_norm = source_priority(paper.source) as f64 / 100.0;
+            let oa_bonus = if is_paper_open_access(&paper) {
+                0.04
+            } else {
+                0.0
+            };
+            let score = text_rel * 0.55
+                + rrf_norm * 0.23
+                + citation_norm * 0.12
+                + priority_norm * 0.06
+                + oa_bonus;
+            Some(FusedSearchHit {
+                paper,
+                sources,
+                score,
+            })
+        })
+        .collect();
+
+    fused.sort_by(|a, b| match request.sort {
+        SearchSort::Relevance => {
+            let exact_a = title_similarity_key(&a.paper.title) == target_key;
+            let exact_b = title_similarity_key(&b.paper.title) == target_key;
+            exact_a
+                .cmp(&exact_b)
+                .reverse()
+                .then_with(|| a.score.total_cmp(&b.score).reverse())
+                .then_with(|| {
+                    a.paper
+                        .citation_count
+                        .cmp(&b.paper.citation_count)
+                        .reverse()
+                })
+                .then_with(|| a.paper.year.cmp(&b.paper.year).reverse())
+        }
+        SearchSort::Citations => a
+            .paper
+            .citation_count
+            .unwrap_or(-1)
+            .cmp(&b.paper.citation_count.unwrap_or(-1))
+            .reverse()
+            .then_with(|| a.score.total_cmp(&b.score).reverse())
+            .then_with(|| a.paper.year.cmp(&b.paper.year).reverse()),
+        SearchSort::Date => publication_sort_key(&b.paper)
+            .cmp(&publication_sort_key(&a.paper))
+            .then_with(|| a.score.total_cmp(&b.score).reverse())
+            .then_with(|| {
+                a.paper
+                    .citation_count
+                    .cmp(&b.paper.citation_count)
+                    .reverse()
+            }),
+    });
+
+    fused.truncate(request.limit.max(1));
+    fused
+}
+
+fn is_paper_open_access(paper: &ApiPaper) -> bool {
+    paper.urls.pdf.is_some() || paper.identifiers.arxiv_id.is_some()
+}
+
+fn publication_sort_key(paper: &ApiPaper) -> String {
+    if let Some(date) = paper
+        .date
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        date.to_string()
+    } else if let Some(year) = paper.year {
+        format!("{year:04}")
+    } else {
+        String::new()
+    }
+}
+
+fn matches_discovery_filters(paper: &ApiPaper, request: &SearchQuery) -> bool {
+    if !request.year.matches(paper.year) {
+        return false;
+    }
+    if request.open_access && !is_paper_open_access(paper) {
+        return false;
+    }
+    if let Some(min_cites) = request.min_citations.filter(|&c| c > 0) {
+        if paper.citation_count.is_none_or(|c| c < min_cites as i64) {
+            return false;
+        }
+    }
+    if let Some(venue_filter) = request
+        .venue
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        let needle = title_similarity_key(venue_filter);
+        let venue_ok = paper
+            .venue
+            .as_deref()
+            .is_some_and(|v| title_similarity_key(v).contains(&needle))
+            || paper
+                .publisher
+                .as_deref()
+                .is_some_and(|p| title_similarity_key(p).contains(&needle));
+        if !venue_ok {
+            return false;
+        }
+    }
+    if let Some(author_filter) = request
+        .author
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        let needle = title_similarity_key(author_filter);
+        let tokens: Vec<&str> = needle.split_whitespace().collect();
+        let author_ok = paper.authors.iter().any(|author| {
+            let hay = title_similarity_key(author);
+            tokens.iter().all(|t| hay.contains(t))
+        });
+        if !author_ok {
+            return false;
+        }
+    }
+    true
+}
+
+fn attach_source_ranks(hits: Vec<ApiPaper>) -> Vec<RankedHit> {
+    let mut per_source_counts: HashMap<&'static str, usize> = HashMap::new();
+    hits.into_iter()
+        .map(|paper| {
+            let source = paper.source;
+            let rank = *per_source_counts.get(source).unwrap_or(&0);
+            per_source_counts.insert(source, rank + 1);
+            RankedHit {
+                paper,
+                source_name: source,
+                source_rank: rank,
+            }
+        })
+        .collect()
+}
+
+/// Deduplicated RRF across unique sources (taking each source's best rank so
+/// S2 match + S2 search never double-count the same provider).
+fn compute_rrf(source_ranks: &[(&'static str, usize)]) -> f64 {
+    let mut best_by_source: HashMap<&'static str, usize> = HashMap::new();
+    for &(source, rank) in source_ranks {
+        best_by_source
+            .entry(source)
+            .and_modify(|prev| {
+                if rank < *prev {
+                    *prev = rank;
+                }
+            })
+            .or_insert(rank);
+    }
+    best_by_source
+        .values()
+        .map(|&rank| 1.0 / (RRF_K + rank as f64))
+        .sum()
+}
+
+fn unique_sources(source_ranks: &[(&'static str, usize)]) -> Vec<&'static str> {
+    let mut sources: Vec<&'static str> = Vec::new();
+    for &(source, _) in source_ranks {
+        if !sources.contains(&source) {
+            sources.push(source);
+        }
+    }
+    sources.sort_by_key(|name| std::cmp::Reverse(source_priority(name)));
+    sources
 }
 
 fn source_priority(name: &str) -> i32 {
@@ -480,6 +769,8 @@ fn shared_isbn_same_title(a: &ApiPaper, b: &ApiPaper) -> bool {
 struct MergedCandidate {
     paper: ApiPaper,
     rrf: f64,
+    #[allow(dead_code)]
+    sources: Vec<&'static str>,
 }
 
 struct ScoredCandidate {
@@ -491,7 +782,7 @@ struct ScoredCandidate {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::features::scholar_api::{PaperIdentifiers, PaperUrls};
+    use crate::features::scholar_api::{PaperIdentifiers, PaperUrls, YearRange};
 
     fn paper(
         source: &'static str,
@@ -529,9 +820,14 @@ mod tests {
         assert_eq!(scholarly[2].name(), "openalex");
 
         let open_access = SourceScope::OpenAccess.sources();
-        assert_eq!(open_access.len(), 2);
-        assert_eq!(open_access[0].name(), "arxiv");
-        assert_eq!(open_access[1].name(), "s2");
+        assert_eq!(
+            open_access.iter().map(|s| s.name()).collect::<Vec<_>>(),
+            vec!["openalex", "arxiv", "s2", "alphaxiv"]
+        );
+
+        let openalex = SourceScope::OpenAlex.sources();
+        assert_eq!(openalex.len(), 1);
+        assert_eq!(openalex[0].name(), "openalex");
     }
 
     #[test]
@@ -578,6 +874,96 @@ mod tests {
         )];
         let ranked = fuse_and_rank_candidates(hits, "attention is all you need", 5);
         assert!(ranked.is_empty());
+    }
+
+    #[test]
+    fn discovery_keeps_topic_hits_tracks_sources_and_applies_filters_and_sort() {
+        let mut p1 = paper(
+            "openalex",
+            "Scaling LLM Test-Time Compute Optimally can be More Effective than Scaling Model Parameters",
+            &["Charlie Snell", "Jaehoon Lee"],
+            Some(2024),
+            PaperIdentifiers {
+                arxiv_id: Some("2408.03314".into()),
+                ..Default::default()
+            },
+        );
+        p1.citation_count = Some(600);
+        p1.venue = Some("ICLR".into());
+        p1.urls.pdf = Some("https://arxiv.org/pdf/2408.03314".into());
+
+        let mut p1_s2 = p1.clone();
+        p1_s2.source = "s2";
+        p1_s2.citation_count = Some(650);
+
+        let mut p2 = paper(
+            "openalex",
+            "Test-Time Scaling for Complex Reasoning in 2025",
+            &["Alice Wang"],
+            Some(2025),
+            PaperIdentifiers {
+                doi: Some("10.1000/tts.2025".into()),
+                ..Default::default()
+            },
+        );
+        p2.citation_count = Some(120);
+        p2.venue = Some("NeurIPS".into());
+
+        let noise = paper(
+            "crossref",
+            "Quantum Chromodynamics on the Lattice",
+            &["Bob"],
+            Some(2024),
+            PaperIdentifiers {
+                doi: Some("10.1000/qcd".into()),
+                ..Default::default()
+            },
+        );
+
+        let req = SearchQuery::new("test-time scaling llm", 10);
+        let hits =
+            fuse_and_rank_discovery(vec![p1.clone(), p1_s2.clone(), p2.clone(), noise], &req);
+        assert_eq!(hits.len(), 2, "topic hits survive while noise is dropped");
+        assert_eq!(
+            hits[0].paper.identifiers.arxiv_id.as_deref(),
+            Some("2408.03314")
+        );
+        assert_eq!(hits[0].sources, vec!["s2", "openalex"]);
+        assert_eq!(hits[0].paper.citation_count, Some(650));
+
+        // Sort by date puts 2025 paper first.
+        let mut by_date = req.clone();
+        by_date.sort = SearchSort::Date;
+        let dated = fuse_and_rank_discovery(vec![p1.clone(), p2.clone()], &by_date);
+        assert_eq!(dated[0].paper.year, Some(2025));
+
+        // OA filter keeps only the arXiv/OA paper.
+        let mut oa_only = req.clone();
+        oa_only.open_access = true;
+        let oa = fuse_and_rank_discovery(vec![p1.clone(), p2.clone()], &oa_only);
+        assert_eq!(oa.len(), 1);
+        assert_eq!(
+            oa[0].paper.identifiers.arxiv_id.as_deref(),
+            Some("2408.03314")
+        );
+
+        // Year + min_citations + venue + author filters.
+        let filtered_req = SearchQuery {
+            query: "test-time scaling".into(),
+            limit: 10,
+            year: YearRange {
+                from: Some(2024),
+                to: Some(2024),
+            },
+            sort: SearchSort::Citations,
+            open_access: false,
+            min_citations: Some(500),
+            venue: Some("ICLR".into()),
+            author: Some("Snell".into()),
+        };
+        let filtered = fuse_and_rank_discovery(vec![p1, p2], &filtered_req);
+        assert_eq!(filtered.len(), 1);
+        assert_eq!(filtered[0].paper.venue.as_deref(), Some("ICLR"));
     }
 
     #[test]

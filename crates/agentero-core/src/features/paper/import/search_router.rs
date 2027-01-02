@@ -14,9 +14,8 @@ use crate::features::catalog::papers;
 use crate::features::scholar_api::identifiers::{
     extract_skill_source, skill_identifier, ResolvedIdentifier, SkillSource,
 };
-use crate::features::scholar_api::search::{
-    fuse_and_rank_candidates, search_papers_by_title, SourceScope,
-};
+use crate::features::scholar_api::search::{search_papers_discovery, FusedSearchHit, SourceScope};
+use crate::features::scholar_api::SearchQuery;
 
 use super::SkippedImport;
 
@@ -47,34 +46,73 @@ pub struct PaperSearchCandidate {
     pub venue: Option<String>,
     pub doi: Option<String>,
     pub arxiv_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pmid: Option<String>,
     pub citation_count: Option<i64>,
     pub url: Option<String>,
-    /// Text handed back to the identifier pipeline (arXiv id preferred over DOI).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pdf_url: Option<String>,
+    #[serde(default)]
+    pub is_open_access: bool,
+    #[serde(rename = "abstract", default, skip_serializing_if = "Option::is_none")]
+    pub abstract_text: Option<String>,
+    /// Text handed back to the identifier pipeline (arXiv id preferred over DOI,
+    /// falling back to PMID or landing/OpenAlex URL so every candidate is importable).
     pub identifier: String,
-    /// Source that produced the candidate, e.g. `"s2"` or `"arxiv"`.
+    /// Primary source that produced the candidate, e.g. `"s2"` or `"openalex"`.
     pub source: &'static str,
+    /// All databases that returned this paper during multi-source fusion.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sources: Vec<String>,
+}
+
+fn candidate_from_paper(
+    p: crate::features::scholar_api::ApiPaper,
+    sources: Vec<String>,
+) -> PaperSearchCandidate {
+    let identifier = p
+        .identifiers
+        .arxiv_id
+        .clone()
+        .or_else(|| p.identifiers.doi.clone())
+        .or_else(|| p.identifiers.pmid.as_deref().map(|id| format!("PMID:{id}")))
+        .or_else(|| p.urls.landing.clone())
+        .unwrap_or_default();
+    let is_open_access = p.urls.pdf.is_some() || p.identifiers.arxiv_id.is_some();
+    let abstract_text = p
+        .abstract_text
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+    PaperSearchCandidate {
+        title: crate::features::paper::util::collapse_ws(&p.title),
+        authors: p.authors,
+        year: p.year,
+        venue: p.venue,
+        doi: p.identifiers.doi,
+        arxiv_id: p.identifiers.arxiv_id,
+        pmid: p.identifiers.pmid,
+        citation_count: p.citation_count,
+        url: p.urls.landing,
+        pdf_url: p.urls.pdf,
+        is_open_access,
+        abstract_text,
+        identifier,
+        source: p.source,
+        sources,
+    }
 }
 
 impl From<crate::features::scholar_api::ApiPaper> for PaperSearchCandidate {
     fn from(p: crate::features::scholar_api::ApiPaper) -> Self {
-        let identifier = p
-            .identifiers
-            .arxiv_id
-            .clone()
-            .or(p.identifiers.doi.clone())
-            .unwrap_or_default();
-        Self {
-            title: p.title,
-            authors: p.authors,
-            year: p.year,
-            venue: p.venue,
-            doi: p.identifiers.doi,
-            arxiv_id: p.identifiers.arxiv_id,
-            citation_count: p.citation_count,
-            url: p.urls.landing,
-            identifier,
-            source: p.source,
-        }
+        let src = p.source.to_string();
+        candidate_from_paper(p, vec![src])
+    }
+}
+
+impl From<FusedSearchHit> for PaperSearchCandidate {
+    fn from(hit: FusedSearchHit) -> Self {
+        let sources = hit.sources.into_iter().map(str::to_string).collect();
+        candidate_from_paper(hit.paper, sources)
     }
 }
 
@@ -86,20 +124,30 @@ pub struct PaperSearchGroup {
     pub candidates: Vec<PaperSearchCandidate>,
 }
 
-/// Search papers by title/keyword. Returns at most `limit` candidates that carry
-/// an arXiv id or DOI.
+/// Search papers by title/keyword. Returns at most `limit` importable candidates.
 ///
-/// Delegates to [`crate::features::scholar_api::search::search_papers_by_title`]
-/// and maps the results into frontend-facing candidates.
+/// Delegates to [`search_papers_with_options`] using default relevance ranking.
 pub async fn search_papers(
     query: &str,
     scope: SourceScope,
     limit: usize,
 ) -> Result<Vec<PaperSearchCandidate>, AppError> {
-    let hits = search_papers_by_title(query, scope, limit).await?;
-    Ok(fuse_and_rank_candidates(hits, query, limit)
+    let request = SearchQuery::new(query, limit);
+    search_papers_with_options(&request, scope).await
+}
+
+/// Structured multi-source literature search supporting topic/keyword queries,
+/// year bounds, citation thresholds, open-access filtering, venue/author filters,
+/// and custom sort order.
+pub async fn search_papers_with_options(
+    request: &SearchQuery,
+    scope: SourceScope,
+) -> Result<Vec<PaperSearchCandidate>, AppError> {
+    let hits = search_papers_discovery(request, scope).await?;
+    Ok(hits
         .into_iter()
         .map(PaperSearchCandidate::from)
+        .filter(|c| !c.identifier.is_empty())
         .collect())
 }
 
@@ -466,6 +514,43 @@ mod tests {
         assert_eq!(c.title, "Attention Is All You Need");
         assert_eq!(c.identifier, "1706.03762");
         assert_eq!(c.source, "arxiv");
+        assert!(c.is_open_access);
+        assert_eq!(c.sources, vec!["arxiv"]);
+
+        // PMID-only biomedical paper gets an importable `PMID:...` identifier.
+        let pmid_paper = ApiPaper {
+            title: "CRISPR Clinical Trial".into(),
+            identifiers: PaperIdentifiers {
+                pmid: Some("38123456".into()),
+                ..Default::default()
+            },
+            source: "pubmed",
+            ..Default::default()
+        };
+        let pmid_cand = PaperSearchCandidate::from(pmid_paper);
+        assert_eq!(pmid_cand.identifier, "PMID:38123456");
+        assert_eq!(pmid_cand.pmid.as_deref(), Some("38123456"));
+
+        // OpenAlex work without DOI/arXiv/PMID still falls back to OpenAlex URL.
+        let oa_paper = ApiPaper {
+            title: "Workshop Report".into(),
+            urls: PaperUrls {
+                landing: Some("https://openalex.org/W4200000001".into()),
+                pdf: Some("https://repo.example.org/paper.pdf".into()),
+                html: None,
+            },
+            abstract_text: Some("Short abstract.".into()),
+            source: "openalex",
+            ..Default::default()
+        };
+        let oa_cand = PaperSearchCandidate::from(oa_paper);
+        assert_eq!(oa_cand.identifier, "https://openalex.org/W4200000001");
+        assert_eq!(
+            oa_cand.pdf_url.as_deref(),
+            Some("https://repo.example.org/paper.pdf")
+        );
+        assert_eq!(oa_cand.abstract_text.as_deref(), Some("Short abstract."));
+        assert!(oa_cand.is_open_access);
     }
 
     #[test]

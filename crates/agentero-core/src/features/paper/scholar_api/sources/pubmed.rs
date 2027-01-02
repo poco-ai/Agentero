@@ -10,7 +10,8 @@ use crate::features::paper::util::collapse_ws;
 use crate::features::scholar_api::client;
 use crate::features::scholar_api::traits::AcademicApi;
 use crate::features::scholar_api::{
-    ApiCapability, ApiError, ApiPaper, ApiQuery, PaperIdentifiers, PaperUrls,
+    ApiCapability, ApiError, ApiPaper, ApiQuery, PaperIdentifiers, PaperUrls, SearchQuery,
+    SearchSort,
 };
 
 const SOURCE: &str = "pubmed";
@@ -59,6 +60,60 @@ impl AcademicApi for PubMedApi {
             _ => Err(ApiError::UnsupportedQuery(query.clone())),
         }
     }
+
+    async fn search(&self, request: &SearchQuery) -> Result<Vec<ApiPaper>, ApiError> {
+        search_with_options(request).await
+    }
+}
+
+async fn search_with_options(request: &SearchQuery) -> Result<Vec<ApiPaper>, ApiError> {
+    let limit = request.per_source_limit().clamp(5, 50);
+    let mut term = request.query.trim().to_string();
+    if let Some(author) = request
+        .author
+        .as_deref()
+        .map(str::trim)
+        .filter(|a| !a.is_empty())
+    {
+        term.push_str(&format!(" AND {author}[Author]"));
+    }
+    if let Some(venue) = request
+        .venue
+        .as_deref()
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+    {
+        term.push_str(&format!(" AND \"{venue}\"[Journal]"));
+    }
+    let mut search_url = format!(
+        "{EUTILS_BASE}/esearch.fcgi?db=pubmed&term={}&retmax={limit}&retmode=json&email={EMAIL}&tool={TOOL}{}",
+        urlencoding::encode(&term),
+        env_api_key_suffix()
+    );
+    if !request.year.is_empty() {
+        let min = request.year.from.unwrap_or(1800);
+        let max = request.year.to.unwrap_or(2100);
+        search_url.push_str(&format!("&datetype=pdat&mindate={min}&maxdate={max}"));
+    }
+    if request.sort == SearchSort::Date {
+        search_url.push_str("&sort=pub+date");
+    }
+    let search_value = client::get_json(&search_url).await?;
+    let pmids: Vec<String> = search_value
+        .pointer("/esearchresult/idlist")
+        .and_then(|v| v.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|v| v.as_str().map(String::from))
+                .collect()
+        })
+        .unwrap_or_default();
+
+    if pmids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let batch: Vec<_> = pmids.into_iter().take(limit).collect();
+    fetch_by_pmids(&batch).await
 }
 
 async fn search_by_title(title: &str, limit: usize) -> Result<Vec<ApiPaper>, ApiError> {

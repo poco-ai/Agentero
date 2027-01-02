@@ -41,9 +41,10 @@ const RATE_LIMIT_COOLDOWN: Duration = Duration::from_secs(2);
 const MAX_PASSES: usize = 2;
 
 /// Sequential-priority fallback chain per resolver kind. First success wins.
-const ARXIV_CHAIN: &[&'static dyn AcademicApi] = &[&ArxivApi, &SemanticScholarApi, &AlphaxivApi];
+const ARXIV_CHAIN: &[&'static dyn AcademicApi] =
+    &[&ArxivApi, &SemanticScholarApi, &OpenAlexApi, &AlphaxivApi];
 const DOI_CHAIN: &[&'static dyn AcademicApi] = &[&CrossrefApi, &SemanticScholarApi, &OpenAlexApi];
-const PMID_CHAIN: &[&'static dyn AcademicApi] = &[&PubMedApi];
+const PMID_CHAIN: &[&'static dyn AcademicApi] = &[&PubMedApi, &OpenAlexApi];
 
 fn chain_for_kind(kind: &str) -> Option<&'static [&'static dyn AcademicApi]> {
     match kind {
@@ -203,6 +204,16 @@ pub async fn fetch_direct_fallback(
     if t.is_empty() {
         return None;
     }
+    if let Some(work_id) =
+        crate::features::scholar_api::sources::openalex::extract_openalex_work_id(t)
+    {
+        return Some(
+            OpenAlexApi
+                .fetch_by_openalex_id(&work_id)
+                .await
+                .map_err(AppError::from),
+        );
+    }
     for resolver in resolver::resolvers() {
         let Some(ResolvedIdentifier { kind, value, .. }) = resolver.extract(t) else {
             continue;
@@ -230,9 +241,12 @@ mod tests {
     #[test]
     fn fallback_chains_match_resolver_kinds() {
         let names = |c: &[&'static dyn AcademicApi]| c.iter().map(|s| s.name()).collect::<Vec<_>>();
-        assert_eq!(names(ARXIV_CHAIN), vec!["arxiv", "s2", "alphaxiv"]);
+        assert_eq!(
+            names(ARXIV_CHAIN),
+            vec!["arxiv", "s2", "openalex", "alphaxiv"]
+        );
         assert_eq!(names(DOI_CHAIN), vec!["crossref", "s2", "openalex"]);
-        assert_eq!(names(PMID_CHAIN), vec!["pubmed"]);
+        assert_eq!(names(PMID_CHAIN), vec!["pubmed", "openalex"]);
         for kind in [ARXIV, DOI, PMID] {
             assert!(chain_for_kind(kind).is_some(), "{kind} needs a chain");
         }

@@ -48,6 +48,148 @@ impl ApiQuery {
     }
 }
 
+/// Ordering applied to multi-source literature discovery queries.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SearchSort {
+    /// Blend query relevance, multi-source consensus (RRF), and impact.
+    #[default]
+    Relevance,
+    /// Order by citation count descending (with relevance as tie-breaker).
+    Citations,
+    /// Order by publication date/year descending (newest first).
+    Date,
+}
+
+impl SearchSort {
+    pub fn parse(raw: &str) -> Result<Self, String> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "" | "relevance" => Ok(Self::Relevance),
+            "citations" | "cited" | "cited_by_count" => Ok(Self::Citations),
+            "date" | "recent" | "newest" | "year" => Ok(Self::Date),
+            other => Err(format!(
+                "unknown sort: {other} (expected relevance, citations, or date)"
+            )),
+        }
+    }
+}
+
+/// Inclusive publication-year filter parsed from `YYYY`, `YYYY-YYYY`, `YYYY-`,
+/// or `-YYYY`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct YearRange {
+    pub from: Option<i32>,
+    pub to: Option<i32>,
+}
+
+impl YearRange {
+    pub fn is_empty(&self) -> bool {
+        self.from.is_none() && self.to.is_none()
+    }
+
+    pub fn parse(raw: &str) -> Result<Self, String> {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+            return Ok(Self::default());
+        }
+        let parse_year = |s: &str| -> Result<i32, String> {
+            let y: i32 = s
+                .trim()
+                .parse()
+                .map_err(|_| format!("invalid year '{s}' (expected 4-digit year)"))?;
+            if !(1800..=2100).contains(&y) {
+                return Err(format!("year {y} out of supported range 1800..=2100"));
+            }
+            Ok(y)
+        };
+        if let Some((left, right)) = trimmed.split_once('-') {
+            let from = (!left.trim().is_empty())
+                .then(|| parse_year(left))
+                .transpose()?;
+            let to = (!right.trim().is_empty())
+                .then(|| parse_year(right))
+                .transpose()?;
+            if from.is_none() && to.is_none() {
+                return Err("year filter cannot be bare '-'".to_string());
+            }
+            if let (Some(f), Some(t)) = (from, to) {
+                if f > t {
+                    return Err(format!("invalid year range: start {f} is after end {t}"));
+                }
+            }
+            Ok(Self { from, to })
+        } else {
+            let y = parse_year(trimmed)?;
+            Ok(Self {
+                from: Some(y),
+                to: Some(y),
+            })
+        }
+    }
+
+    /// True when `year` satisfies the bounds. When a bound is active, papers
+    /// with no known publication year are excluded.
+    pub fn matches(&self, year: Option<i32>) -> bool {
+        if self.is_empty() {
+            return true;
+        }
+        let Some(y) = year else {
+            return false;
+        };
+        if let Some(from) = self.from {
+            if y < from {
+                return false;
+            }
+        }
+        if let Some(to) = self.to {
+            if y > to {
+                return false;
+            }
+        }
+        true
+    }
+}
+
+/// Structured query options for literature discovery (`paper search` and
+/// `scholar_api::search`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SearchQuery {
+    pub query: String,
+    pub limit: usize,
+    pub year: YearRange,
+    pub sort: SearchSort,
+    pub open_access: bool,
+    pub min_citations: Option<u64>,
+    pub venue: Option<String>,
+    pub author: Option<String>,
+}
+
+impl SearchQuery {
+    pub fn new(query: impl Into<String>, limit: usize) -> Self {
+        Self {
+            query: query.into(),
+            limit: limit.clamp(1, 50),
+            ..Self::default()
+        }
+    }
+
+    /// Normalized per-source fetch limit (bounded to 5..=50 so multi-source
+    /// fusion has enough candidates to deduplicate and filter cleanly).
+    pub fn per_source_limit(&self) -> usize {
+        let base = self.limit.max(5);
+        if !self.year.is_empty()
+            || self.open_access
+            || self.min_citations.is_some()
+            || self.venue.is_some()
+            || self.author.is_some()
+        {
+            base.saturating_mul(2).clamp(10, 50)
+        } else {
+            base.clamp(10, 50)
+        }
+    }
+}
+
 /// External identifiers returned or consumed by academic sources.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -218,4 +360,50 @@ pub struct VenueMetrics {
     pub ranks: Vec<VenueRank>,
     pub source: &'static str,
     pub source_detail: Option<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_year_ranges_and_matches_bounds() {
+        let single = YearRange::parse("2024").unwrap();
+        assert!(single.matches(Some(2024)));
+        assert!(!single.matches(Some(2023)));
+        assert!(!single.matches(None));
+
+        let span = YearRange::parse("2022-2025").unwrap();
+        assert!(span.matches(Some(2022)));
+        assert!(span.matches(Some(2025)));
+        assert!(!span.matches(Some(2021)));
+        assert!(!span.matches(Some(2026)));
+
+        let open_end = YearRange::parse("2024-").unwrap();
+        assert!(open_end.matches(Some(2026)));
+        assert!(!open_end.matches(Some(2023)));
+
+        let open_start = YearRange::parse("-2020").unwrap();
+        assert!(open_start.matches(Some(2019)));
+        assert!(!open_start.matches(Some(2021)));
+
+        assert!(YearRange::parse("2025-2020").is_err());
+        assert!(YearRange::parse("-").is_err());
+        assert!(YearRange::parse("abc").is_err());
+    }
+
+    #[test]
+    fn parses_search_sort_variants() {
+        assert_eq!(SearchSort::parse("").unwrap(), SearchSort::Relevance);
+        assert_eq!(
+            SearchSort::parse("relevance").unwrap(),
+            SearchSort::Relevance
+        );
+        assert_eq!(
+            SearchSort::parse("citations").unwrap(),
+            SearchSort::Citations
+        );
+        assert_eq!(SearchSort::parse("date").unwrap(), SearchSort::Date);
+        assert!(SearchSort::parse("popularity").is_err());
+    }
 }

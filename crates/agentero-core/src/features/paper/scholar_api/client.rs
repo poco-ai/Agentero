@@ -185,9 +185,11 @@ pub const USER_AGENT: &str = concat!(
     " (+https://github.com/poco-ai/agentero; mailto:agentero@users.noreply.github.com)"
 );
 
-/// Global concurrency limit across all `scholar_api` HTTP calls. Keeps polite
-/// pools happy (Semantic Scholar free tier, arXiv Atom, Crossref).
-const GLOBAL_CONCURRENCY: usize = 4;
+/// Global concurrency limit across all `scholar_api` HTTP calls. High enough
+/// that all 6 distinct discovery sources run concurrently without queueing
+/// behind a slow host, while per-host pacers/semaphores keep Crossref and
+/// arXiv within their polite-pool limits.
+const GLOBAL_CONCURRENCY: usize = 8;
 
 /// Semantic Scholar API host that `auth_headers` gates on.
 const S2_API_HOST_PREFIX: &str = "https://api.semanticscholar.org/";

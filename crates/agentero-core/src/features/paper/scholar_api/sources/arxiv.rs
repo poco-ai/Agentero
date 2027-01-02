@@ -8,7 +8,8 @@ use crate::features::scholar_api::client;
 use crate::features::scholar_api::identifiers::strip_arxiv_version;
 use crate::features::scholar_api::traits::AcademicApi;
 use crate::features::scholar_api::{
-    ApiCapability, ApiError, ApiPaper, ApiQuery, PaperIdentifiers, PaperUrls,
+    ApiCapability, ApiError, ApiPaper, ApiQuery, PaperIdentifiers, PaperUrls, SearchQuery,
+    SearchSort,
 };
 
 const SOURCE: &str = "arxiv";
@@ -67,6 +68,62 @@ impl AcademicApi for ArxivApi {
             _ => Err(ApiError::UnsupportedQuery(query.clone())),
         }
     }
+
+    async fn search(&self, request: &SearchQuery) -> Result<Vec<ApiPaper>, ApiError> {
+        let limit = request.per_source_limit().clamp(5, 50);
+        let search_expr = build_arxiv_discovery_query(request);
+        if search_expr.is_empty() {
+            return Ok(Vec::new());
+        }
+        let sort_by = match request.sort {
+            SearchSort::Date => "submittedDate&sortOrder=descending",
+            SearchSort::Relevance | SearchSort::Citations => "relevance",
+        };
+        let url = format!(
+            "{API_BASE}?search_query={}&start=0&max_results={limit}&sortBy={sort_by}",
+            urlencoding::encode(&search_expr)
+        );
+        let xml = client::get_text(&url).await?;
+        Ok(parse_entries(&xml, limit))
+    }
+}
+
+/// Build an arXiv Atom keyword query using term conjunction (`all:t1 AND all:t2`)
+/// instead of literal exact-title quoting so topic queries actually match.
+fn build_arxiv_discovery_query(request: &SearchQuery) -> String {
+    let tokens = crate::features::scholar_api::scoring::query_tokens(&request.query);
+    let mut clauses: Vec<String> = if tokens.is_empty() {
+        Vec::new()
+    } else if tokens.len() <= 6 {
+        tokens.iter().map(|t| format!("all:{t}")).collect()
+    } else {
+        // Long pasted titles work better when truncated to the first 6 content
+        // terms so arXiv's Atom parser does not reject overly deep boolean trees.
+        tokens.iter().take(6).map(|t| format!("all:{t}")).collect()
+    };
+    if let Some(author) = request
+        .author
+        .as_deref()
+        .map(str::trim)
+        .filter(|a| !a.is_empty())
+    {
+        let clean = author.replace('"', " ");
+        clauses.push(format!("au:\"{}\"", clean.trim()));
+    }
+    if !request.year.is_empty() {
+        let start = request
+            .year
+            .from
+            .map(|y| format!("{y}01010000"))
+            .unwrap_or_else(|| "199101010000".to_string());
+        let end = request
+            .year
+            .to
+            .map(|y| format!("{y}12312359"))
+            .unwrap_or_else(|| "209912312359".to_string());
+        clauses.push(format!("submittedDate:[{start} TO {end}]"));
+    }
+    clauses.join(" AND ")
 }
 
 async fn fetch_by_id(id: &str) -> Result<ApiPaper, ApiError> {
