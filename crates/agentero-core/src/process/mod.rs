@@ -9,8 +9,8 @@ mod unix_group;
 mod windows_job;
 
 pub use discover::{
-    command_candidates_in_paths, path_entries, probe_command, resolve_command,
-    resolve_command_in_paths,
+    command_candidates_in_paths, path_entries, path_overlay_entries, prepend_path_overlay,
+    probe_command, remove_path_overlay, resolve_command, resolve_command_in_paths,
 };
 pub use lines::{ByteLineDecoder, LossyLines};
 pub use spec::{

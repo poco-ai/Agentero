@@ -6,11 +6,12 @@
 //! registry (the process env is the merged system+user PATH, so editing it
 //! would duplicate or expand entries), preserving the existing value type
 //! (`REG_EXPAND_SZ` / `REG_SZ`). After writing we broadcast `WM_SETTINGCHANGE`
-//! so the shell refreshes, and refresh the in-process PATH so agents spawned by
-//! the already-running app find the CLI immediately.
+//! so the shell refreshes, and records the directory in the in-memory PATH
+//! overlay (`agentero_core::process::discover`) so agents spawned by the
+//! already-running app find the CLI immediately without mutating process `PATH`.
 
 use agentero_core::error::AppError;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use winreg::enums::RegType;
 use winreg::enums::{HKEY_CURRENT_USER, KEY_READ, KEY_WRITE, REG_EXPAND_SZ};
 use winreg::{RegKey, RegValue};
@@ -168,33 +169,15 @@ fn broadcast_environment_change() {
     }
 }
 
-/// Refresh the current process PATH so agents spawned by this running app find
-/// the CLI right away (registry edits only affect new processes after a restart).
+/// Record `dir` in the in-memory PATH overlay so agents and probes run by
+/// this running app find the CLI right away without mutating process-global
+/// `PATH` from a multithreaded runtime.
 fn prepend_in_process_path(dir: &str) {
-    let Some(current) = std::env::var_os("PATH") else {
-        // SAFETY: single-threaded install moment; the running app needs the new
-        // entry for the agent spawns in this session.
-        unsafe { std::env::set_var("PATH", dir) };
-        return;
-    };
-    let current = current.to_string_lossy().into_owned();
-    if current.split(';').any(|p| p.eq_ignore_ascii_case(dir)) {
-        return;
-    }
-    unsafe { std::env::set_var("PATH", format!("{dir};{current}")) };
+    agentero_core::process::prepend_path_overlay(PathBuf::from(dir));
 }
 
 fn remove_in_process_path(dir: &str) {
-    let Some(current) = std::env::var_os("PATH") else {
-        return;
-    };
-    let next = current
-        .to_string_lossy()
-        .split(';')
-        .filter(|p| !p.eq_ignore_ascii_case(dir))
-        .collect::<Vec<_>>()
-        .join(";");
-    unsafe { std::env::set_var("PATH", next) };
+    agentero_core::process::remove_path_overlay(Path::new(dir));
 }
 
 #[cfg(test)]

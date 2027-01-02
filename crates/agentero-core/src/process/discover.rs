@@ -86,17 +86,77 @@ fn version_key(name: &str) -> Vec<u64> {
         .collect()
 }
 
+/// In-memory PATH additions registered at runtime (for example, after the
+/// Windows installer adds the CLI shim dir to `HKCU\Environment\Path`).
+/// Avoids mutating the process-global `PATH` environment variable in a live
+/// multithreaded app (UB on POSIX and racy with concurrent child spawns).
+static PATH_OVERLAY: OnceLock<Mutex<Vec<PathBuf>>> = OnceLock::new();
+
+fn path_overlay_lock() -> &'static Mutex<Vec<PathBuf>> {
+    PATH_OVERLAY.get_or_init(|| Mutex::new(Vec::new()))
+}
+
+fn path_entry_eq(a: &Path, b: &Path) -> bool {
+    #[cfg(windows)]
+    {
+        a.to_string_lossy()
+            .trim_end_matches(['\\', '/'])
+            .eq_ignore_ascii_case(b.to_string_lossy().trim_end_matches(['\\', '/']))
+    }
+    #[cfg(not(windows))]
+    {
+        a == b
+    }
+}
+
+/// Prepend `dir` to the in-memory PATH overlay consulted by [`path_entries`]
+/// and [`resolve_command`]. Safe to call from multithreaded code.
+pub fn prepend_path_overlay(dir: PathBuf) {
+    if dir.as_os_str().is_empty() {
+        return;
+    }
+    let mut overlay = path_overlay_lock()
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
+    overlay.retain(|entry| !path_entry_eq(entry, &dir));
+    overlay.insert(0, dir);
+}
+
+/// Remove `dir` from the in-memory PATH overlay. Returns whether an entry was
+/// removed.
+pub fn remove_path_overlay(dir: &Path) -> bool {
+    let mut overlay = path_overlay_lock()
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
+    let before = overlay.len();
+    overlay.retain(|entry| !path_entry_eq(entry, dir));
+    overlay.len() != before
+}
+
+/// Snapshot the current in-memory PATH overlay in priority order.
+pub fn path_overlay_entries() -> Vec<PathBuf> {
+    path_overlay_lock()
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .clone()
+}
+
 pub fn path_entries() -> Vec<PathBuf> {
-    let mut entries = Vec::new();
+    let mut entries: Vec<PathBuf> = Vec::new();
+    for entry in path_overlay_entries() {
+        if !entries.iter().any(|e| path_entry_eq(e, &entry)) {
+            entries.push(entry);
+        }
+    }
     if let Ok(path) = std::env::var("PATH") {
         for part in std::env::split_paths(&path) {
-            if !part.as_os_str().is_empty() {
+            if !part.as_os_str().is_empty() && !entries.iter().any(|e| path_entry_eq(e, &part)) {
                 entries.push(part);
             }
         }
     }
     for extra in extra_path_dirs() {
-        if !entries.iter().any(|e| e == &extra) {
+        if !entries.iter().any(|e| path_entry_eq(e, &extra)) {
             entries.push(extra);
         }
     }
@@ -190,6 +250,15 @@ pub fn resolve_command(command: &str) -> Option<PathBuf> {
     let path = Path::new(command);
     if path.is_absolute() || command.contains('/') || command.contains('\\') {
         return resolve_command_in_paths(command, &[]);
+    }
+
+    // Consult the runtime PATH overlay first so newly installed CLIs shadow
+    // older PATH entries without mutating process-global `PATH`.
+    let overlay = path_overlay_entries();
+    if !overlay.is_empty() {
+        if let Some(found) = resolve_command_in_paths(command, &overlay) {
+            return Some(found);
+        }
     }
 
     // Prefer `which` with current PATH first.
@@ -531,5 +600,46 @@ mod tests {
             dead,
             "hung login-shell grandchild pid {grandchild} survived timeout"
         );
+    }
+
+    #[test]
+    fn path_overlay_prepends_resolves_and_removes_without_mutating_env_path() {
+        let before_env = std::env::var_os("PATH");
+        let dir = tempfile::tempdir().unwrap();
+        let bin_name = format!("agentero-overlay-probe-{}", uuid::Uuid::new_v4());
+        let exe_name = if cfg!(windows) {
+            format!("{bin_name}.exe")
+        } else {
+            bin_name.clone()
+        };
+        let exe = dir.path().join(&exe_name);
+        if cfg!(windows) {
+            std::fs::write(&exe, b"MZ").unwrap();
+        } else {
+            std::fs::write(&exe, "#!/bin/sh\nexit 0\n").unwrap();
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+            }
+        }
+
+        prepend_path_overlay(dir.path().to_path_buf());
+        // Calling prepend twice must keep the entry once at the front.
+        prepend_path_overlay(dir.path().to_path_buf());
+        let entries = path_entries();
+        assert_eq!(entries.first().map(PathBuf::as_path), Some(dir.path()));
+        assert_eq!(
+            entries
+                .iter()
+                .filter(|p| super::path_entry_eq(p, dir.path()))
+                .count(),
+            1
+        );
+        assert_eq!(resolve_command(&bin_name).as_deref(), Some(exe.as_path()));
+        assert!(remove_path_overlay(dir.path()));
+        assert!(!remove_path_overlay(dir.path()));
+        assert!(resolve_command(&bin_name).is_none());
+        assert_eq!(std::env::var_os("PATH"), before_env);
     }
 }

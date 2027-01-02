@@ -17,7 +17,7 @@ use serde::Serialize;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 use tauri::Manager;
 
@@ -129,43 +129,78 @@ fn canonical(path: &Path) -> Result<PathBuf, AppError> {
         .map_err(|e| AppError::message(format!("cannot resolve {}: {e}", path.display())))
 }
 
-/// Point rtex at the bundled support files and the detected TeX Live bin.
-fn prepare_environment(app: &tauri::AppHandle) {
-    if std::env::var_os("RTEX_TEXDIR").is_none() {
-        let bundled = app
-            .path()
-            .resource_dir()
-            .ok()
-            .map(|dir| dir.join("rtex").join("tex"));
-        // Dev builds do not copy bundle resources; use the checked-in copy so
-        // the same support files are exercised before packaging.
-        let dev = Path::new(env!("CARGO_MANIFEST_DIR"))
+static RTEX_ENV_INIT: OnceLock<()> = OnceLock::new();
+
+/// Candidate directories for bundled `rtex/tex` support files resolved without
+/// a `tauri::AppHandle`, suitable for single-threaded startup before Tokio or
+/// Tauri spawns worker threads.
+fn bundled_texdir_candidates() -> Vec<PathBuf> {
+    let mut candidates = Vec::new();
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(exe_dir) = exe.parent() {
+            // macOS bundle: `<App>.app/Contents/MacOS/<bin>` -> `../Resources/rtex/tex`
+            if let Some(contents) = exe_dir.parent() {
+                candidates.push(contents.join("Resources").join("rtex").join("tex"));
+                // Linux FHS/deb/rpm layouts: `<prefix>/bin/<bin>` -> `../lib/Agentero/rtex/tex`
+                candidates.push(
+                    contents
+                        .join("lib")
+                        .join("Agentero")
+                        .join("rtex")
+                        .join("tex"),
+                );
+                candidates.push(
+                    contents
+                        .join("lib")
+                        .join("agentero")
+                        .join("rtex")
+                        .join("tex"),
+                );
+            }
+            // Windows / flat portable layouts: `<exe_dir>/rtex/tex`
+            candidates.push(exe_dir.join("rtex").join("tex"));
+        }
+    }
+    // Dev builds do not copy bundle resources; use the checked-in copy so
+    // the same support files are exercised before packaging.
+    candidates.push(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("rtex")
-            .join("tex");
-        for candidate in [bundled, Some(dev)].into_iter().flatten() {
-            if candidate.join("rtex-dl.lua").is_file() {
-                std::env::set_var("RTEX_TEXDIR", candidate);
-                break;
+            .join("tex"),
+    );
+    candidates
+}
+
+/// Initialize `RTEX_TEXDIR` and `RTEX_TEXLIVE_BIN` once during single-threaded
+/// startup before Tokio/Tauri spawns threads.
+///
+/// `rtex-core` v0.0.11 reads `RTEX_TEXDIR` / `RTEX_TEXLIVE_BIN` via `std::env`
+/// and has no `SessionConfig` fields for them. It already prepends
+/// `RTEX_TEXLIVE_BIN` onto child `lualatex` commands, and `rtex_kpsewhich`
+/// passes an explicit child `PATH`, so we NEVER mutate process-global `PATH`.
+pub fn init_environment_single_threaded() {
+    RTEX_ENV_INIT.get_or_init(|| {
+        if std::env::var_os("RTEX_TEXDIR").is_none() {
+            for candidate in bundled_texdir_candidates() {
+                if candidate.join("rtex-dl.lua").is_file() {
+                    std::env::set_var("RTEX_TEXDIR", candidate);
+                    break;
+                }
             }
         }
-    }
-    if let Some(lualatex) = crate::features::compile::resolve_engine("lualatex") {
-        if let Some(bin_dir) = lualatex.parent() {
-            std::env::set_var("RTEX_TEXLIVE_BIN", bin_dir);
-            // GUI apps inherit launchd's minimal PATH; kpsewhich/lualatex live
-            // in TeX Live's bin directory, not in it.
-            let inherited = std::env::var_os("PATH").unwrap_or_default();
-            let mut path = std::ffi::OsString::from(bin_dir);
-            path.push(":");
-            path.push(inherited);
-            std::env::set_var("PATH", path);
+        if std::env::var_os("RTEX_TEXLIVE_BIN").is_none() {
+            let bin = crate::features::compile::resolve_engine("lualatex")
+                .and_then(|path| path.parent().map(Path::to_path_buf))
+                .or_else(crate::features::compile::install::managed_rtex_bin_dir);
+            if let Some(bin) = bin {
+                std::env::set_var("RTEX_TEXLIVE_BIN", bin);
+            }
         }
-    }
+    });
 }
 
 #[tauri::command]
-pub fn rtex_status(app: tauri::AppHandle) -> Result<RtexStatus, CommandError> {
-    prepare_environment(&app);
+pub fn rtex_status() -> Result<RtexStatus, CommandError> {
     let lualatex = rtex_core::texlive::find_lualatex();
     let texdir = rtex_core::texlive::find_rtex_texdir();
     let mut error = None;
@@ -190,7 +225,6 @@ pub async fn rtex_start(
     vault_path: String,
     fresh: bool,
 ) -> Result<RtexStartResult, CommandError> {
-    prepare_environment(&app);
     let state = app.state::<RtexSessions>();
 
     let tex_path = PathBuf::from(tex_path);
@@ -516,6 +550,18 @@ pub async fn rtex_read_tex_file(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rtex_startup_init_and_status_never_mutate_process_path() {
+        let before_path = std::env::var_os("PATH");
+        init_environment_single_threaded();
+        let _ = rtex_status();
+        assert_eq!(
+            std::env::var_os("PATH"),
+            before_path,
+            "rtex must never mutate process-global PATH"
+        );
+    }
 
     /// Manual smoke test: needs a real LuaLaTeX install and rtex's support
     /// files. Run with `cargo test -p agentero --features desktop rtex_live_smoke -- --ignored`.

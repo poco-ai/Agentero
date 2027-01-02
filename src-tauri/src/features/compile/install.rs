@@ -93,16 +93,31 @@ fn manual_install_command(proxy: Option<&str>) -> Option<String> {
     }
 }
 
-fn managed_tinytex_bin_dir() -> Option<PathBuf> {
-    let bin_root = managed_tinytex_dir().join("bin");
-    let entries = fs::read_dir(bin_root).ok()?;
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.is_dir() && path.join("latexmk").is_file() {
-            return Some(path);
-        }
+fn tinytex_relative_bin_dir(root: &Path, tool: &str) -> Option<PathBuf> {
+    fs::read_dir(root.join("bin"))
+        .ok()?
+        .flatten()
+        .map(|entry| Path::new("bin").join(entry.file_name()))
+        .find(|dir| root.join(dir).join(tool).is_file())
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+const RTEX_BIN: &str = "rtex-bin";
+
+/// rtex reads this path from the environment even when TinyTeX is installed
+/// later in the same session. The archive determines the actual bin/<arch>.
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub(crate) fn managed_rtex_bin_dir() -> Option<PathBuf> {
+    tinytex_asset_name().map(|_| managed_tinytex_dir().join(RTEX_BIN))
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+fn stage_rtex_bin(root: &Path) -> Result<(), AppError> {
+    if let Some(bin) = tinytex_relative_bin_dir(root, "lualatex") {
+        // A relative link moves with the staged runtime, including on rollback.
+        std::os::unix::fs::symlink(bin, root.join(RTEX_BIN))?;
     }
-    None
+    Ok(())
 }
 
 fn install_lock() -> &'static tokio::sync::Mutex<()> {
@@ -382,7 +397,7 @@ pub async fn latex_install_info() -> Result<LatexInstallInfo, CommandError> {
     let proxy_url = http::effective_proxy_url();
     Ok(LatexInstallInfo {
         can_install: tinytex_asset_name().is_some(),
-        installed_managed: managed_tinytex_bin_dir().is_some(),
+        installed_managed: tinytex_relative_bin_dir(&managed_tinytex_dir(), "latexmk").is_some(),
         install_dir: managed_tinytex_dir().to_string_lossy().into_owned(),
         download_url: tinytex_download_url(),
         manual_command: manual_install_command(proxy_url.as_deref()),
@@ -486,6 +501,8 @@ async fn install_managed_runtime(
         Ok(path) => path,
         Err(err) => return Err(err.into()),
     };
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    stage_rtex_bin(&extracted_root)?;
 
     let dest = managed_tinytex_dir();
     // Commit the staged runtime atomically, without interrupting rollback.

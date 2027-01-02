@@ -59,6 +59,8 @@ fn disable_press_and_hold() {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    crate::features::rtex::init_environment_single_threaded();
     #[cfg(target_os = "macos")]
     disable_press_and_hold();
     // Both ring and aws-lc-rs backends exist in the dependency tree; rustls
