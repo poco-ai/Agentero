@@ -6,17 +6,19 @@
  * One hook because all three arrays share a single IO lifecycle: one `list*`
  * fan-out on open, one Vault-watcher subscription, and one publish path to the
  * annotations panel. Listing re-reads every mark file over IPC, so the
- * refresh must stay event-driven (never a timer), is coalesced over a 200 ms
- * burst (one Agent turn rewrites several files), skips echoes of this app's
- * own marks/ writes, and is fingerprint-guarded: `list*` always returns fresh
- * array identity, and committing an unchanged array re-renders the whole
- * viewer, which makes the pages visibly twitch.
+ * refresh stays strictly event-driven (never a timer or `window.focus` poll),
+ * is coalesced over a 200 ms burst (one Agent turn rewrites several files),
+ * skips echoes of local writes, and compares disk snapshots without
+ * serializing visual traces.
+ * `list*` always returns fresh array identity, and committing an unchanged
+ * array re-renders the whole viewer, which makes the pages visibly twitch.
  *
  * Only pure state updaters live here. Anything that writes a mark to disk as
  * part of an ask / translate / visual workflow stays with that workflow, so the
  * setters and mirror refs are returned for those clusters to use.
  */
 
+import { replaceEqualDeep } from "@tanstack/query-core";
 import {
 	type Dispatch,
 	type RefObject,
@@ -41,6 +43,12 @@ import {
 	subscribeLocalMarkWrites,
 } from "@/lib/pdf/selection/marks-io";
 import { listPdfTranslates } from "@/lib/pdf/translate";
+import type { PdfTranslateRecord } from "@/lib/pdf/translate/types";
+import { listenVaultFileChangedGated } from "@/lib/vault/file-change-gate";
+import { normalizePathKey } from "@/lib/vault/path";
+
+/** One Agent turn can rewrite several mark files; coalesce the burst. */
+const MARKS_REFRESH_BURST_MS = 200;
 
 /**
  * Disk refresh replaces the trace list. A click-crop is held in memory until
@@ -60,13 +68,6 @@ export function keepUnsavedVisualDrafts(
 	);
 	return pending.length === 0 ? incoming : [...pending, ...incoming];
 }
-
-import type { PdfTranslateRecord } from "@/lib/pdf/translate/types";
-import { listenVaultFileChangedGated } from "@/lib/vault/file-change-gate";
-import { normalizePathKey } from "@/lib/vault/path";
-
-/** One Agent turn can rewrite several mark files; coalesce the burst. */
-const MARKS_REFRESH_BURST_MS = 200;
 
 /** Unsubmitted conversations only exist in memory. */
 function mergeAskRefresh(
@@ -98,6 +99,12 @@ export function mergeTranslateRefresh(
 		...incoming.filter((record) => !protectedNow.has(record.id)),
 	];
 }
+
+type DiskMarks = {
+	asks: PdfAskThread[];
+	traces: PdfVisualSessionTrace[];
+	translates: PdfTranslateRecord[];
+};
 
 export type UsePdfMarksIoOptions = {
 	/** Sidecar root for `marks/` (null for loose PDFs — nothing is persisted). */
@@ -149,7 +156,13 @@ export function usePdfMarksIo({
 	translatesRef.current = translates;
 	const visualTracesRef = useRef(visualTraces);
 	visualTracesRef.current = visualTraces;
-	const marksLoadedRef = useRef(false);
+	const loadedPaperRef = useRef<string | null>(null);
+	const wasActiveRef = useRef(isActive);
+	const lastDiskMarks = useRef<DiskMarks>({
+		asks: [],
+		traces: [],
+		translates: [],
+	});
 
 	const upsertThread = useCallback((thread: PdfAskThread) => {
 		setThreads((prev) => {
@@ -193,10 +206,12 @@ export function usePdfMarksIo({
 		});
 	}, []);
 
-	// Load persisted ask threads + translate records + agent-trace marks once.
+	// Load persisted ask threads + translate records + agent-trace marks once per paper.
 	useEffect(() => {
-		if (marksLoadedRef.current || !paperAbsPath) return;
-		marksLoadedRef.current = true;
+		if (!paperAbsPath || loadedPaperRef.current === paperAbsPath) return;
+		loadedPaperRef.current = paperAbsPath;
+		let cancelled = false;
+		let settled = false;
 		const protectedAtStart = new Set(protectedTranslateIdsRef.current);
 		const recordsAtStart = translatesRef.current;
 		void (async () => {
@@ -205,6 +220,9 @@ export function usePdfMarksIo({
 				listPdfTranslates(paperAbsPath),
 				listPdfVisualTraces(paperAbsPath),
 			]);
+			if (cancelled) return;
+			settled = true;
+			lastDiskMarks.current = { asks: ts, traces, translates: trs };
 			if (ts.length) setThreads((prev) => mergeAskRefresh(prev, ts));
 			setTranslates((prev) =>
 				mergeTranslateRefresh(
@@ -218,6 +236,14 @@ export function usePdfMarksIo({
 				setVisualTraces((prev) => keepUnsavedVisualDrafts(prev, traces));
 			}
 		})();
+		return () => {
+			cancelled = true;
+			// Allow StrictMode remounts or A → B → A switches to retry an
+			// interrupted initial load instead of dropping it permanently.
+			if (!settled && loadedPaperRef.current === paperAbsPath) {
+				loadedPaperRef.current = null;
+			}
+		};
 	}, [paperAbsPath]);
 
 	// Refresh ask conversation cards + agent-trace pins when this viewer is
@@ -225,15 +251,14 @@ export function usePdfMarksIo({
 	// avoid N× listMarkRaw reads). Covers Agent-panel writes that create ask
 	// threads from 「加入对话」 selections while this tab was open.
 	//
-	// Driven by the Vault watcher: listing re-reads every mark file over IPC,
-	// so it must not run on a timer, and watcher echoes of this app's own
-	// marks/ writes are skipped (the writer already updated state). Results
-	// always carry fresh array identity; only commit state when the content
-	// actually changed — otherwise a refresh re-renders the whole viewer and
-	// the pages visibly twitch.
-	const lastMarksPollRef = useRef("{asks:[],traces:[],translates:[]}");
+	// Strictly driven by `listenVaultFileChangedGated` (which already buffers
+	// external changes while the window is unfocused and flushes them on focus),
+	// `subscribeLocalMarkWrites`, and a single catch-up refresh when a background
+	// tab becomes active again — never a timer or raw `window.focus` poll.
 	useEffect(() => {
-		if (!paperAbsPath || !marksLoadedRef.current || !isActive) return;
+		const becameActive = isActive && !wasActiveRef.current;
+		wasActiveRef.current = isActive;
+		if (!paperAbsPath || !isActive) return;
 		let cancelled = false;
 		const refresh = () => {
 			const protectedAtStart = new Set(protectedTranslateIdsRef.current);
@@ -244,18 +269,17 @@ export function usePdfMarksIo({
 				listPdfTranslates(paperAbsPath),
 			]).then(([asks, traces, translates]) => {
 				if (cancelled) return;
-				let fingerprint: string;
-				try {
-					fingerprint = JSON.stringify({ asks, traces, translates });
-				} catch {
-					fingerprint = "";
+				// Compare with disk, not live drafts. Legacy records may lack updatedAt.
+				const previous = lastDiskMarks.current;
+				const next = replaceEqualDeep(previous, { asks, traces, translates });
+				lastDiskMarks.current = next;
+				if (next.asks !== previous.asks) {
+					setThreads((prev) => mergeAskRefresh(prev, next.asks));
 				}
-				if (fingerprint && fingerprint === lastMarksPollRef.current) {
-					return;
+				if (next.traces !== previous.traces) {
+					setVisualTraces((prev) => keepUnsavedVisualDrafts(prev, next.traces));
 				}
-				lastMarksPollRef.current = fingerprint;
-				setThreads((prev) => mergeAskRefresh(prev, asks));
-				setVisualTraces((prev) => keepUnsavedVisualDrafts(prev, traces));
+				if (next.translates === previous.translates) return;
 				setTranslates((prev) => {
 					const protectedIds = new Set([
 						...protectedAtStart,
@@ -263,18 +287,17 @@ export function usePdfMarksIo({
 					]);
 					return mergeTranslateRefresh(
 						prev,
-						translates,
+						next.translates,
 						protectedIds,
 						recordsAtStart,
 					);
 				});
 			});
 		};
-		// Immediate refresh on become-active (covers Agent multi-turn writes
-		// while this tab was backgrounded).
-		refresh();
-		const onFocus = () => refresh();
-		window.addEventListener("focus", onFocus);
+		// Catch up once when returning from a backgrounded tab (watcher was unsubscribed while !isActive).
+		if (becameActive && loadedPaperRef.current === paperAbsPath) {
+			refresh();
+		}
 
 		// One Agent turn can rewrite several mark files; coalesce the burst.
 		let burstTimer: number | null = null;
@@ -305,7 +328,6 @@ export function usePdfMarksIo({
 		});
 		return () => {
 			cancelled = true;
-			window.removeEventListener("focus", onFocus);
 			if (burstTimer !== null) window.clearTimeout(burstTimer);
 			unsubMarks();
 			unsubLocal();
