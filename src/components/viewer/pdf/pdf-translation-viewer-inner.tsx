@@ -46,6 +46,7 @@ import { usePdfScrollSync } from "@/components/viewer/pdf/hooks/use-pdf-scroll-s
 import { useSentenceGlyphRects } from "@/components/viewer/pdf/hooks/use-pdf-sentence-glyph-rects";
 import { usePdfZoomControls } from "@/components/viewer/pdf/hooks/use-pdf-zoom-controls";
 import { useReflowDisplayDocument } from "@/components/viewer/pdf/hooks/use-reflow-display-document";
+import { useStableFindHandlers } from "@/components/viewer/pdf/hooks/use-stable-find-handlers";
 import { getLinkDestination } from "@/components/viewer/pdf/layers/citation-links";
 import {
 	type PdfPageHandlers,
@@ -354,21 +355,12 @@ export function PdfTranslationViewerInner({
 			selectionMenu?.anchor.quote ??
 			null,
 	});
-	const findNextRef = useRef(findNext);
-	findNextRef.current = findNext;
-	const handleFindNext = useCallback(() => {
-		findNextRef.current();
-	}, []);
-	const findPrevRef = useRef(findPrev);
-	findPrevRef.current = findPrev;
-	const handleFindPrev = useCallback(() => {
-		findPrevRef.current();
-	}, []);
-	const closeFindRef = useRef(closeFind);
-	closeFindRef.current = closeFind;
-	const handleCloseFind = useCallback(() => {
-		closeFindRef.current();
-	}, []);
+	const { handleFindNext, handleFindPrev, handleCloseFind } =
+		useStableFindHandlers({
+			findNext,
+			findPrev,
+			closeFind,
+		});
 
 	// `openTranslationTab` seeds a snapshot at open time; if layout analysis was
 	// still running then, mirror the source result when it lands so the

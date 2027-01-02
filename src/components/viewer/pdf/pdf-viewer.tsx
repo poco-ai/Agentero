@@ -48,6 +48,7 @@ import {
 	Suspense,
 	useCallback,
 	useEffect,
+	useLayoutEffect,
 	useMemo,
 	useRef,
 	useState,
@@ -118,6 +119,7 @@ import { usePdfVisualMarks } from "@/components/viewer/pdf/hooks/use-pdf-visual-
 import { usePdfZoomControls } from "@/components/viewer/pdf/hooks/use-pdf-zoom-controls";
 import { useReflowDisplayDocument } from "@/components/viewer/pdf/hooks/use-reflow-display-document";
 import { useStableDerived } from "@/components/viewer/pdf/hooks/use-stable-derived";
+import { useStableFindHandlers } from "@/components/viewer/pdf/hooks/use-stable-find-handlers";
 import { PdfPageBitmapCacheLifecycle } from "@/components/viewer/pdf/layers/agentero-render-layer";
 import {
 	excludeOverlappingPdfTextLinks,
@@ -179,6 +181,7 @@ import {
 import { PdfHistoryPluginPackage } from "@/lib/pdf/highlight/history";
 import { HIGHLIGHT_HEX_LIST } from "@/lib/pdf/highlight/palette";
 import { partitionHighlightPaint } from "@/lib/pdf/highlight/translated-geometry";
+import { createPdfInteractionBus } from "@/lib/pdf/interaction-bus";
 import type { JumpDestPoint } from "@/lib/pdf/jump-highlight";
 import {
 	buildLayoutRegionMarkdownMap,
@@ -195,7 +198,6 @@ import {
 import { withOcrIndex } from "@/lib/pdf/ocr-engine";
 import type { PdfReloadPosition } from "@/lib/pdf/reload-position";
 import { pickPdfSearchDocumentId } from "@/lib/pdf/search-target";
-import type { ActiveSelectionCard } from "@/lib/pdf/selection";
 import { isSelectionInsertionRegion } from "@/lib/pdf/selection-appearance";
 import { filterMarksForPdf, MAIN_PDF_KEY } from "@/lib/pdf/source-pdf";
 import { resolveSupplementFigureUrl } from "@/lib/pdf/supplement-figure-url";
@@ -1155,41 +1157,13 @@ function PdfViewerInner({
 	const activeSessionRef = useRef<string | null>(null);
 
 	/**
-	 * `usePdfCards` must be declared before the ask and translate clusters (both
-	 * open and hide cards), but cards also reset per-kind chrome, discard temporary
-	 * translations, and cancel a replaced translate. Those edges go through refs
-	 * assigned right after each hook, so card lifecycle callbacks stay stable.
+	 * `usePdfCards` must be declared before the ask, translate, and note-editor
+	 * clusters (all open and hide cards), while cards also reset per-kind
+	 * chrome, discard temporary translations, and cancel a replaced translate.
+	 * Route those cross-cluster edges through a headless `PdfInteractionBus`
+	 * instead of circular mutable `useRef` back-patches.
 	 */
-	const stopTranslateSessionRef = useRef<() => void>(() => undefined);
-	const discardUnpinnedTranslateOnCloseRef = useRef<(id: string) => void>(
-		() => undefined,
-	);
-	const clearTranslateErrorRef = useRef<() => void>(() => undefined);
-	const clearAskErrorRef = useRef<() => void>(() => undefined);
-	const closeAskChromeRef = useRef<(threadId: string) => void>(() => undefined);
-	const closeEditorRef = useRef<() => void>(() => undefined);
-	const stopTranslateSession = useCallback(() => {
-		stopTranslateSessionRef.current();
-	}, []);
-
-	/** Per-kind chrome reset when a card is opened. */
-	const resetChromeForOpenedCard = useCallback((card: ActiveSelectionCard) => {
-		if (card.kind === "ask") clearAskErrorRef.current();
-		if (card.kind === "translate") clearTranslateErrorRef.current();
-	}, []);
-
-	/** Per-kind chrome reset when the open card is dismissed. */
-	const resetChromeForClosedCard = useCallback(
-		(card: ActiveSelectionCard | null) => {
-			if (card?.kind === "ask") closeAskChromeRef.current(card.id);
-			if (card?.kind === "translate") {
-				clearTranslateErrorRef.current();
-				discardUnpinnedTranslateOnCloseRef.current(card.id);
-			}
-			closeEditorRef.current();
-		},
-		[],
-	);
+	const [interactionBus] = useState(createPdfInteractionBus);
 
 	const cards = usePdfCards({
 		hostRef,
@@ -1197,9 +1171,9 @@ function PdfViewerInner({
 		threadsRef: visibleAskThreadsRef,
 		translatesRef,
 		visualTracesRef,
-		onCardOpen: resetChromeForOpenedCard,
-		onCardClose: resetChromeForClosedCard,
-		stopTranslateSession,
+		onCardOpen: interactionBus.onCardOpen,
+		onCardClose: interactionBus.onCardClose,
+		stopTranslateSession: interactionBus.stopTranslateSession,
 	});
 	const {
 		activeCard,
@@ -1241,9 +1215,20 @@ function PdfViewerInner({
 		upsertTranslate,
 		activeSessionRef,
 	});
-	stopTranslateSessionRef.current = stopTranslateSessionImpl;
-	discardUnpinnedTranslateOnCloseRef.current = discardUnpinnedTranslateOnClose;
-	clearTranslateErrorRef.current = clearTranslateError;
+	useLayoutEffect(
+		() =>
+			interactionBus.registerTranslateHandlers({
+				stopSession: stopTranslateSessionImpl,
+				discardUnpinnedOnClose: discardUnpinnedTranslateOnClose,
+				clearError: clearTranslateError,
+			}),
+		[
+			interactionBus,
+			stopTranslateSessionImpl,
+			discardUnpinnedTranslateOnClose,
+			clearTranslateError,
+		],
+	);
 
 	// ---- Ask threads (AI Q&A on a selection, marks/<id>.json) ----
 
@@ -1275,8 +1260,14 @@ function PdfViewerInner({
 		setCardScreen,
 		activeSessionRef,
 	});
-	clearAskErrorRef.current = clearAskError;
-	closeAskChromeRef.current = closeAskChrome;
+	useLayoutEffect(
+		() =>
+			interactionBus.registerAskHandlers({
+				clearError: clearAskError,
+				closeChrome: closeAskChrome,
+			}),
+		[interactionBus, clearAskError, closeAskChrome],
+	);
 
 	const { outline, outlineReady } = usePdfOutline({
 		bookmarkCap,
@@ -1555,25 +1546,17 @@ function PdfViewerInner({
 			null,
 	});
 
-	// Same latest-ref pattern as navigation: findNext / findPrev / closeFind
-	// are re-created per render but the find bar only needs stable identities.
-	const findNextRef = useRef(findNext);
-	findNextRef.current = findNext;
-	const handleFindNext = useCallback(() => {
-		if (readerRef.current) readerRef.current.find(1);
-		else findNextRef.current();
-	}, [readerRef]);
-	const findPrevRef = useRef(findPrev);
-	findPrevRef.current = findPrev;
-	const handleFindPrev = useCallback(() => {
-		if (readerRef.current) readerRef.current.find(-1);
-		else findPrevRef.current();
-	}, [readerRef]);
-	const closeFindRef = useRef(closeFind);
-	closeFindRef.current = closeFind;
-	const handleCloseFind = useCallback(() => {
-		closeFindRef.current();
-	}, []);
+	const { handleFindNext, handleFindPrev, handleCloseFind } =
+		useStableFindHandlers({
+			findNext,
+			findPrev,
+			closeFind,
+			onFindStep: (delta) => {
+				if (!readerRef.current) return false;
+				readerRef.current.find(delta);
+				return true;
+			},
+		});
 
 	usePdfTranslationSelection({
 		enabled:
@@ -1682,9 +1665,10 @@ function PdfViewerInner({
 		updateVisualComment,
 		deleteVisualTraceById,
 	});
-	closeEditorRef.current = () => {
-		closeRailEdit();
-	};
+	useLayoutEffect(
+		() => interactionBus.registerEditorHandlers({ close: closeRailEdit }),
+		[interactionBus, closeRailEdit],
+	);
 
 	const {
 		handleHighlight,
