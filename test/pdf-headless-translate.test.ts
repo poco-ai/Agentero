@@ -29,22 +29,29 @@ vi.mock("@/lib/paper/media", () => ({
 	findCanonicalPaperPdfPath: async () => "/vault/papers/a/a.pdf",
 	localFileToArrayBuffer: async () => new ArrayBuffer(1),
 }));
-vi.mock("@/lib/pdf/layout/io", () => ({
-	readLayoutSidecar: async () => ({
-		source: { completeness: mocks.layoutCompleteness },
-		regions: [0, 1].map((pageIndex) => ({
-			id: `p${pageIndex}`,
-			kind: "text",
-			label: "text",
-			score: 1,
-			pageIndex,
-			readingOrder: pageIndex,
-			text: `Source ${pageIndex}`,
-			bbox: { x: 0, y: 0, w: 1, h: 1 },
-			rect: { x: 0, y: 0, w: 100, h: 100 },
-		})),
-	}),
-}));
+vi.mock("@/lib/pdf/layout/io", async (importOriginal) => {
+	const io = await importOriginal<typeof import("@/lib/pdf/layout/io")>();
+	return {
+		...io,
+		readLayoutSidecar: async () => ({
+			source: {
+				completeness: mocks.layoutCompleteness,
+				textOrderVersion: io.LAYOUT_TEXT_ORDER_VERSION,
+			},
+			regions: [0, 1].map((pageIndex) => ({
+				id: `p${pageIndex}`,
+				kind: "text",
+				label: "text",
+				score: 1,
+				pageIndex,
+				readingOrder: pageIndex,
+				text: `Source ${pageIndex}`,
+				bbox: { x: 0, y: 0, w: 1, h: 1 },
+				rect: { x: 0, y: 0, w: 100, h: 100 },
+			})),
+		}),
+	};
+});
 vi.mock("@/lib/settings", () => ({
 	loadSettings: () => ({
 		translate: {

@@ -33,7 +33,10 @@ import {
 	type LayoutCompletenessWarning,
 } from "@/lib/pdf/layout/completeness";
 import { analyzePaperLayoutHeadless } from "@/lib/pdf/layout/headless-analyze";
-import { readLayoutSidecar } from "@/lib/pdf/layout/io";
+import {
+	layoutSidecarBlocksAnalysis,
+	readLayoutSidecar,
+} from "@/lib/pdf/layout/io";
 import {
 	currentLayoutTranslateCacheKey,
 	hydrateLayoutTranslateItems,
@@ -225,13 +228,13 @@ export async function translatePaperLayoutHeadless(opts: {
 	if (readiness.status === "unknown" || readiness.status === "incomplete") {
 		throw new Error("Layout analysis is incomplete");
 	}
-	if (readiness.needsContentRepair) {
+	if (!layoutSidecarBlocksAnalysis(false, layout)) {
 		await analyzePaperLayoutHeadless({
 			target,
 			paperAbsPath: opts.paperAbsPath,
 			paperLabel: opts.paperKey ?? undefined,
 			documentId: `headless-layout-repair-${opts.jobId}`,
-			force: true,
+			force: readiness.needsContentRepair,
 			signal,
 			onJobProgress: ({ phase }) => report({ phase }),
 		});
