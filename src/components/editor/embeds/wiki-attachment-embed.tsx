@@ -5,7 +5,7 @@ import { useTranslation } from "react-i18next";
 import { EmbedStatus } from "@/components/editor/embeds/embed-status";
 import { MarkdownImage } from "@/components/editor/markdown-export-image";
 import { useMarkdownExportMode } from "@/components/editor/markdown-export-mode-context";
-import { PdfViewer } from "@/components/viewer";
+import { PdfViewer } from "@/components/viewer/pdf/pdf-viewer";
 import { useVaultStore } from "@/hooks/use-app-stores";
 import { resolvePdfCitation } from "@/lib/agent/api";
 import { errorText } from "@/lib/core/error";

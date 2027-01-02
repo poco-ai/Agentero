@@ -8,7 +8,6 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { registerPdfHandle } from "@/components/viewer";
 import {
 	DockWorkspace,
 	type WorkspaceExternalDrop,
@@ -74,6 +73,7 @@ import {
 } from "@/lib/workspace/tabs";
 import { handleTrashChanged } from "@/lib/workspace/vault-actions";
 import { viewerModeSpec } from "@/lib/workspace/viewer";
+import { registerPdfHandle } from "@/lib/workspace/viewer/pdf-viewer-registry";
 import { startWorkspacePdfSurface } from "@/lib/workspace/workspace-pdf-surface";
 
 /**

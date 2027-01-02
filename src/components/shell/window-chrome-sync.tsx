@@ -7,20 +7,24 @@
 
 import { useTheme } from "next-themes";
 import { useEffect } from "react";
-import { useSettings } from "@/hooks/use-app-stores";
+import { useStore } from "zustand";
 import { applyLocale } from "@/i18n";
 import { applyDocumentChrome } from "@/lib/settings";
+import { settingsStore } from "@/lib/settings/store";
 import { applyNativeWindowTheme } from "@/lib/shell/native-window-theme";
 import { applyUiTheme } from "@/lib/ui/theme";
 
 export function WindowChromeSync(): null {
 	const { setTheme } = useTheme();
-	const theme = useSettings((s) => s.theme);
-	const uiTheme = useSettings((s) => s.uiTheme);
-	const uiScale = useSettings((s) => s.uiScale);
-	const interfaceFontFamily = useSettings((s) => s.interfaceFontFamily);
-	const monoFontFamily = useSettings((s) => s.monoFontFamily);
-	const locale = useSettings((s) => s.locale);
+	const theme = useStore(settingsStore, (s) => s.theme);
+	const uiTheme = useStore(settingsStore, (s) => s.uiTheme);
+	const uiScale = useStore(settingsStore, (s) => s.uiScale);
+	const interfaceFontFamily = useStore(
+		settingsStore,
+		(s) => s.interfaceFontFamily,
+	);
+	const monoFontFamily = useStore(settingsStore, (s) => s.monoFontFamily);
+	const locale = useStore(settingsStore, (s) => s.locale);
 
 	useEffect(() => {
 		setTheme(theme);

@@ -1,6 +1,5 @@
 /** Two resumable tours: the empty workspace first, then a paper's reading tools. */
-import { type Driver, type DriveStep, driver } from "driver.js";
-import "driver.js/dist/driver.css";
+import type { Driver, DriveStep } from "driver.js";
 import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { onboardingStore } from "@/components/onboarding/onboarding-store";
@@ -118,9 +117,11 @@ export function useFeatureTour(): void {
 			if (active || paused || complete || timer !== undefined) return;
 			timer = window.setTimeout(start, 800);
 		};
+		let starting = false;
 		const start = () => {
 			timer = undefined;
-			if (disposed || paused || complete || active || blocked()) return;
+			if (disposed || paused || complete || active || starting || blocked())
+				return;
 			const progress = readTourProgress();
 			const phase: TourPhase = progress.workspaceDone ? "reading" : "workspace";
 			if (phase === "reading" && !visibleTarget("[data-pdf-root]")) return;
@@ -144,66 +145,90 @@ export function useFeatureTour(): void {
 			if (targets.some((target, index) => target.selector && !elements[index]))
 				return;
 			if (blocked()) return;
-			let finished = false;
-			const steps: DriveStep[] = targets.map((target, index) => ({
-				element: elements[index],
-				popover: {
-					title: t(`tour.${target.key}.title`),
-					description: t(`tour.${target.key}.desc`, {
-						magicWandShortcut: formatShortcutById("magicWand"),
-						settingsShortcut: formatShortcutById("settings"),
-						quickOpenShortcut: formatShortcutById("quickOpen"),
-					}),
-					side: target.side,
-					align: "start",
-				},
-			}));
-			interrupted = false;
-			active = driver({
-				steps,
-				showProgress: true,
-				animate: !window.matchMedia("(prefers-reduced-motion: reduce)").matches,
-				smoothScroll: false,
-				allowKeyboardControl: true,
-				overlayClickBehavior: "close",
-				stagePadding: 4,
-				stageRadius: 8,
-				progressText: "{{current}} / {{total}}",
-				nextBtnText: t("tour.next"),
-				prevBtnText: t("tour.back"),
-				doneBtnText: t("tour.done"),
-				onHighlighted: (_element, _step, { state }) =>
-					saveTourProgress({
-						...readTourProgress(),
-						phase,
-						step: state.activeIndex ?? 0,
-					}),
-				onDoneClick: (_element, _step, { driver: instance }) => {
-					finished = true;
-					const next = advanceTourPhase(readTourProgress(), phase);
-					saveTourProgress(next);
-					if (next.workspaceDone && next.readingDone) {
-						complete = true;
-						patchSettings({ featureTourDone: true });
+			starting = true;
+			void Promise.all([
+				import("driver.js"),
+				import("driver.js/dist/driver.css"),
+			]).then(
+				([{ driver }]) => {
+					starting = false;
+					if (disposed || paused || complete || active || blocked()) return;
+					const currentElements = targets.map((target) =>
+						target.selector ? visibleTarget(target.selector) : undefined,
+					);
+					if (
+						targets.some(
+							(target, index) => target.selector && !currentElements[index],
+						)
+					) {
+						return;
 					}
-					instance.destroy();
+					let finished = false;
+					const steps: DriveStep[] = targets.map((target, index) => ({
+						element: currentElements[index],
+						popover: {
+							title: t(`tour.${target.key}.title`),
+							description: t(`tour.${target.key}.desc`, {
+								magicWandShortcut: formatShortcutById("magicWand"),
+								settingsShortcut: formatShortcutById("settings"),
+								quickOpenShortcut: formatShortcutById("quickOpen"),
+							}),
+							side: target.side,
+							align: "start",
+						},
+					}));
+					interrupted = false;
+					active = driver({
+						steps,
+						showProgress: true,
+						animate: !window.matchMedia("(prefers-reduced-motion: reduce)")
+							.matches,
+						smoothScroll: false,
+						allowKeyboardControl: true,
+						overlayClickBehavior: "close",
+						stagePadding: 4,
+						stageRadius: 8,
+						progressText: "{{current}} / {{total}}",
+						nextBtnText: t("tour.next"),
+						prevBtnText: t("tour.back"),
+						doneBtnText: t("tour.done"),
+						onHighlighted: (_element, _step, { state }) =>
+							saveTourProgress({
+								...readTourProgress(),
+								phase,
+								step: state.activeIndex ?? 0,
+							}),
+						onDoneClick: (_element, _step, { driver: instance }) => {
+							finished = true;
+							const next = advanceTourPhase(readTourProgress(), phase);
+							saveTourProgress(next);
+							if (next.workspaceDone && next.readingDone) {
+								complete = true;
+								patchSettings({ featureTourDone: true });
+							}
+							instance.destroy();
+						},
+						onDestroyed: (_element, _step, { state }) => {
+							if (!finished)
+								saveTourProgress({
+									...readTourProgress(),
+									phase,
+									step: state.activeIndex ?? 0,
+								});
+							active = null;
+							paused = !finished && !interrupted;
+							if (!disposed && !paused) schedule();
+						},
+					});
+					active.drive(
+						progress.phase === phase
+							? Math.min(progress.step, steps.length - 1)
+							: 0,
+					);
 				},
-				onDestroyed: (_element, _step, { state }) => {
-					if (!finished)
-						saveTourProgress({
-							...readTourProgress(),
-							phase,
-							step: state.activeIndex ?? 0,
-						});
-					active = null;
-					paused = !finished && !interrupted;
-					if (!disposed && !paused) schedule();
+				() => {
+					starting = false;
 				},
-			});
-			active.drive(
-				progress.phase === phase
-					? Math.min(progress.step, steps.length - 1)
-					: 0,
 			);
 		};
 		const observer = new MutationObserver(schedule);

@@ -4,13 +4,13 @@
 
 import { normalizePath } from "@/lib/core/path";
 import { stripEmbedPdfRevision } from "@/lib/pdf/document-id";
-import {
-	buildLayoutDocumentResult,
-	getLayoutDocumentResult,
-	mergeCaptionsIntoHosts,
-	setLayoutDocumentResult,
-} from "@/lib/pdf/layout";
 import { readLayoutSidecar } from "@/lib/pdf/layout/io";
+import { mergeCaptionsIntoHosts } from "@/lib/pdf/layout/merge-captions";
+import { buildLayoutDocumentResult } from "@/lib/pdf/layout/normalize";
+import {
+	getLayoutDocumentResult,
+	setLayoutDocumentResult,
+} from "@/lib/pdf/layout/store";
 import { registerScrollSyncPair } from "@/lib/pdf/scroll-sync";
 import { dockHandle } from "@/lib/workspace/dock-registry";
 import { closeTab } from "@/lib/workspace/navigation";

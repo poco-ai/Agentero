@@ -10,10 +10,10 @@ import { useEffect } from "react";
 import { registerLifecycleHandlers } from "@/app/bootstrap/lifecycle";
 import { useCatalogChanges } from "@/hooks/use-catalog-changes";
 import { useInstitutionProxyHealth } from "@/hooks/use-institution-proxy-health";
-import { useInteractiveTasks } from "@/hooks/use-interactive-tasks";
 import { useUiRequest } from "@/hooks/use-ui-request";
 import { useVaultOpenRequest } from "@/hooks/use-vault-open-request";
 import { useWorkspaceCli } from "@/hooks/use-workspace-cli";
+import { useWorkspaceInteractiveTasks } from "@/hooks/use-workspace-interactive-tasks";
 import { startActivityTracking } from "@/lib/activity";
 import { initLifecycleBridge, lifecycle } from "@/lib/lifecycle";
 import { loadCustomProperties } from "@/lib/paper/custom-properties-store";
@@ -86,7 +86,7 @@ export function useAppBootstrap(): void {
 		};
 	}, []);
 
-	useInteractiveTasks(true);
+	useWorkspaceInteractiveTasks();
 	useEffect(() => {
 		if (!isTauri()) return;
 		const disposeCookies = startCookieImportProjection();

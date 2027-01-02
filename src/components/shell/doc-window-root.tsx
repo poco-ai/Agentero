@@ -8,7 +8,6 @@ import { TrafficLightSpacer } from "@/components/shell/traffic-light-spacer";
 import { WikiNavProvider } from "@/components/shell/wiki-nav-provider";
 import { WindowControls } from "@/components/shell/window-controls";
 import { WindowHeader } from "@/components/shell/window-header";
-import { registerPdfHandle } from "@/components/viewer";
 import {
 	DocView,
 	type DocViewEditorProps,
@@ -70,6 +69,7 @@ import {
 import { attachWindowToVault } from "@/lib/workspace/vault-actions";
 import { isCenterViewMode, preferredModeForPath } from "@/lib/workspace/viewer";
 import { markdownEditorFor } from "@/lib/workspace/viewer/markdown-editor-registry";
+import { registerPdfHandle } from "@/lib/workspace/viewer/pdf-viewer-registry";
 
 // A document popout has no dock. Keep the source open when following a link.
 function navigateInPopout(nav: WikiNavTarget) {

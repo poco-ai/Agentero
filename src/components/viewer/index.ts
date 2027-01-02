@@ -1,14 +1,12 @@
 /**
- * Public surface of the document viewers.
+ * Public surface of the lightweight document viewers.
  *
- * Everything else under `viewer/` is internal: `pdf/` is the EmbedPDF reader
- * (shell + `hooks/` + `layers/` + `chrome/` + `cards/` + `viewport/`) and
- * `panels/` holds the right-rail panels. Import those paths only from within
- * `viewer/` — never import this barrel from inside the folder (import cycle).
- *
- * Exception: lazy `import()` call sites (`src/main.tsx`, `workspace/doc-view`,
- * the mobile reader) keep importing the concrete module, since resolving them
- * through this barrel would pull every viewer and panel into that chunk.
+ * `PdfViewer` is intentionally NOT re-exported from this barrel: importing it
+ * statically would defeat `lazy(PdfViewer)` and pull EmbedPDF / PDFium into
+ * every caller. Import `PdfViewer` directly from `@/components/viewer/pdf/pdf-viewer`
+ * (preferring `lazy()` outside dedicated PDF surfaces), and prefer direct leaf
+ * imports for `html-viewer`, `image-viewer`, `panels/annotations-panel`, and
+ * `pdf-viewer-registry`.
  */
 
 export { HtmlViewer } from "@/components/viewer/html-viewer";
@@ -18,10 +16,7 @@ export {
 	type AskRow,
 	type VisualTraceRow,
 } from "@/components/viewer/panels/annotations-panel";
-export {
-	PdfViewer,
-	type PdfViewerHandle,
-} from "@/components/viewer/pdf/pdf-viewer";
+export type { PdfViewerHandle } from "@/components/viewer/pdf/pdf-viewer";
 export {
 	registerPdfHandle,
 	resolveActivePdfHandle,

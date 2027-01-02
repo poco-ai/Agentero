@@ -7,16 +7,26 @@
  */
 
 import { FolderOpen } from "lucide-react";
-import { Fragment, useCallback, useEffect, useRef, useState } from "react";
+import {
+	Fragment,
+	lazy,
+	Suspense,
+	useCallback,
+	useEffect,
+	useRef,
+	useState,
+} from "react";
 import { useTranslation } from "react-i18next";
+import { useStore } from "zustand";
 import {
 	isCommittedRefreshPath,
 	noteExternalLibraryPaths,
 	noteTreePaths,
 } from "@/app/bootstrap/refresh-wave";
-import { AgentHistorySidebar } from "@/components/agent/zen/agent-history-sidebar";
-import { AgentWorkspace } from "@/components/agent/zen/agent-workspace";
-import { OnboardingRoot } from "@/components/onboarding/onboarding-root";
+import {
+	onboardingStore,
+	requestOnboarding,
+} from "@/components/onboarding/onboarding-store";
 import { AppDialogs } from "@/components/shell/app-dialogs";
 import { BackgroundTasksPanel } from "@/components/shell/background-tasks-panel";
 import { ErrorBoundary } from "@/components/shell/error-boundary";
@@ -32,13 +42,16 @@ import {
 	ResizableHandle,
 	ResizablePanel,
 } from "@/components/ui/resizable";
-import { resolveActivePdfHandle } from "@/components/viewer";
 import { WorkspaceHost } from "@/components/workspace/workspace-host";
-import { WritingDialogs } from "@/components/writing/writing-dialogs";
 import { useAgentCatalogPrefetch } from "@/hooks/use-agent-catalog-prefetch";
 import { useAppBootstrap } from "@/hooks/use-app-bootstrap";
 import { useAppShortcuts } from "@/hooks/use-app-shortcuts";
-import { useUiStore, useVaultStore } from "@/hooks/use-app-stores";
+import {
+	useSettings,
+	useUiStore,
+	useVaultStore,
+	useWritingStore,
+} from "@/hooks/use-app-stores";
 import { useConfigReminders } from "@/hooks/use-config-reminders";
 import { useConnectorSync } from "@/hooks/use-connector-sync";
 import { useExternalFileDrop } from "@/hooks/use-external-file-drop";
@@ -61,12 +74,14 @@ import { agentDock } from "@/lib/agent/agent-dock-registry";
 import { runSelectionQuickChat } from "@/lib/agent/selection-quick-chat";
 import { cn } from "@/lib/core/utils";
 import { RAIL_RECORD_MIN_PX } from "@/lib/layout";
+import { listenOnboardingRequest } from "@/lib/onboarding/api";
 import { openMagicWand } from "@/lib/paper/import-actions";
 import {
 	observePaperResources,
 	paperResourceChanged,
 } from "@/lib/paper/resources";
-import { isMacOS, isTauri } from "@/lib/platform/tauri";
+import { perfActive } from "@/lib/platform/perf";
+import { isMacOS, isMobileApp, isTauri } from "@/lib/platform/tauri";
 import { UI_SCALE_PRESETS } from "@/lib/settings";
 import { getSettings, patchSettings } from "@/lib/settings/store";
 import { closeTopOverlay } from "@/lib/shell/overlay-stack";
@@ -126,6 +141,89 @@ import {
 	removeRecent,
 	revealSelectedInFinder,
 } from "@/lib/workspace/vault-actions";
+import { resolveActivePdfHandle } from "@/lib/workspace/viewer/pdf-viewer-registry";
+
+const AgentWorkspace = lazy(() =>
+	import("@/components/agent/zen/agent-workspace").then((m) => ({
+		default: m.AgentWorkspace,
+	})),
+);
+const AgentHistorySidebar = lazy(() =>
+	import("@/components/agent/zen/agent-history-sidebar").then((m) => ({
+		default: m.AgentHistorySidebar,
+	})),
+);
+const OnboardingRoot = lazy(() =>
+	import("@/components/onboarding/onboarding-root").then((m) => ({
+		default: m.OnboardingRoot,
+	})),
+);
+const WritingDialogs = lazy(() =>
+	import("@/components/writing/writing-dialogs").then((m) => ({
+		default: m.WritingDialogs,
+	})),
+);
+
+function WritingDialogsGate() {
+	const active = useWritingStore((s) => s.historyActive || s.syncActive);
+	const [mounted, setMounted] = useState(active);
+	useEffect(() => {
+		if (active) setMounted(true);
+	}, [active]);
+	if (!mounted) return null;
+	return (
+		<Suspense fallback={null}>
+			<WritingDialogs />
+		</Suspense>
+	);
+}
+
+function OnboardingGate() {
+	const onboardingDone = useSettings((s) => s.onboardingDone);
+	const vaultPath = useVaultStore((s) => s.vaultPath);
+	const recentCount = useVaultStore((s) => s.recentVaults.length);
+	const storeActive = useStore(
+		onboardingStore,
+		(s) => s.open || s.vaultSetupPending,
+	);
+	const shouldAutoShow =
+		isTauri() &&
+		!isMobileApp() &&
+		!perfActive() &&
+		!onboardingDone &&
+		!vaultPath &&
+		recentCount === 0;
+	const [mounted, setMounted] = useState(shouldAutoShow || storeActive);
+
+	useEffect(() => {
+		if (shouldAutoShow || storeActive) setMounted(true);
+	}, [shouldAutoShow, storeActive]);
+
+	useEffect(() => {
+		let cancelled = false;
+		let unlisten: (() => void) | undefined;
+		void listenOnboardingRequest(() => {
+			if (!cancelled) {
+				requestOnboarding();
+				setMounted(true);
+			}
+		}).then((off) => {
+			if (cancelled) off();
+			else unlisten = off;
+		});
+		return () => {
+			cancelled = true;
+			unlisten?.();
+		};
+	}, []);
+
+	if (!mounted) return null;
+	return (
+		<Suspense fallback={null}>
+			<OnboardingRoot />
+		</Suspense>
+	);
+}
 
 // macOS keeps native traffic lights (Overlay title bar) and a native menu bar.
 // Other desktop platforms also use native decorations, but have no native menu
@@ -547,7 +645,9 @@ export default function App() {
 														!agentWindowOpen && "hidden",
 													)}
 												>
-													<AgentHistorySidebar active={agentWindowOpen} />
+													<Suspense fallback={null}>
+														<AgentHistorySidebar active={agentWindowOpen} />
+													</Suspense>
 												</div>
 											) : null}
 										</aside>
@@ -599,7 +699,7 @@ export default function App() {
 												)}
 											>
 												<WorkspaceHost />
-												<WritingDialogs />
+												<WritingDialogsGate />
 												<div
 													id="bottom-agent-host"
 													className="pointer-events-none absolute inset-x-3 bottom-3 z-30 flex max-h-[calc(100%-1.5rem)] justify-center"
@@ -612,7 +712,9 @@ export default function App() {
 														!agentWindowOpen && "hidden",
 													)}
 												>
-													<AgentWorkspace />
+													<Suspense fallback={null}>
+														<AgentWorkspace />
+													</Suspense>
 												</div>
 											) : null}
 										</div>
@@ -659,7 +761,7 @@ export default function App() {
 					{!immersiveReading && <BackgroundTasksPanel />}
 
 					{/* First-run setup wizard (Raycast-style full-window overlay). */}
-					<OnboardingRoot />
+					<OnboardingGate />
 				</div>
 			</WikiNavProvider>
 		</>

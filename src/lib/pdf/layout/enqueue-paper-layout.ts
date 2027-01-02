@@ -18,7 +18,6 @@ import {
 } from "@/lib/jobs/tasks";
 import { findCanonicalPaperPdfPath } from "@/lib/paper/media";
 import { assessLayoutReadiness } from "@/lib/pdf/layout/completeness";
-import { analyzePaperLayoutHeadless } from "@/lib/pdf/layout/headless-analyze";
 import {
 	layoutIndexPath,
 	layoutSidecarPath,
@@ -92,6 +91,9 @@ async function runLayoutAnalyzeExecutor(
 	});
 
 	try {
+		const { analyzePaperLayoutHeadless } = await import(
+			"@/lib/pdf/layout/headless-analyze"
+		);
 		const result = await analyzePaperLayoutHeadless({
 			jobId,
 			paperAbsPath,

@@ -27,6 +27,7 @@ import { notifyError, notifyReminder } from "@/lib/platform/notify";
 import { perfActive, perfEmit } from "@/lib/platform/perf";
 import { initAutoHideScrollbars } from "@/lib/platform/scrollbars";
 import { isMobileApp, isTauri } from "@/lib/platform/tauri";
+import { currentWindowLabel } from "@/lib/platform/window-label";
 import { startCcfStarredSync } from "@/lib/plaza/ccf-starred";
 import {
 	applyDocumentChrome,
@@ -45,12 +46,9 @@ import {
 import { notifySystem } from "@/lib/system/notifications";
 import { startSoundUnlock } from "@/lib/ui/sound";
 import { applyUiTheme } from "@/lib/ui/theme";
-import { checkForUpdate, installAvailableUpdate } from "@/lib/update";
 import { getVaultPath, initVaultStore } from "@/lib/vault/store";
-import { currentWindowLabel, initWorkspaceStore } from "@/lib/workspace/store";
 
 import "./index.css";
-import "@/lib/math/katex-setup";
 
 /**
  * WebKit and Chromium report a ResizeObserver settling pass as a window
@@ -198,21 +196,30 @@ async function boot() {
 	bootStage("i18n");
 
 	// Lazy-load the mode's root and only the heavyweight providers it needs:
-	// settings/feature windows never pay for PDFium or KaTeX; mobile skips
-	// desktop EditorDndProvider, ChangelogHost, and SelectionChatPopover.
+	// settings/feature windows never pay for PDFium; settings never pays for KaTeX;
+	// mobile skips desktop EditorDndProvider, ChangelogHost, and SelectionChatPopover.
+	const needsKatexSetup = runtime.needsPdfEngine || runtime.kind === "feature";
+	const needsWorkspaceStore =
+		runtime.needsWorkspaceLayout ||
+		runtime.kind === "doc" ||
+		runtime.kind === "feature";
 	const [
 		RootComponent,
 		PdfEngineHost,
 		EditorDndProvider,
 		SelectionChatPopover,
+		workspaceStoreMod,
 	] = await Promise.all([
 		loadRootComponent(runtime.kind),
 		runtime.needsPdfEngine
 			? Promise.all([
 					import("@/components/viewer/pdf/engine-provider"),
 					import("katex/dist/katex.min.css"),
+					import("@/lib/math/katex-setup"),
 				]).then(([m]) => m.PdfEngineHost)
-			: Promise.resolve(null),
+			: needsKatexSetup
+				? import("@/lib/math/katex-setup").then(() => null)
+				: Promise.resolve(null),
 		runtime.needsEditorDnd
 			? import("@/components/editor/plugins/dnd-kit").then(
 					(m) => m.EditorDndProvider,
@@ -223,13 +230,18 @@ async function boot() {
 					(m) => m.SelectionChatPopover,
 				)
 			: Promise.resolve(null),
+		needsWorkspaceStore
+			? import("@/lib/workspace/store")
+			: Promise.resolve(null),
 	]);
 	bootStage(`${runtime.kind}-module`);
 
-	if (runtime.needsWorkspaceLayout) {
-		initWorkspaceStore();
-	} else if (runtime.kind === "doc" || runtime.kind === "feature") {
-		initWorkspaceStore({ restoreLayout: false });
+	if (workspaceStoreMod) {
+		if (runtime.needsWorkspaceLayout) {
+			workspaceStoreMod.initWorkspaceStore();
+		} else {
+			workspaceStoreMod.initWorkspaceStore({ restoreLayout: false });
+		}
 	}
 
 	const root = document.getElementById("root") as HTMLElement;
@@ -288,6 +300,9 @@ async function checkForStartupUpdate(): Promise<void> {
 				refreshChangelog(),
 			);
 		}
+		const { checkForUpdate, installAvailableUpdate } = await import(
+			"@/lib/update"
+		);
 		const update = await checkForUpdate({ retryOnTimeout: true });
 		const version = update.availableVersion;
 		if (update.phase !== "available" || !version) return;

@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useStore } from "zustand";
 import type { SettingsSection } from "@/components/settings/types";
 import { TrafficLightSpacer } from "@/components/shell/traffic-light-spacer";
 import { WindowControls } from "@/components/shell/window-controls";
 import { events } from "@/generated/bindings";
-import { useSettings } from "@/hooks/use-app-stores";
 import { errorMessage, notifyError } from "@/lib/platform/notify";
 import { isMacOS } from "@/lib/platform/tauri";
 import { listenWindowEventSafe } from "@/lib/platform/tauri-events";
 import { type AppSettings, saveSettingsAsync } from "@/lib/settings";
+import { settingsStore } from "@/lib/settings/store";
 import { closeCurrentWindow } from "@/lib/shell/close-window";
 import { resolveShortcutId } from "@/lib/shell/shortcuts";
 import { SettingsContent } from "./settings-content";
@@ -27,7 +28,7 @@ function readSearchParams() {
  */
 export function SettingsNativeRoot() {
 	const [{ section, vaultPath }, setSearchParams] = useState(readSearchParams);
-	const settings = useSettings((s) => s);
+	const settings = useStore(settingsStore, (s) => s);
 	const isMac = useMemo(() => isMacOS(), []);
 
 	useEffect(() => {

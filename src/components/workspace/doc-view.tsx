@@ -1,15 +1,12 @@
 import { LoaderCircle } from "lucide-react";
 import { lazy, memo, Suspense, useCallback, useEffect } from "react";
 import { useTranslation } from "react-i18next";
-import { PapersLibrary } from "@/components/library/papers-library";
-import { PlazaTabView } from "@/components/plaza/plaza-tab-view";
 import { PageSkeleton, Skeleton } from "@/components/ui/skeleton";
-import type { PdfViewerHandle } from "@/components/viewer";
-import { HtmlViewer, ImageViewer } from "@/components/viewer";
+import { HtmlViewer } from "@/components/viewer/html-viewer";
+import { ImageViewer } from "@/components/viewer/image-viewer";
 import { LocalHtmlViewer } from "@/components/viewer/local-html-viewer";
-import { RecycleBinView } from "@/components/workspace/recycle-bin-view";
-import { TexProjectView } from "@/components/writing/tex-project-view";
-import { useSharedWritingEditor } from "@/components/writing/writing-cloud-context";
+import type { PdfViewerHandle } from "@/components/viewer/pdf/pdf-viewer";
+import { useSharedWritingEditor } from "@/components/writing/writing-cloud-state";
 import type { HtmlPreviewGrant } from "@/generated/bindings";
 import { useSettings } from "@/hooks/use-app-stores";
 import { errorText } from "@/lib/core/error";
@@ -80,6 +77,26 @@ const ZenView = lazy(() =>
 const AgentDockView = lazy(() =>
 	import("@/components/workspace/agent-dock-view").then((m) => ({
 		default: m.AgentDockView,
+	})),
+);
+const PapersLibrary = lazy(() =>
+	import("@/components/library/papers-library").then((m) => ({
+		default: m.PapersLibrary,
+	})),
+);
+const PlazaTabView = lazy(() =>
+	import("@/components/plaza/plaza-tab-view").then((m) => ({
+		default: m.PlazaTabView,
+	})),
+);
+const RecycleBinView = lazy(() =>
+	import("@/components/workspace/recycle-bin-view").then((m) => ({
+		default: m.RecycleBinView,
+	})),
+);
+const TexProjectView = lazy(() =>
+	import("@/components/writing/tex-project-view").then((m) => ({
+		default: m.TexProjectView,
 	})),
 );
 
@@ -412,35 +429,39 @@ export const DocumentContent = memo(function DocumentContent({
 	if (tab.kind === "library") {
 		if (!library) return null;
 		return (
-			<PapersLibrary
-				papers={library.papers}
-				vaultPath={vaultPath}
-				active={active}
-				visible={active || keepMounted}
-				loading={library.loading}
-				query={library.query}
-				onQueryChange={library.onQueryChange}
-				scopePath={library.scopePath}
-				onNavigateFolder={library.onNavigateFolder}
-				columns={library.columns}
-				onColumnsChange={library.onColumnsChange}
-				onOpenPaper={library.onOpenPaper}
-				onRescan={library.onRescan}
-				rescanning={library.rescanning}
-				className="bg-background"
-			/>
+			<Suspense fallback={<TabLoadingSkeleton shape={tabSkeletonShape(tab)} />}>
+				<PapersLibrary
+					papers={library.papers}
+					vaultPath={vaultPath}
+					active={active}
+					visible={active || keepMounted}
+					loading={library.loading}
+					query={library.query}
+					onQueryChange={library.onQueryChange}
+					scopePath={library.scopePath}
+					onNavigateFolder={library.onNavigateFolder}
+					columns={library.columns}
+					onColumnsChange={library.onColumnsChange}
+					onOpenPaper={library.onOpenPaper}
+					onRescan={library.onRescan}
+					rescanning={library.rescanning}
+					className="bg-background"
+				/>
+			</Suspense>
 		);
 	}
 	if (tab.kind === "trash") {
 		if (!onTrashChanged) return null;
 		return (
-			<RecycleBinView
-				vaultPath={vaultPath}
-				active={active}
-				onChanged={onTrashChanged}
-				reloadSignal={trashReloadSignal}
-				className="bg-background"
-			/>
+			<Suspense fallback={<TabLoadingSkeleton shape={tabSkeletonShape(tab)} />}>
+				<RecycleBinView
+					vaultPath={vaultPath}
+					active={active}
+					onChanged={onTrashChanged}
+					reloadSignal={trashReloadSignal}
+					className="bg-background"
+				/>
+			</Suspense>
 		);
 	}
 	if (tab.kind === "plaza") {
@@ -765,15 +786,17 @@ export function DocView(props: DocViewProps) {
 	const dirty = tab.textDirty || tab.markdownDirty || tab.notesDirty;
 	if (vaultPath && tab.writingRoot && (active || keepMounted || dirty)) {
 		return (
-			<TexProjectView
-				panelId={tab.id}
-				sourcePath={tab.path}
-				projectRoot={tab.writingRoot}
-				vaultPath={vaultPath}
-				active={active}
-			>
-				{content}
-			</TexProjectView>
+			<Suspense fallback={<TabLoadingSkeleton shape={tabSkeletonShape(tab)} />}>
+				<TexProjectView
+					panelId={tab.id}
+					sourcePath={tab.path}
+					projectRoot={tab.writingRoot}
+					vaultPath={vaultPath}
+					active={active}
+				>
+					{content}
+				</TexProjectView>
+			</Suspense>
 		);
 	}
 	return content;

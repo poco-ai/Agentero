@@ -20,10 +20,7 @@
 
 import { errorText } from "@/lib/core/error";
 import { findLocalPdfPath, localFileToArrayBuffer } from "@/lib/paper";
-import {
-	buildPdfDestMaps,
-	type PdfDestMaps,
-} from "@/lib/pdf/citation-dest-keys";
+import type { PdfDestMaps } from "@/lib/pdf/citation-dest-keys";
 import type {
 	CitationDestKeysRequest,
 	CitationDestKeysResponse,
@@ -130,7 +127,11 @@ function ensureWorker(): Worker | null {
  */
 function parsePdfDestMaps(bytes: ArrayBuffer): Promise<PdfDestMaps> {
 	const w = ensureWorker();
-	if (!w) return buildPdfDestMaps(bytes);
+	if (!w) {
+		return import("@/lib/pdf/citation-dest-keys").then((m) =>
+			m.buildPdfDestMaps(bytes),
+		);
+	}
 	if (workerIdleTimer !== null) {
 		clearTimeout(workerIdleTimer);
 		workerIdleTimer = null;

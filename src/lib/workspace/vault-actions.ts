@@ -107,14 +107,14 @@ import {
 	rebuildWikiAndNotify,
 	trackInternalRenamePaths,
 } from "@/lib/wiki/store";
-import {
-	closeTabsUnderPath,
-	dirtyVaultPaths,
-	openPath,
-} from "@/lib/workspace/actions";
 import { syncMovedPaths } from "@/lib/workspace/actions/wiki-rename";
 import { dockHandle } from "@/lib/workspace/dock-registry";
-import { openWritingSourceAt } from "@/lib/workspace/navigation";
+import {
+	closeTabsUnderPath,
+	openPath,
+	openWritingSourceAt,
+} from "@/lib/workspace/navigation";
+import { dirtyVaultPaths } from "@/lib/workspace/persistence";
 import { prepareLeave } from "@/lib/workspace/prepare-leave";
 import {
 	clearClosedTabs,

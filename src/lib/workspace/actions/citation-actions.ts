@@ -25,7 +25,7 @@ import {
 	localFileToArrayBuffer,
 	paperDirFromPath,
 } from "@/lib/paper";
-import { layoutKindFromCitationFragment } from "@/lib/pdf/layout";
+import { layoutKindFromCitationFragment } from "@/lib/pdf/layout/store";
 import {
 	adoptPdfNavigationKey,
 	beginPdfNavigation,

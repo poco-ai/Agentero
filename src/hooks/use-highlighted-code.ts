@@ -1,6 +1,6 @@
 import * as React from "react";
 
-import { loadHighlighter } from "@/components/shared/highlighter";
+import type { loadHighlighter } from "@/components/shared/highlighter";
 
 export function useHighlightedCode(value: string, language: string) {
 	// A trailing newline would render as an extra empty line.
@@ -24,7 +24,8 @@ export function useHighlightedCode(value: string, language: string) {
 	React.useEffect(() => {
 		let cancelled = false;
 
-		loadHighlighter(language)
+		import("@/components/shared/highlighter")
+			.then((module) => module.loadHighlighter(language))
 			.then((next) => {
 				if (!cancelled) {
 					setLoaded({ language, highlighter: next });

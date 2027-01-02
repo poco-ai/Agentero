@@ -87,22 +87,6 @@ import { reconcileExternalLibraryChange } from "@/lib/workspace/papers/reconcile
 import { seedVaultSkills } from "@/lib/workspace/vault-actions";
 import { resetViewHandleRegistry } from "@/lib/workspace/view-handle-registry";
 
-/**
- * Clear per-vault domain stores when a popout window switches to another vault
- * (keeps agent handoff state managed separately by `FeatureWindowRoot`).
- */
-export function clearPopoutVaultStores(): void {
-	clearLibraryVaultState();
-	clearWikiVaultState();
-	clearAnnotationsVaultState();
-	clearReviewVaultState();
-	clearLayoutVaultState();
-	clearRetainedTranslationSnapshots();
-	clearCitationDestKeyMapCache();
-	clearTexProjectIndexVaultState();
-	resetViewHandleRegistry();
-}
-
 export function registerLifecycleHandlers(): () => void {
 	registerActiveVaultLookup(getVaultPath);
 	registerExternalLibraryReconciler(reconcileExternalLibraryChange);

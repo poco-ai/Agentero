@@ -1,58 +1,22 @@
-import {
-	createContext,
-	type ReactNode,
-	useContext,
-	useEffect,
-	useState,
-	useSyncExternalStore,
-} from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import {
+	CloudWritingContext,
+	useSharedWritingEditor,
+	useWritingCloudContext,
+} from "@/components/writing/writing-cloud-state";
 import { useWritingProject } from "@/hooks/use-writing-project";
 import { accountSurfaceEnabled } from "@/lib/account/visibility";
 import { errorText } from "@/lib/core/error";
 import { notifyError } from "@/lib/platform/notify";
 import { isMobileApp } from "@/lib/platform/tauri";
-import { vaultRelativePath } from "@/lib/vault/path";
 import { onCheckoutChange } from "@/lib/writing/cloud/checkout";
 import {
 	openWritingCheckout,
 	type WritingCheckoutSession,
 } from "@/lib/writing/cloud/session";
 
-const CloudWritingContext = createContext<{
-	session: WritingCheckoutSession | null;
-	pending: boolean;
-}>({ session: null, pending: false });
-const emptySubscribe = () => () => {};
-const emptySnapshot = () => null;
-
-export function useWritingCloudContext() {
-	const { session, pending } = useContext(CloudWritingContext);
-	const state = useSyncExternalStore(
-		session?.subscribe ?? emptySubscribe,
-		session?.getSnapshot ?? emptySnapshot,
-	);
-	return { session, state, pending };
-}
-
-export function useSharedWritingEditor(path: string) {
-	const { session, state, pending } = useWritingCloudContext();
-	if (!session || !state) return { session: null, shared: null, pending };
-	const relative = vaultRelativePath(session.rootDirectory, path);
-	const text = relative ? session.textAt(relative) : null;
-	return {
-		session,
-		pending: false,
-		shared: text
-			? {
-					text,
-					awareness: session.awareness,
-					readOnly: state.role === "viewer" || state.status === "denied",
-					flush: session.flush,
-				}
-			: null,
-	};
-}
+export { useSharedWritingEditor, useWritingCloudContext };
 
 type WritingCloudProviderProps = {
 	vault: string;

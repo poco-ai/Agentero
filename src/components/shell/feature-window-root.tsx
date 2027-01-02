@@ -8,8 +8,9 @@ import {
 	useState,
 } from "react";
 import { useTranslation } from "react-i18next";
-import { clearPopoutVaultStores } from "@/app/bootstrap/lifecycle";
+import { useStore } from "zustand";
 import { registerPdfTurnFinalizers } from "@/app/bootstrap/pdf-turn-finalizers";
+import { clearPopoutVaultStores } from "@/app/bootstrap/popout-vault-reset";
 import {
 	noteExternalLibraryPaths,
 	noteTreePaths,
@@ -18,16 +19,6 @@ import {
 import { TrafficLightSpacer } from "@/components/shell/traffic-light-spacer";
 import { WindowControls } from "@/components/shell/window-controls";
 import { WindowHeader } from "@/components/shell/window-header";
-import {
-	AnnotationsPanel,
-	type AskRow,
-	type VisualTraceRow,
-} from "@/components/viewer";
-import {
-	useLibraryStore,
-	useSettings,
-	useVaultStore,
-} from "@/hooks/use-app-stores";
 import { useExternalFileDrop } from "@/hooks/use-external-file-drop";
 import { useInteractiveTasks } from "@/hooks/use-interactive-tasks";
 import { useNativeSelectAllGuard } from "@/hooks/use-native-select-all-guard";
@@ -38,40 +29,27 @@ import {
 	vaultPathsMatch,
 	type WindowVaultHold,
 } from "@/hooks/use-window-vault-hold";
-import { toVaultRelative } from "@/lib/core/path";
 import { initLifecycleBridge } from "@/lib/lifecycle";
-import { isLibraryVirtualPath, isTrashVirtualPath } from "@/lib/paper/api";
-import { refreshLibrary } from "@/lib/paper/library-store";
-import { readPdfVisualTraces } from "@/lib/pdf/agent-trace/io";
-import { tracePreview } from "@/lib/pdf/agent-trace/schema";
-import {
-	loadPdfVisualTraceThumbnails,
-	type PdfVisualTraceThumbnail,
-} from "@/lib/pdf/agent-trace/thumbnail";
-import type { PdfVisualSessionTrace } from "@/lib/pdf/agent-trace/types";
-import {
-	annotationWikilinkAlias,
-	listPaperAnnotationSummaries,
-	type PaperAnnotationSummary,
-} from "@/lib/pdf/annotation-ref";
-import { listPdfAskThreads } from "@/lib/pdf/ask/io";
+import { libraryStore, refreshLibrary } from "@/lib/paper/library-store";
 import { notifyError } from "@/lib/platform/notify";
 import { isMacOS, isTauri } from "@/lib/platform/tauri";
 import { toSafeDisposer } from "@/lib/platform/tauri-events";
+import { settingsStore } from "@/lib/settings/store";
 import { closeCurrentWindow } from "@/lib/shell/close-window";
 import { openSettingsWindow } from "@/lib/shell/settings-window";
 import { resolveShortcutId } from "@/lib/shell/shortcuts";
 import { setAgentPanelMounted } from "@/lib/shell/ui-store";
-import { joinVaultPath } from "@/lib/vault";
-import { paperDirFromPath } from "@/lib/vault/paper-folders";
 import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
-import { getVaultPath, refreshTree, setVaultPath } from "@/lib/vault/store";
-import { wikiTargetForPaper } from "@/lib/wiki/annotation-link";
+import {
+	getVaultPath,
+	refreshTree,
+	setVaultPath,
+	vaultStore,
+} from "@/lib/vault/store";
 import {
 	rebuildWikiAndNotify,
 	shouldIgnoreInternalRenameEvent,
 } from "@/lib/wiki/store";
-import { openCitation } from "@/lib/workspace/actions";
 import {
 	type FeatureViewType,
 	readFeatureWindowView,
@@ -86,6 +64,11 @@ import {
 const AgentPanel = lazy(() =>
 	import("@/components/agent/agent-panel").then((m) => ({
 		default: m.AgentPanel,
+	})),
+);
+const FeatureAnnotations = lazy(() =>
+	import("@/components/shell/feature-annotations").then((m) => ({
+		default: m.FeatureAnnotations,
 	})),
 );
 
@@ -120,7 +103,9 @@ function viewTitleKey(
 }
 
 function handleAgentOpenSource(source: string): void {
-	openCitation(source);
+	void import("@/lib/workspace/viewer-actions").then((m) =>
+		m.openCitation(source),
+	);
 }
 
 /**
@@ -152,136 +137,6 @@ async function openFeatureVault(
 	if (ticket === hold.current()) await refreshLibrary();
 }
 
-function FeatureAnnotations({
-	selectedPath,
-	vaultPath,
-	vaultPaperPaths,
-	refreshRevision,
-}: {
-	selectedPath: string | null;
-	vaultPath: string | null;
-	vaultPaperPaths: string[];
-	refreshRevision: number;
-}) {
-	const paperAbs = useMemo(() => {
-		if (!selectedPath || !vaultPath) return null;
-		if (
-			isLibraryVirtualPath(selectedPath) ||
-			isTrashVirtualPath(selectedPath)
-		) {
-			return null;
-		}
-		const relative = toVaultRelative(vaultPath, selectedPath);
-		const paperDir = paperDirFromPath(relative, vaultPaperPaths);
-		if (!paperDir) return null;
-		return joinVaultPath(vaultPath, paperDir);
-	}, [selectedPath, vaultPath, vaultPaperPaths]);
-
-	const [diskSummaries, setDiskSummaries] = useState<PaperAnnotationSummary[]>(
-		[],
-	);
-	const [diskAsks, setDiskAsks] = useState<AskRow[]>([]);
-	const [diskVisuals, setDiskVisuals] = useState<PdfVisualSessionTrace[]>([]);
-	const [visualThumbs, setVisualThumbs] = useState<
-		Record<string, PdfVisualTraceThumbnail>
-	>({});
-
-	useEffect(() => {
-		void refreshRevision;
-		if (!paperAbs) {
-			setDiskSummaries([]);
-			setDiskAsks([]);
-			setDiskVisuals([]);
-			return;
-		}
-		let cancelled = false;
-		void (async () => {
-			const [summaries, asks, visuals] = await Promise.all([
-				listPaperAnnotationSummaries(paperAbs),
-				listPdfAskThreads(paperAbs),
-				readPdfVisualTraces(paperAbs),
-			]);
-			if (cancelled) return;
-			setDiskSummaries(summaries);
-			setDiskVisuals(visuals);
-			setDiskAsks(
-				asks
-					.filter((th) => th.messages.some((m) => m.role === "user"))
-					.map((th) => {
-						const firstUser = th.messages.find((m) => m.role === "user");
-						return {
-							id: th.id,
-							page: th.anchor.page,
-							preview:
-								firstUser?.content.trim() || th.anchor.quote?.trim() || th.id,
-							messageCount: th.messages.filter(
-								(m) => m.role === "user" || m.role === "assistant",
-							).length,
-						};
-					}),
-			);
-		})();
-		return () => {
-			cancelled = true;
-		};
-	}, [paperAbs, refreshRevision]);
-
-	useEffect(() => {
-		let cancelled = false;
-		void loadPdfVisualTraceThumbnails(paperAbs, diskVisuals).then((images) => {
-			if (!cancelled) setVisualThumbs(images);
-		});
-		return () => {
-			cancelled = true;
-		};
-	}, [paperAbs, diskVisuals]);
-
-	const visualTraceRows = useMemo<VisualTraceRow[]>(
-		() =>
-			diskVisuals.length
-				? [...diskVisuals]
-						.sort(
-							(a, b) =>
-								a.page - b.page || (a.rects[0]?.y ?? 0) - (b.rects[0]?.y ?? 0),
-						)
-						.map((tr) => ({
-							id: tr.id,
-							page: tr.page,
-							preview: tracePreview(tr, "Visual annotation", 160),
-							linkAlias: annotationWikilinkAlias(null, tr.comment),
-							thumbnail: visualThumbs[tr.id] ?? null,
-						}))
-				: diskSummaries
-						.filter((s) => s.kind === "visual" || s.kind === "agent-trace")
-						.map((s) => ({
-							id: s.id,
-							page: s.page,
-							preview: s.preview,
-							linkAlias: annotationWikilinkAlias(null, s.preview),
-						})),
-		[diskVisuals, diskSummaries, visualThumbs],
-	);
-
-	const wikiTarget = useMemo(() => {
-		if (!paperAbs || !vaultPath) return null;
-		const rel = toVaultRelative(vaultPath, paperAbs);
-		return rel ? wikiTargetForPaper(rel, rel) : null;
-	}, [paperAbs, vaultPath]);
-
-	// Jump actions need the main-window PDF handle — list-only in the popout.
-	return (
-		<AnnotationsPanel
-			asks={diskAsks}
-			visualTraces={visualTraceRows}
-			wikiTarget={wikiTarget}
-			onJumpAsk={() => {}}
-			onDeleteAsk={() => {}}
-			onJumpVisual={() => {}}
-			onDeleteVisual={() => {}}
-		/>
-	);
-}
-
 export function FeatureWindowRoot() {
 	useInteractiveTasks();
 	useEffect(registerPdfTurnFinalizers, []);
@@ -302,12 +157,18 @@ export function FeatureWindowRoot() {
 	});
 	const vaultHold = useWindowVaultHold();
 
-	const vaultPath = useVaultStore((s) => s.vaultPath);
-	const vaultFilePaths = useVaultStore((s) => s.vaultFilePaths);
-	const vaultDirPaths = useVaultStore((s) => s.vaultDirPaths);
-	const vaultPaperPaths = useVaultStore((s) => s.vaultPaperPaths);
-	const paperMetaByRelPath = useLibraryStore((s) => s.paperMetaByRelPath);
-	const paperTreeLabelMode = useSettings((s) => s.paperTreeLabelMode);
+	const vaultPath = useStore(vaultStore, (s) => s.vaultPath);
+	const vaultFilePaths = useStore(vaultStore, (s) => s.vaultFilePaths);
+	const vaultDirPaths = useStore(vaultStore, (s) => s.vaultDirPaths);
+	const vaultPaperPaths = useStore(vaultStore, (s) => s.vaultPaperPaths);
+	const paperMetaByRelPath = useStore(
+		libraryStore,
+		(s) => s.paperMetaByRelPath,
+	);
+	const paperTreeLabelMode = useStore(
+		settingsStore,
+		(s) => s.paperTreeLabelMode,
+	);
 
 	const onDiskChange = useCallback(
 		(_absPath: string) => {
@@ -508,12 +369,14 @@ export function FeatureWindowRoot() {
 						/>
 					</Suspense>
 				) : view === "annotations" ? (
-					<FeatureAnnotations
-						selectedPath={selectedPath}
-						vaultPath={vaultPath}
-						vaultPaperPaths={vaultPaperPaths}
-						refreshRevision={annotationsRevision}
-					/>
+					<Suspense fallback={null}>
+						<FeatureAnnotations
+							selectedPath={selectedPath}
+							vaultPath={vaultPath}
+							vaultPaperPaths={vaultPaperPaths}
+							refreshRevision={annotationsRevision}
+						/>
+					</Suspense>
 				) : null}
 			</div>
 		</div>
