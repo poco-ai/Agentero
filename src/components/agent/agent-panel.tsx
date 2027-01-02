@@ -24,7 +24,10 @@ import { SidebarHistoryTrailing } from "@/components/agent/agent-history";
 import { AgentPermissionDialog } from "@/components/agent/agent-permission-dialog";
 import { AgentRelatedSessions } from "@/components/agent/agent-related-sessions";
 import { AgentSessionHeader } from "@/components/agent/agent-session-header";
-import { AgentSwitcher } from "@/components/agent/agent-switcher";
+import {
+	AgentSwitcher,
+	getAgentCycleDirection,
+} from "@/components/agent/agent-switcher";
 import {
 	BottomChatSessionBar,
 	ChatAction,
@@ -486,6 +489,9 @@ export const AgentPanel = memo(function AgentPanel({
 		(opt) => opt.key === selected?.key,
 	);
 	const hasContext = Boolean(currentFilePath || mentionChipPaths.length);
+	const handleCycleAgent = useStableCallback((direction: 1 | -1 = 1) => {
+		actions.handleCycleAgent(direction);
+	});
 	const welcome = useMemo(
 		() => (
 			<ZenWelcome
@@ -498,6 +504,7 @@ export const AgentPanel = memo(function AgentPanel({
 				hasContext={hasContext}
 				agentDisabled={agentSwitchDisabled}
 				onSelectAgent={handleSelectAgent}
+				onCycleAgent={handleCycleAgent}
 				onOpenAgentSettings={onOpenAgentSettings}
 			/>
 		),
@@ -511,6 +518,7 @@ export const AgentPanel = memo(function AgentPanel({
 			hasContext,
 			agentSwitchDisabled,
 			handleSelectAgent,
+			handleCycleAgent,
 			onOpenAgentSettings,
 		],
 	);
@@ -776,22 +784,23 @@ export const AgentPanel = memo(function AgentPanel({
 			if (floating) bottom.collapse();
 		},
 	);
-	const handleComposerKeyDown = useStableCallback(
+	const handlePanelKeyDown = useStableCallback(
 		(event: ReactKeyboardEvent<HTMLElement>) => {
 			if (
-				event.ctrlKey &&
-				!event.metaKey &&
-				!event.altKey &&
-				!event.shiftKey &&
-				!event.nativeEvent.isComposing &&
-				!agentSwitchDisabled &&
-				options.length > 1 &&
-				(event.key === "." || event.key === ",")
+				event.defaultPrevented ||
+				agentSwitchDisabled ||
+				options.length <= 1
 			) {
-				event.preventDefault();
-				actions.handleCycleAgent(event.key === "," ? -1 : 1);
 				return;
 			}
+			const direction = getAgentCycleDirection(event);
+			if (direction === null) return;
+			event.preventDefault();
+			handleCycleAgent(direction);
+		},
+	);
+	const handleComposerKeyDown = useStableCallback(
+		(event: ReactKeyboardEvent<HTMLElement>) => {
 			handleComposerMenuKeyDown(event);
 		},
 	);
@@ -833,6 +842,7 @@ export const AgentPanel = memo(function AgentPanel({
 			ref={workStatusSectionRef}
 			data-agent-panel
 			data-bottom-chat={bottomMode}
+			onKeyDown={handlePanelKeyDown}
 			onPointerEnter={floating ? bottom.onDockPointerEnter : undefined}
 			onPointerLeave={floating ? bottom.onDockPointerLeave : undefined}
 			className={cn(
@@ -920,6 +930,7 @@ export const AgentPanel = memo(function AgentPanel({
 								selectedAgentId={selectedAgentId}
 								disabled={agentSwitchDisabled}
 								onSelect={handleSelectAgent}
+								onCycleAgent={handleCycleAgent}
 								onOpenAgentSettings={onOpenAgentSettings}
 								side={bottomDock ? "right" : "bottom"}
 							/>

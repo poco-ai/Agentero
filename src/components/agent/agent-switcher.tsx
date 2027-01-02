@@ -1,5 +1,9 @@
 import { Check, ChevronDown, Settings } from "lucide-react";
-import { memo, type ReactNode } from "react";
+import {
+	memo,
+	type KeyboardEvent as ReactKeyboardEvent,
+	type ReactNode,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import {
@@ -13,12 +17,42 @@ import {
 import type { AgentOption } from "@/lib/agent/chat-state";
 import { AgentLogo } from "./agent-logo";
 
+export function getAgentCycleDirection(event: {
+	ctrlKey: boolean;
+	metaKey: boolean;
+	altKey: boolean;
+	shiftKey: boolean;
+	key: string;
+	code: string;
+	isComposing?: boolean;
+	nativeEvent?: { isComposing?: boolean };
+}): 1 | -1 | null {
+	if (
+		!event.ctrlKey ||
+		event.metaKey ||
+		event.altKey ||
+		event.shiftKey ||
+		event.isComposing ||
+		event.nativeEvent?.isComposing
+	) {
+		return null;
+	}
+	if (event.code === "Period" || event.key === "." || event.key === "。") {
+		return 1;
+	}
+	if (event.code === "Comma" || event.key === "," || event.key === "，") {
+		return -1;
+	}
+	return null;
+}
+
 export const AgentSwitcher = memo(function AgentSwitcher({
 	options,
 	selected,
 	selectedAgentId,
 	disabled,
 	onSelect,
+	onCycleAgent,
 	onOpenAgentSettings,
 	trigger,
 	align = "start",
@@ -29,6 +63,7 @@ export const AgentSwitcher = memo(function AgentSwitcher({
 	selectedAgentId: string | null;
 	disabled: boolean;
 	onSelect: (opt: AgentOption) => void;
+	onCycleAgent?: (direction: 1 | -1) => void;
 	onOpenAgentSettings?: () => void;
 	/**
 	 * Custom trigger (e.g. the Agent workspace headline). It must be a DOM
@@ -68,6 +103,13 @@ export const AgentSwitcher = memo(function AgentSwitcher({
 				align={align}
 				sideOffset={side === "right" ? 8 : 4}
 				collisionPadding={8}
+				onKeyDown={(event: ReactKeyboardEvent<HTMLDivElement>) => {
+					if (disabled || options.length <= 1 || !onCycleAgent) return;
+					const direction = getAgentCycleDirection(event);
+					if (direction === null) return;
+					event.preventDefault();
+					onCycleAgent(direction);
+				}}
 				className="flex max-h-[min(22rem,var(--radix-dropdown-menu-content-available-height))] min-w-[200px] flex-col overflow-hidden"
 			>
 				<DropdownMenuLabel className="flex shrink-0 items-center justify-between gap-3 text-xs text-muted-foreground">

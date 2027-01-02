@@ -57,6 +57,7 @@ export type ZenWelcomeProps = {
 	/** A run or a switch is in flight, so the harness cannot change. */
 	agentDisabled: boolean;
 	onSelectAgent: (opt: AgentOption) => void;
+	onCycleAgent?: (direction: 1 | -1) => void;
 	onOpenAgentSettings?: () => void;
 };
 
@@ -180,6 +181,7 @@ export const ZenWelcome = memo(function ZenWelcome({
 	ready,
 	agentDisabled,
 	onSelectAgent,
+	onCycleAgent,
 	onOpenAgentSettings,
 	hasContext,
 }: ZenWelcomeProps) {
@@ -234,6 +236,7 @@ export const ZenWelcome = memo(function ZenWelcome({
 						selectedAgentId={selectedAgentId}
 						disabled={agentDisabled || agentLoading}
 						onSelect={onSelectAgent}
+						onCycleAgent={onCycleAgent}
 						onOpenAgentSettings={onOpenAgentSettings}
 						trigger={headlineTrigger({
 							name: agentName,
