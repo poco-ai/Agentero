@@ -10,7 +10,10 @@ import {
 import { useTranslation } from "react-i18next";
 import { useStore } from "zustand";
 import { registerPdfTurnFinalizers } from "@/app/bootstrap/pdf-turn-finalizers";
-import { clearPopoutVaultStores } from "@/app/bootstrap/popout-vault-reset";
+import {
+	clearPopoutVaultStores,
+	registerPopoutVaultResets,
+} from "@/app/bootstrap/popout-vault-reset";
 import {
 	noteExternalLibraryPaths,
 	noteTreePaths,
@@ -118,16 +121,14 @@ async function openFeatureVault(
 	ticket: number,
 	refreshIfUnopened: boolean,
 ): Promise<void> {
-	const alreadyOpen = vaultPathsMatch(getVaultPath(), vault);
-	if (!alreadyOpen && getVaultPath()) {
-		clearPopoutVaultStores();
-	}
+	const previous = getVaultPath();
+	const alreadyOpen = vaultPathsMatch(previous, vault);
 	await attachWindowToVault(vault);
 	if (ticket !== hold.current()) return;
 	const opened = vaultPathsMatch(getVaultPath(), vault);
 	if (opened) await hold.adopt(vault, ticket);
 	if (ticket !== hold.current()) return;
-	if (!opened && !refreshIfUnopened) return;
+	if (!opened && (previous || !refreshIfUnopened)) return;
 	await refreshTree(vault);
 	// A real attach already rebuilt the Wiki in attachWindowToVault.
 	if (ticket !== hold.current()) return;
@@ -139,6 +140,7 @@ async function openFeatureVault(
 
 export function FeatureWindowRoot() {
 	useInteractiveTasks();
+	useEffect(registerPopoutVaultResets, []);
 	useEffect(registerPdfTurnFinalizers, []);
 	useSaveOnWindowClose();
 	useExternalFileDrop({ allowImport: false });
@@ -243,8 +245,11 @@ export function FeatureWindowRoot() {
 					void vaultHold
 						.enqueue(ticket, async () => {
 							if (!next) {
-								clearPopoutVaultStores();
-								setVaultPath(null);
+								const current = getVaultPath();
+								if (current) {
+									clearPopoutVaultStores(current);
+									setVaultPath(null);
+								}
 								await vaultHold.adopt("", ticket);
 							} else if (
 								!vaultPathsMatch(getVaultPath(), next) ||

@@ -49,3 +49,8 @@ export const messageSelectionStore = createStore<MessageSelectionState>(
 		clear: () => set({ scopeKey: null, selectedIds: new Set() }),
 	}),
 );
+
+/** Drop multi-message selection state on vault switch. */
+export function clearMessageSelectionVaultState(): void {
+	messageSelectionStore.getState().clear();
+}

@@ -175,10 +175,24 @@ export function receiveTexResult(payload: LatexCompileResult): void {
 let listeners: Promise<void> | null = null;
 let disposeListeners: (() => void) | null = null;
 let listenerGeneration = 0;
+let pagehideBound = false;
+
+function handlePageHide(): void {
+	disposeTexBuildEvents();
+}
+
+/** Drop TeX compile snapshots and dependency maps on vault switch. */
+export function clearTexBuildVaultState(): void {
+	texBuildStore.setState({ byRoot: {}, dependencies: {} });
+}
 
 /** Install before enqueueing, so even a very fast compiler cannot outrun the UI. */
 export function ensureTexBuildEvents(): Promise<void> {
 	if (!isTauri()) return Promise.resolve();
+	if (!pagehideBound && typeof window !== "undefined") {
+		window.addEventListener("pagehide", handlePageHide);
+		pagehideBound = true;
+	}
 	if (!listeners) {
 		const gen = ++listenerGeneration;
 		listeners = (async () => {
@@ -214,6 +228,10 @@ export function ensureTexBuildEvents(): Promise<void> {
 
 /** Tear down the singleton TeX build event listeners. */
 export function disposeTexBuildEvents(): void {
+	if (pagehideBound && typeof window !== "undefined") {
+		window.removeEventListener("pagehide", handlePageHide);
+		pagehideBound = false;
+	}
 	listenerGeneration += 1;
 	listeners = null;
 	disposeListeners?.();

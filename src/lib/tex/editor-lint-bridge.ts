@@ -21,3 +21,9 @@ export const pendingEditorLineJump = createStore<{
 	path: string;
 	line: number;
 }>(() => ({ path: "", line: 0 }));
+
+/** Drop editor lint bridge and pending compile-error jump on vault switch. */
+export function clearEditorLintVaultState(): void {
+	editorLintStore.setState({ current: null });
+	pendingEditorLineJump.setState({ path: "", line: 0 });
+}

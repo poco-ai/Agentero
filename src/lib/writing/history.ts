@@ -48,6 +48,14 @@ export function reloadOpenWritingFiles(): void {
 	}));
 }
 
+/** Clear pending reload path on vault switch while keeping monotonic token. */
+export function clearWritingFileReloadVaultState(): void {
+	writingFileReloadStore.setState((state) => ({
+		path: "",
+		token: state.token,
+	}));
+}
+
 export function contentHash(text: string): string {
 	let hash = 2166136261;
 	for (let index = 0; index < text.length; index++) {

@@ -4,6 +4,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { registerPopoutVaultResets } from "@/app/bootstrap/popout-vault-reset";
 import { TrafficLightSpacer } from "@/components/shell/traffic-light-spacer";
 import { WikiNavProvider } from "@/components/shell/wiki-nav-provider";
 import { WindowControls } from "@/components/shell/window-controls";
@@ -63,6 +64,7 @@ import {
 	loadTabResources,
 	normalizeTabPath,
 	patchFromTabResources,
+	revokeTabMediaSources,
 	syncTabSeedsForPath,
 	tabIsPaperNotes,
 } from "@/lib/workspace/tabs";
@@ -144,9 +146,17 @@ export function DocWindowRoot() {
 	useExternalFileDrop({ allowImport: false });
 	const vaultHold = useWindowVaultHold();
 
+	useEffect(registerPopoutVaultResets, []);
+
 	useEffect(() => {
 		if (!isTauri()) return;
 		return initLifecycleBridge();
+	}, []);
+
+	useEffect(() => {
+		return () => {
+			revokeTabMediaSources(tabRef.current);
+		};
 	}, []);
 
 	useEffect(() => {
@@ -179,12 +189,26 @@ export function DocWindowRoot() {
 			}
 			if (cancelled || ticket !== vaultHold.current()) return;
 
+			const replaceTab = (nextTab: DocTab) => {
+				const prev = tabRef.current;
+				tabRef.current = nextTab;
+				setTab(nextTab);
+				if (prev) {
+					if (prev.pdfUrl && prev.pdfUrl !== nextTab.pdfUrl) {
+						revokeTabMediaSources({ pdfUrl: prev.pdfUrl, imageUrl: null });
+					}
+					if (prev.imageUrl && prev.imageUrl !== nextTab.imageUrl) {
+						revokeTabMediaSources({ pdfUrl: null, imageUrl: prev.imageUrl });
+					}
+				}
+			};
+
 			// Unregistered URL modes are ignored (viewerModeSpec throws otherwise).
 			const preferMode = isCenterViewMode(params.mode)
 				? params.mode
 				: undefined;
 			const placeholder = createPlaceholderTab(path, preferMode);
-			setTab(placeholder);
+			replaceTab(placeholder);
 
 			const generation = vaultLoadGeneration();
 			const vs = vaultStore.getState();
@@ -194,7 +218,10 @@ export function DocWindowRoot() {
 				vs.tree,
 				vs.paperFolders,
 			);
-			if (cancelled || vaultLoadGeneration() !== generation) return;
+			if (cancelled || vaultLoadGeneration() !== generation) {
+				revokeTabMediaSources(res);
+				return;
+			}
 			if (res.error) setError(res.error);
 
 			// The placeholder carries the URL-param mode: a PDF popout must not
@@ -203,7 +230,7 @@ export function DocWindowRoot() {
 				...placeholder,
 				...patchFromTabResources(res, placeholder),
 			};
-			setTab(next);
+			replaceTab(next);
 			setReady(true);
 			if (typeof document !== "undefined" && res.title) {
 				document.title = res.title;

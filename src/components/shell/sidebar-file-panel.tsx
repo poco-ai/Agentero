@@ -7,7 +7,10 @@ import { DocumentContent } from "@/components/workspace/doc-view";
 import { useUiStore, useVaultStore } from "@/hooks/use-app-stores";
 import { usePdfTranslationPaneOpen } from "@/hooks/use-pdf-document-surface";
 import { errorText } from "@/lib/core/error";
-import { revokePdfViewerSource } from "@/lib/paper/media";
+import {
+	leaseBlobViewerSource,
+	revokePdfViewerSource,
+} from "@/lib/paper/media";
 import { notesPathForPaper } from "@/lib/paper/paths";
 import { removeTabAnnotations } from "@/lib/pdf/annotations-store";
 import { paperDirFromPath } from "@/lib/vault/paper-folders";
@@ -127,7 +130,7 @@ export function SidebarFilePanel({
 			const current = getSidebarDocuments().find((tab) => tab.id === api.id);
 			if (cancelled || !current || current.path !== path) return;
 			const nextImageUrl = data.imageBytes
-				? URL.createObjectURL(
+				? leaseBlobViewerSource(
 						new Blob([data.imageBytes], {
 							type: imageMimeFromPath(path),
 						}),

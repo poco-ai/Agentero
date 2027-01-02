@@ -90,3 +90,9 @@ export function clearComparisonTranslation(viewId: string): void {
 		return next;
 	}, true);
 }
+
+/** Drop all cached reflow PDF snapshots on vault switch. */
+export function clearAllComparisonTranslations(): void {
+	if (Object.keys(comparisonTranslationsStore.getState()).length === 0) return;
+	comparisonTranslationsStore.setState({}, true);
+}

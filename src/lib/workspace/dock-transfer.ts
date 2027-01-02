@@ -161,6 +161,7 @@ export function commitMainPanelRemoval(viewId: string): void {
 	cancelPdfNavigationForTab(viewId);
 	removeTabAnnotations([viewId]);
 	dockHandle()?.removePanel(viewId);
+	persistMainLayoutNow();
 }
 
 /** Whether a rail panel can move to the main workspace. */

@@ -10,6 +10,7 @@ import {
 	ownsJobTerminalNotification,
 } from "@/app/bootstrap/job-notifications";
 import { registerPdfTurnFinalizers } from "@/app/bootstrap/pdf-turn-finalizers";
+import { registerPopoutVaultResets } from "@/app/bootstrap/popout-vault-reset";
 import {
 	noteCommittedLibraryList,
 	noteCommittedPaths,
@@ -26,7 +27,7 @@ import {
 	reconcileProjectedJobsForVault,
 	registerActiveVaultLookup,
 } from "@/lib/jobs/job-center";
-import { lifecycle } from "@/lib/lifecycle";
+import { lifecycle, registerVaultReset, runVaultReset } from "@/lib/lifecycle";
 import { jobTerminalCue } from "@/lib/lifecycle/job-cues";
 import {
 	dismissPaperBackfill,
@@ -36,29 +37,20 @@ import {
 	cancelSilentCitationBackfill,
 	scheduleSilentCitationBackfill,
 } from "@/lib/paper/citation-backfill";
-import {
-	clearLibraryVaultState,
-	refreshLibrary,
-} from "@/lib/paper/library-store";
-import { clearAnnotationsVaultState } from "@/lib/pdf/annotations-store";
+import { refreshLibrary } from "@/lib/paper/library-store";
 import { clearCitationDestKeyMapCache } from "@/lib/pdf/citation-dest-map";
-import { clearLayoutVaultState } from "@/lib/pdf/layout/store";
-import { clearRetainedTranslationSnapshots } from "@/lib/pdf/layout/translation-job";
 import { callCommand } from "@/lib/platform/ipc";
 import { notifySuccess } from "@/lib/platform/notify";
 import { perfActive, perfFollow } from "@/lib/platform/perf";
 import { isTauri } from "@/lib/platform/tauri";
 import { recommendArxiv } from "@/lib/recommend";
-import { clearReviewVaultState, initVaultReview } from "@/lib/review/store";
+import { initVaultReview } from "@/lib/review/store";
 import {
 	clearUiVaultState,
 	setFeaturePoppedOut,
 	setSettingsOpenState,
 } from "@/lib/shell/ui-store";
-import {
-	clearTexProjectIndexVaultState,
-	startTexProjectIndex,
-} from "@/lib/tex/project-index";
+import { startTexProjectIndex } from "@/lib/tex/project-index";
 import { playCue } from "@/lib/ui/sound";
 import { joinVaultPath } from "@/lib/vault/path";
 import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
@@ -69,10 +61,7 @@ import {
 	scheduleTreeRefresh,
 } from "@/lib/vault/store";
 import { holdWindowVault } from "@/lib/vault/window-hold";
-import {
-	clearWikiVaultState,
-	trackInternalRenamePaths,
-} from "@/lib/wiki/store";
+import { trackInternalRenamePaths } from "@/lib/wiki/store";
 import {
 	refreshOpenPaperPdf,
 	remapMovedWorkspacePaths,
@@ -83,14 +72,67 @@ import {
 	clearAgentHandoffIncomplete,
 	isFeatureViewType,
 } from "@/lib/workspace/feature-window";
+import { clearNoteRenameRequest } from "@/lib/workspace/paper-note-rename";
 import { reconcileExternalLibraryChange } from "@/lib/workspace/papers/reconcile";
 import { seedVaultSkills } from "@/lib/workspace/vault-actions";
-import { resetViewHandleRegistry } from "@/lib/workspace/view-handle-registry";
+import { clearWritingTreeVaultState } from "@/lib/writing/tree-target";
 
 export function registerLifecycleHandlers(): () => void {
 	registerActiveVaultLookup(getVaultPath);
 	registerExternalLibraryReconciler(reconcileExternalLibraryChange);
 	const offs = [
+		registerPopoutVaultResets(),
+		registerVaultReset({
+			id: "paper:backfill",
+			scope: "main",
+			reset: ({ vaultId }) => {
+				if (vaultId) dismissPaperBackfill(vaultId);
+			},
+		}),
+		registerVaultReset({
+			id: "paper:citation-backfill",
+			scope: "main",
+			reset: ({ vaultId }) => {
+				if (vaultId) cancelSilentCitationBackfill(vaultId);
+			},
+		}),
+		registerVaultReset({
+			id: "agent:session",
+			scope: "main",
+			reset: clearAgentVaultState,
+		}),
+		registerVaultReset({
+			id: "agent:zen",
+			scope: "main",
+			reset: ({ keepAgentWindow }) => {
+				if (!keepAgentWindow) closeZenWorkspace();
+			},
+		}),
+		registerVaultReset({
+			id: "pdf:citation-dest-map",
+			scope: "main",
+			reset: clearCitationDestKeyMapCache,
+		}),
+		registerVaultReset({
+			id: "writing:tree",
+			scope: "main",
+			reset: clearWritingTreeVaultState,
+		}),
+		registerVaultReset({
+			id: "workspace:note-rename",
+			scope: "main",
+			reset: clearNoteRenameRequest,
+		}),
+		registerVaultReset({
+			id: "shell:ui",
+			scope: "main",
+			reset: ({ keepAgentWindow }) => clearUiVaultState({ keepAgentWindow }),
+		}),
+		registerVaultReset({
+			id: "jobs:projected",
+			scope: "main",
+			reset: () => reconcileProjectedJobsForVault(null),
+		}),
 		registerPdfTurnFinalizers(),
 		startTexProjectIndex(),
 		// Full-document layout translation runs for minutes with the user
@@ -121,25 +163,11 @@ export function registerLifecycleHandlers(): () => void {
 			const session = currentVaultSession();
 			if (session.vaultPath !== vaultId) return;
 			const clearState = () => {
-				dismissPaperBackfill(vaultId);
-				cancelSilentCitationBackfill(vaultId);
-				clearLibraryVaultState();
-				clearWikiVaultState();
-				clearAgentVaultState();
 				// A switch from inside the Agent window (the greeting's vault menu)
 				// keeps the window up with a fresh greeting; every other switch drops
 				// the old conversations and falls back to the reading workspace.
 				const keepAgentWindow = rebaseAgentWindowForVaultSwitch();
-				if (!keepAgentWindow) closeZenWorkspace();
-				clearAnnotationsVaultState();
-				clearReviewVaultState();
-				clearLayoutVaultState();
-				clearRetainedTranslationSnapshots();
-				clearCitationDestKeyMapCache();
-				clearTexProjectIndexVaultState();
-				resetViewHandleRegistry();
-				clearUiVaultState({ keepAgentWindow });
-				reconcileProjectedJobsForVault(null);
+				runVaultReset({ scope: "main", vaultId, keepAgentWindow });
 			};
 			// The old window state must be gone before the next vault is published.
 			const detach = session.onDispose(clearState);

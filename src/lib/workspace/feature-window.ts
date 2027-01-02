@@ -99,12 +99,22 @@ async function openOrFocusFeatureWindow(
 			? (getTabs().find((t) => t.id === activeId) ?? null)
 			: null;
 		const { WebviewWindow } = await import("@tauri-apps/api/webviewWindow");
-		const existed =
-			(await WebviewWindow.getByLabel(featureWindowLabel(view))) != null;
-		if (view === "agent" && existed && agentHandoffIncomplete) {
-			notifyError(i18n.t("app:windows.agentMoveFailed"));
-			return false;
+		let existingWin = await WebviewWindow.getByLabel(featureWindowLabel(view));
+		if (view === "agent" && existingWin && agentHandoffIncomplete) {
+			// A prior popout failed its session handoff and stayed open. Close it so
+			// the user can retry cleanly instead of staying permanently wedged.
+			const closed = await existingWin
+				.close()
+				.then(() => true)
+				.catch(() => false);
+			if (!closed) {
+				notifyError(i18n.t("app:windows.agentMoveFailed"));
+				return false;
+			}
+			agentHandoffIncomplete = false;
+			existingWin = null;
 		}
+		const existed = existingWin != null;
 		// Keep the main panel mounted and start listening
 		// before the new webview can emit ready. An existing agent window is
 		// not handed a snapshot.
@@ -131,6 +141,19 @@ async function openOrFocusFeatureWindow(
 			return false;
 		}
 		if (handoff && !(await handoff.delivered)) {
+			handoff.stop();
+			// Close the unresponsive newly opened popout so the next attempt can
+			// start fresh instead of wedging on `agentHandoffIncomplete`.
+			const openedWin = await WebviewWindow.getByLabel(
+				featureWindowLabel(view),
+			).catch(() => null);
+			const closed = openedWin
+				? await openedWin
+						.close()
+						.then(() => true)
+						.catch(() => false)
+				: true;
+			agentHandoffIncomplete = !closed;
 			notifyError(i18n.t("app:windows.agentMoveFailed"));
 			return false;
 		}
@@ -165,7 +188,6 @@ export async function focusFeatureWindow(
 	if (!isTauri()) return false;
 	if (view === "agent") {
 		await agentOpening;
-		if (agentHandoffIncomplete) return false;
 	}
 	let win: Awaited<
 		ReturnType<
@@ -180,10 +202,12 @@ export async function focusFeatureWindow(
 		return false;
 	}
 	if (!win) {
+		if (view === "agent") agentHandoffIncomplete = false;
 		const { setFeaturePoppedOut } = await import("@/lib/shell/ui-store");
 		setFeaturePoppedOut(view, false);
 		return false;
 	}
+	if (view === "agent" && agentHandoffIncomplete) return false;
 	try {
 		await win.setFocus();
 		return await clearMainHostForFeature(view);

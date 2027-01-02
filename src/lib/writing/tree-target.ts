@@ -29,3 +29,12 @@ export const writingTreeStore = createStore<WritingTreeState>(() => ({
 export function bumpWritingTreeRevision(): void {
 	writingTreeStore.setState((state) => ({ revision: state.revision + 1 }));
 }
+
+/** Clear vault-scoped selection and pending delete confirmation on vault switch. */
+export function clearWritingTreeVaultState(): void {
+	writingTreeStore.setState((state) => ({
+		target: null,
+		deleteRequest: null,
+		revision: state.revision,
+	}));
+}

@@ -23,6 +23,10 @@ export function requestNoteRename(panelId: string): void {
 	noteRenameRequest.setState({ panelId });
 }
 
+export function clearNoteRenameRequest(): void {
+	noteRenameRequest.setState({ panelId: null });
+}
+
 /** Current tab-style name of a note (no `.md`), used to seed the input. */
 export function paperNoteRenameSeed(path: string): string {
 	return basenameOf(path).replace(/\.md$/i, "");

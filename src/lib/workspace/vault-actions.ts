@@ -11,8 +11,9 @@ import i18n from "@/i18n";
 import { clearSelections } from "@/lib/agent/selection-store";
 import { clearVisualDrafts } from "@/lib/agent/visual-context-store";
 import { errorText } from "@/lib/core/error";
-import { dirnameOf, displayPath } from "@/lib/core/path";
+import { dirnameOf, displayPath, matchesVault } from "@/lib/core/path";
 import { flushPendingLayouts, preloadWorkspaceLayout } from "@/lib/layout";
+import { runVaultReset } from "@/lib/lifecycle/vault-reset";
 import {
 	arePaperNotes,
 	collectPaperFoldersFromTree,
@@ -279,6 +280,8 @@ export async function openRecentVault(path: string): Promise<void> {
 	await openLocalVaultPath(path, { missingAsRecentError: true });
 }
 
+let latestAttach = 0;
+
 /**
  * Attach a popout window (`doc` / `feature`) to a local or remote vault
  * without mutating `LAST_VAULT_KEY`, reordering or pruning `recentVaults`,
@@ -289,41 +292,41 @@ export async function attachWindowToVault(vaultPath: string): Promise<boolean> {
 	const trimmed = vaultPath?.trim();
 	if (!trimmed || !isTauri()) return false;
 	const current = getVaultPath();
-	if (
-		current &&
-		current.replace(/[\\/]+$/, "") === trimmed.replace(/[\\/]+$/, "")
-	) {
-		return true;
-	}
-	const ticket = ++latestSwitch;
+	if (matchesVault(current, trimmed)) return true;
+	const ticket = ++latestAttach;
 	setVaultBusy(true);
 	try {
 		if (!isRemoteVaultHandle(trimmed)) {
 			await ensureLocalFsScope(trimmed);
 			const { exists } = await import("@tauri-apps/plugin-fs");
 			const found = await exists(trimmed);
-			if (ticket !== latestSwitch) return false;
+			if (ticket !== latestAttach) return false;
 			if (!found) {
 				notifyError(i18n.t("app:vault.openPathMissing", { path: trimmed }));
 				return false;
 			}
 		}
-		if (ticket !== latestSwitch) return false;
+		if (ticket !== latestAttach) return false;
+		// Only reset once the target is valid, while the outgoing vault is still active.
+		if (current) {
+			runVaultReset({ scope: "popout", vaultId: current });
+		} else {
+			setTreeSelectedPath(null);
+			setLibraryQuery("");
+			setLibraryScopePath(null);
+			clearVisualDrafts();
+			clearSelections();
+		}
 		setVaultPath(trimmed);
-		setTreeSelectedPath(null);
-		setLibraryQuery("");
-		setLibraryScopePath(null);
-		clearVisualDrafts();
-		clearSelections();
 		if (!isRemoteVaultHandle(trimmed)) {
 			await rebuildWikiAndNotify(trimmed);
 		}
-		return ticket === latestSwitch;
+		return ticket === latestAttach;
 	} catch (error) {
-		if (ticket === latestSwitch) notifyError(errorText(error));
+		if (ticket === latestAttach) notifyError(errorText(error));
 		return false;
 	} finally {
-		if (ticket === latestSwitch) setVaultBusy(false);
+		if (ticket === latestAttach) setVaultBusy(false);
 	}
 }
 

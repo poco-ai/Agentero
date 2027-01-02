@@ -620,7 +620,8 @@ export const DockWorkspace = memo(
 
 		const endSync = useCallback(
 			(api: DockviewApi) => {
-				requestAnimationFrame(() => {
+				const finish = () => {
+					if (apiRef.current !== api) return;
 					syncingRef.current = false;
 					if (
 						uiStore.getState().layoutMode === "reading" ||
@@ -647,7 +648,11 @@ export const DockWorkspace = memo(
 					onActiveRef.current(api.activePanel?.id ?? null);
 					publishVisiblePanels(api);
 					scheduleLayoutSave(api);
-				});
+				};
+				// WebKit suspends animation frames in occluded windows. Popouts
+				// still need the active vault as soon as Dockview finishes syncing.
+				if (document.hidden) queueMicrotask(finish);
+				else requestAnimationFrame(finish);
 			},
 			[publishVisiblePanels, scheduleLayoutSave],
 		);

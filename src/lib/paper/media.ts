@@ -61,6 +61,19 @@ async function tryReadVaultBytes(
 }
 
 /**
+ * Create a refcounted `blob:` URL from an in-memory `Blob`.
+ *
+ * The returned URL starts with one in-process lease. Release it with
+ * {@link revokePdfViewerSource}; shared copies must take another lease via
+ * {@link retainViewerSource}.
+ */
+export function leaseBlobViewerSource(blob: Blob): string {
+	const url = URL.createObjectURL(blob);
+	leaseViewerSource(url);
+	return url;
+}
+
+/**
  * Read a local file into a `blob:` URL for in-app viewers (PDF.js, img tags).
  *
  * Prefer this over `convertFileSrc` / `asset://`: PDF.js issues range/XHR
@@ -74,10 +87,7 @@ export async function localBytesToViewerSource(
 ): Promise<string | null> {
 	const bytes = await tryReadVaultBytes(absPath);
 	if (!bytes) return null;
-	const blob = new Blob([bytes], { type: mimeType });
-	const url = URL.createObjectURL(blob);
-	leaseViewerSource(url);
-	return url;
+	return leaseBlobViewerSource(new Blob([bytes], { type: mimeType }));
 }
 
 /**
