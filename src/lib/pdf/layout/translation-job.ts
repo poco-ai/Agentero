@@ -50,7 +50,13 @@ export type TranslationWireMeta = {
 	layoutPageCount?: number | null;
 } & TranslationRetranslateMeta;
 
-const MAX_RETAINED_SNAPSHOTS = 16;
+const MAX_RETAINED_SNAPSHOTS = 2;
+/**
+ * Async terminal `job:changed` events arrive shortly after `publisher.dispose()`;
+ * expire retained snapshots promptly so settled papers (with full reflow IR)
+ * do not stay pinned in WebContent memory after jobs finish and tabs close.
+ */
+const RETAINED_SNAPSHOT_TTL_MS = 15_000;
 const localSnapshots = new Map<string, TranslationSnapshot>();
 /**
  * Bounded FIFO of recently settled executor snapshots so an async terminal
@@ -58,9 +64,26 @@ const localSnapshots = new Map<string, TranslationSnapshot>();
  * the exact final `items[]` + reflow IR in the same window without a race.
  */
 const retainedSnapshots = new Map<string, TranslationSnapshot>();
+const retainedTimers = new Map<string, ReturnType<typeof setTimeout>>();
 const listeners = new Set<
 	(jobId: string, snapshot: TranslationSnapshot) => void
 >();
+
+function deleteRetainedSnapshot(jobId: string): void {
+	const timer = retainedTimers.get(jobId);
+	if (timer !== undefined) {
+		clearTimeout(timer);
+		retainedTimers.delete(jobId);
+	}
+	retainedSnapshots.delete(jobId);
+}
+
+/** Drop all settled translation snapshots (e.g. on vault switch). */
+export function clearRetainedTranslationSnapshots(): void {
+	for (const timer of retainedTimers.values()) clearTimeout(timer);
+	retainedTimers.clear();
+	retainedSnapshots.clear();
+}
 
 function getLocalSnapshot(jobId: string): TranslationSnapshot | undefined {
 	return localSnapshots.get(jobId) ?? retainedSnapshots.get(jobId);
@@ -70,12 +93,17 @@ function retainLocalSnapshot(jobId: string): void {
 	const snapshot = localSnapshots.get(jobId);
 	localSnapshots.delete(jobId);
 	if (!snapshot) return;
-	retainedSnapshots.delete(jobId);
+	deleteRetainedSnapshot(jobId);
 	retainedSnapshots.set(jobId, snapshot);
+	const timer = setTimeout(() => {
+		retainedTimers.delete(jobId);
+		retainedSnapshots.delete(jobId);
+	}, RETAINED_SNAPSHOT_TTL_MS);
+	retainedTimers.set(jobId, timer);
 	while (retainedSnapshots.size > MAX_RETAINED_SNAPSHOTS) {
 		const oldest = retainedSnapshots.keys().next().value;
 		if (oldest === undefined) break;
-		retainedSnapshots.delete(oldest);
+		deleteRetainedSnapshot(oldest);
 	}
 }
 
@@ -253,7 +281,7 @@ export function createTranslationPublisher(
 				retranslateProgress: retranslate?.retranslateProgress,
 				retranslatePages: retranslate?.retranslatePages,
 			};
-			retainedSnapshots.delete(jobId);
+			deleteRetainedSnapshot(jobId);
 			localSnapshots.set(jobId, snapshot);
 			for (const listener of listeners) listener(jobId, snapshot);
 			pending = snapshot;
@@ -265,6 +293,7 @@ export function createTranslationPublisher(
 		dispose() {
 			if (timer) clearTimeout(timer);
 			timer = undefined;
+			pending = null;
 			retainLocalSnapshot(jobId);
 		},
 	};
