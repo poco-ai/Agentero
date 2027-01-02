@@ -38,6 +38,7 @@ import {
 	unregisterAgentRuntimeScope,
 } from "@/lib/agent/runtime/session-controller";
 import type { AcpCommand } from "@/lib/agent/slash-commands";
+import { onZenSlotRemoved } from "@/lib/agent/zen-store";
 import { isTauri } from "@/lib/platform/tauri";
 
 export type UseAgentSessionRuntimeOptions = {
@@ -162,6 +163,11 @@ export function useAgentSessionRuntime({
 		onAgentScopeReleased(scopeId, () =>
 			unregisterAgentRuntimeScope(listenerScopeKey),
 		);
+		if (scopeId?.startsWith("zen:")) {
+			onZenSlotRemoved(scopeId.slice(4), () =>
+				unregisterAgentRuntimeScope(listenerScopeKey),
+			);
+		}
 		let active = true;
 		void ensureAgentRuntimeListeners().then(
 			() => {

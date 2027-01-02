@@ -17,7 +17,13 @@ import {
 	createAgentSessionStore,
 } from "@/lib/agent/agent-session-store";
 import { cancelAgentRun } from "@/lib/agent/api";
-import { unregisterAgentRuntimeScope } from "@/lib/agent/runtime/session-controller";
+
+const slotRemovedCallbacks = new Map<string, () => void>();
+
+/** Register cleanup (e.g. runtime listener removal) fired when a slot closes. */
+export function onZenSlotRemoved(slotId: string, cleanup: () => void): void {
+	slotRemovedCallbacks.set(slotId, cleanup);
+}
 
 /** Agent shown on a slot row (updated when the slot's harness changes). */
 export type ZenSlotAgent = {
@@ -153,7 +159,9 @@ export const zenStore = createStore<ZenState>((set, get) => ({
 		const slot = state.slots.find((candidate) => candidate.id === id);
 		if (!slot) return;
 		cancelSlotRuns(slot);
-		unregisterAgentRuntimeScope(zenScopeId(id));
+		const cleanup = slotRemovedCallbacks.get(id);
+		slotRemovedCallbacks.delete(id);
+		cleanup?.();
 		const index = state.slots.findIndex((candidate) => candidate.id === id);
 		const slots = state.slots.filter((candidate) => candidate.id !== id);
 		const activeSlotId =
