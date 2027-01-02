@@ -10,6 +10,30 @@ import type { BoxedAnnotationRenderer } from "@embedpdf/plugin-annotation/react"
 import { PASSIVE_LINK_RENDERER } from "@/components/viewer/pdf/layers/link-annotation";
 import { HIGHLIGHT_OPACITY } from "@/lib/pdf/highlight/palette";
 
+/**
+ * Clamp high-opacity highlight fills down to the reader's highlight weight.
+ * Native highlights (Preview, WPS, PDF Studio, Acrobat) commonly write `/CA 1`
+ * or high alpha (`0.7`–`1`) and rely on Multiply blending for translucency.
+ * Keeping lighter opacities intact preserves sentence hints (`0.14`) and
+ * palette-specific weights (`0.35`).
+ */
+export function resolveHighlightOpacity(opacity: number | undefined): number {
+	if (opacity === undefined || !Number.isFinite(opacity)) {
+		return HIGHLIGHT_OPACITY;
+	}
+	if (opacity <= 0) return 0;
+	return Math.min(opacity, HIGHLIGHT_OPACITY);
+}
+
+/**
+ * Layer slot above paper rasters, citation hits (z-2) and translation cover
+ * paper (z-3), and below text selection (z-5) and translated glyphs (z-6).
+ * Setting zIndex on each AnnotationContainer instead of on an outer wrapper
+ * lets light-paper `mix-blend-mode: multiply` blend directly with the page
+ * rasters.
+ */
+const READING_ANNOTATION_Z_INDEX = 4;
+
 export const PASSIVE_HIGHLIGHT_RENDERER: BoxedAnnotationRenderer = {
 	id: "highlight",
 	matches: (annotation) => annotation.type === PdfAnnotationSubtype.HIGHLIGHT,
@@ -33,14 +57,7 @@ export const PASSIVE_HIGHLIGHT_RENDERER: BoxedAnnotationRenderer = {
 							height: segment.size.height * scale,
 							backgroundColor:
 								highlight.strokeColor ?? highlight.color ?? "#fcd34d",
-							// Native highlights (Preview, WPS, PDF Studio) write `/CA 1`
-							// and rely on the appearance stream's Multiply blend for
-							// translucency. PDFium rasterises that blend into an opaque
-							// fill, so paint it at the reader's own highlight weight.
-							opacity:
-								(highlight.opacity ?? 1) >= 0.99
-									? HIGHLIGHT_OPACITY
-									: (highlight.opacity ?? HIGHLIGHT_OPACITY),
+							opacity: resolveHighlightOpacity(highlight.opacity),
 							pointerEvents: "none",
 						}}
 					/>
@@ -48,8 +65,13 @@ export const PASSIVE_HIGHLIGHT_RENDERER: BoxedAnnotationRenderer = {
 			</>
 		);
 	},
-	zIndex: 0,
+	zIndex: READING_ANNOTATION_Z_INDEX,
 	defaultBlendMode: PdfBlendMode.Multiply,
+	containerStyle: (annotation) =>
+		annotation.blendMode === undefined ||
+		annotation.blendMode === PdfBlendMode.Normal
+			? { mixBlendMode: "multiply" }
+			: {},
 	interactionDefaults: {
 		isDraggable: false,
 		isResizable: false,
@@ -96,7 +118,7 @@ export const PASSIVE_UNDERLINE_RENDERER: BoxedAnnotationRenderer = {
 			</>
 		);
 	},
-	zIndex: 0,
+	zIndex: READING_ANNOTATION_Z_INDEX,
 	interactionDefaults: {
 		isDraggable: false,
 		isResizable: false,
@@ -137,7 +159,7 @@ export const PASSIVE_FREE_TEXT_RENDERER: BoxedAnnotationRenderer = {
 					width: text.rect.size.width * scale,
 					height: text.rect.size.height * scale,
 					pointerEvents: onClick ? "auto" : "none",
-					zIndex: 2,
+					zIndex: READING_ANNOTATION_Z_INDEX,
 					opacity: appearanceActive ? 0 : 1,
 				}}
 				onPointerDown={onClick}
@@ -160,7 +182,7 @@ export const PASSIVE_FREE_TEXT_RENDERER: BoxedAnnotationRenderer = {
 			</div>
 		);
 	},
-	zIndex: 2,
+	zIndex: READING_ANNOTATION_Z_INDEX,
 	interactionDefaults: {
 		isDraggable: false,
 		isResizable: false,
@@ -175,3 +197,35 @@ export const READING_ANNOTATION_RENDERERS: BoxedAnnotationRenderer[] = [
 	PASSIVE_LINK_RENDERER,
 	PASSIVE_FREE_TEXT_RENDERER,
 ];
+
+const SUPPRESSIBLE_RENDERER_IDS = new Set([
+	PASSIVE_HIGHLIGHT_RENDERER.id,
+	PASSIVE_UNDERLINE_RENDERER.id,
+]);
+
+/**
+ * Build the page's reading annotation renderers, hiding source highlights and
+ * underlines already projected onto the translation overlay while preserving
+ * links and native free-text boxes.
+ */
+export function readingAnnotationRenderers(
+	hiddenSourceIds?: ReadonlySet<string>,
+): BoxedAnnotationRenderer[] {
+	if (!hiddenSourceIds || hiddenSourceIds.size === 0) {
+		return READING_ANNOTATION_RENDERERS;
+	}
+	return READING_ANNOTATION_RENDERERS.map((renderer) => {
+		if (!SUPPRESSIBLE_RENDERER_IDS.has(renderer.id)) return renderer;
+		return {
+			...renderer,
+			render: (props) => {
+				if (hiddenSourceIds.has(props.currentObject.id)) {
+					return (
+						<span className="pointer-events-none hidden" aria-hidden="true" />
+					);
+				}
+				return renderer.render(props);
+			},
+		};
+	});
+}

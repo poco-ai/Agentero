@@ -63,14 +63,9 @@ import { CommentCardsLayer } from "@/components/viewer/pdf/layers/comment-cards-
 import { HighlightAnnotationMenu } from "@/components/viewer/pdf/layers/highlight-annotation-menu";
 import { LayoutElementSelectionLayer } from "@/components/viewer/pdf/layers/layout-element-selection-layer";
 import { LayoutTranslateOverlay } from "@/components/viewer/pdf/layers/layout-translate-overlay";
-import { PASSIVE_LINK_RENDERER } from "@/components/viewer/pdf/layers/link-annotation";
 import { PdfFigureCopyLayer } from "@/components/viewer/pdf/layers/pdf-figure-copy-layer";
 import { PdfTextSelectionLayer } from "@/components/viewer/pdf/layers/pdf-text-selection-layer";
-import {
-	PASSIVE_HIGHLIGHT_RENDERER,
-	PASSIVE_UNDERLINE_RENDERER,
-	READING_ANNOTATION_RENDERERS,
-} from "@/components/viewer/pdf/layers/reading-annotation-renderers";
+import { readingAnnotationRenderers } from "@/components/viewer/pdf/layers/reading-annotation-renderers";
 import { SelectionGutter } from "@/components/viewer/pdf/layers/selection-gutter";
 import { PDF_VISUAL_REGION_FRAME_CLASS } from "@/components/viewer/pdf/layers/visual-region-frame";
 import { PdfSentenceHighlight } from "@/components/viewer/pdf/layout-sentence-pairing";
@@ -925,32 +920,10 @@ export const PdfPageLayers = memo(function PdfPageLayers({
 			tints: projection.tints,
 		});
 	}, [projection, translatedPaints]);
-	const annotationRenderers = useMemo<BoxedAnnotationRenderer[]>(() => {
-		if (hiddenSourceIds.size === 0) {
-			return READING_ANNOTATION_RENDERERS;
-		}
-		// The translated sentence tint owns these marks while the overlay shows;
-		// suppressing both shapes avoids a duplicate English highlight/rule on
-		// top of the translated text.
-		const suppress = (
-			renderer: BoxedAnnotationRenderer,
-		): BoxedAnnotationRenderer => ({
-			...renderer,
-			render: (props) => {
-				if (hiddenSourceIds.has(props.currentObject.id)) {
-					return (
-						<span className="pointer-events-none hidden" aria-hidden="true" />
-					);
-				}
-				return renderer.render(props);
-			},
-		});
-		return [
-			suppress(PASSIVE_HIGHLIGHT_RENDERER),
-			suppress(PASSIVE_UNDERLINE_RENDERER),
-			PASSIVE_LINK_RENDERER,
-		];
-	}, [hiddenSourceIds]);
+	const annotationRenderers = useMemo<BoxedAnnotationRenderer[]>(
+		() => readingAnnotationRenderers(hiddenSourceIds),
+		[hiddenSourceIds],
+	);
 
 	const shellFractionAt = (clientX: number, clientY: number) => {
 		const pageRect = pageShellRef.current?.getBoundingClientRect();
@@ -1472,25 +1445,35 @@ export const PdfPageLayers = memo(function PdfPageLayers({
 								: marks.selectionCommentDraft?.pages
 						}
 					/>
-					{/*
-					 * AnnotationLayer is not inverted with the page rasters. In PDF dark
-					 * mode its bright highlight colors look glaring on dark paper, so
-					 * dim/saturation-reduce the whole layer slightly. Links keep only
-					 * their border appearance; CitationLinkLayer owns navigation.
-					 * The frame maps these unrotated point rects onto a /Rotate page
-					 * the same way tiles do, so zoom does not walk the highlight off
-					 * the glyphs.
-					 */}
-					{!mode.plainViewer ? (
+				</UnrotatedPageFrame>
+				{/*
+				 * AnnotationLayer is not inverted with the page rasters. On light
+				 * paper, keep upright wrappers free of `z-index` so each highlight's
+				 * `mix-blend-mode: multiply` blends directly against `paperRaster`
+				 * and translation cover paper (z-3) instead of isolating into an
+				 * opaque wash. Individual renderers position themselves at z-4
+				 * (below selection z-5 and translated glyphs z-6). On rotated pages,
+				 * the transformed frame carries `mix-blend-multiply` on light paper.
+				 * In PDF dark mode, `PDF_ANNOTATION_DARK_CLASS` already creates a
+				 * filtered layer so bright highlights stay dimmed and legible at z-5.
+				 * Links keep only their border appearance; CitationLinkLayer owns
+				 * navigation (z-2). Empty areas pass through to citation hits;
+				 * annotation controls opt back into pointers on their own elements.
+				 */}
+				{!mode.plainViewer ? (
+					<UnrotatedPageFrame
+						rotation={pageRotation}
+						widthPx={frameWidth}
+						heightPx={frameHeight}
+						className={cn(
+							"z-[4] has-[[data-pdf-chrome]]:z-[7]",
+							!pdfDark && "mix-blend-multiply",
+						)}
+					>
 						<div
 							className={cn(
-								// Above translation paper (z-3), under glyphs (z-6), same
-								// slot as the selection tint. The highlight menu lifts the
-								// layer so it stays clickable over the glyphs.
-								// Empty areas pass through to citation hits (z-2). Annotation
-								// controls opt back into pointers on their own elements.
-								"pointer-events-none absolute inset-0 z-[5] has-[[data-pdf-chrome]]:z-[7]",
-								pdfDark && PDF_ANNOTATION_DARK_CLASS,
+								"pointer-events-none absolute inset-0 has-[[data-pdf-chrome]]:z-[7]",
+								pdfDark && cn("z-[5]", PDF_ANNOTATION_DARK_CLASS),
 							)}
 						>
 							<AnnotationLayer
@@ -1509,8 +1492,8 @@ export const PdfPageLayers = memo(function PdfPageLayers({
 								)}
 							/>
 						</div>
-					) : null}
-				</UnrotatedPageFrame>
+					</UnrotatedPageFrame>
+				) : null}
 				{pageTranslateTab}
 				<CitationLinkLayer
 					links={marks.citationLinks.get(pageIndex) ?? EMPTY_CITATION_LINKS}
