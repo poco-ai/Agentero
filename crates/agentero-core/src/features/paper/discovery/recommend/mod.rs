@@ -373,22 +373,29 @@ fn write_cached_vectors(
     model: &str,
     entries: &[(String, Vec<f32>)],
 ) -> Result<(), AppError> {
-    let mut stmt = conn
-        .prepare(
-            "INSERT INTO embed_cache(text_hash, model, dim, vector) VALUES(?1, ?2, ?3, ?4)
-             ON CONFLICT(text_hash, model) DO UPDATE SET
-                dim = excluded.dim, vector = excluded.vector",
-        )
-        .map_err(AppError::from)?;
-    for (hash, vector) in entries {
-        stmt.execute(rusqlite::params![
-            hash,
-            model,
-            vector.len() as i64,
-            vector_to_blob(vector)
-        ])
-        .map_err(AppError::from)?;
+    if entries.is_empty() {
+        return Ok(());
     }
+    let tx = conn.unchecked_transaction().map_err(AppError::from)?;
+    {
+        let mut stmt = tx
+            .prepare(
+                "INSERT INTO embed_cache(text_hash, model, dim, vector) VALUES(?1, ?2, ?3, ?4)
+                 ON CONFLICT(text_hash, model) DO UPDATE SET
+                    dim = excluded.dim, vector = excluded.vector",
+            )
+            .map_err(AppError::from)?;
+        for (hash, vector) in entries {
+            stmt.execute(rusqlite::params![
+                hash,
+                model,
+                vector.len() as i64,
+                vector_to_blob(vector)
+            ])
+            .map_err(AppError::from)?;
+        }
+    }
+    tx.commit().map_err(AppError::from)?;
     Ok(())
 }
 

@@ -26,6 +26,7 @@ use std::path::Path;
 /// `database is locked` before the timeout is installed.
 pub const STANDARD_PRAGMAS: &str = "PRAGMA busy_timeout = 5000;\n\
      PRAGMA journal_mode = WAL;\n\
+     PRAGMA journal_size_limit = 4194304;\n\
      PRAGMA synchronous = NORMAL;\n\
      PRAGMA foreign_keys = ON;";
 
@@ -321,7 +322,7 @@ mod tests {
     fn pragma_batch_is_verbatim() {
         assert_eq!(
             STANDARD_PRAGMAS,
-            "PRAGMA busy_timeout = 5000;\nPRAGMA journal_mode = WAL;\nPRAGMA synchronous = NORMAL;\nPRAGMA foreign_keys = ON;"
+            "PRAGMA busy_timeout = 5000;\nPRAGMA journal_mode = WAL;\nPRAGMA journal_size_limit = 4194304;\nPRAGMA synchronous = NORMAL;\nPRAGMA foreign_keys = ON;"
         );
     }
 

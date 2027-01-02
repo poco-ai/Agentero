@@ -894,6 +894,20 @@ pub fn list_all_conn(conn: &Connection) -> Result<Vec<PaperRecord>, AppError> {
     Ok(rows)
 }
 
+/// Read all papers without SQL ordering (for callers that immediately re-sort).
+fn list_all_unordered_conn(conn: &Connection) -> Result<Vec<PaperRecord>, AppError> {
+    let mut stmt = conn
+        .prepare(&format!("SELECT {PAPER_COLUMNS} FROM papers"))
+        .map_err(AppError::from)?;
+
+    let rows = stmt
+        .query_map([], map_row)
+        .map_err(AppError::from)?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(AppError::from)?;
+    Ok(rows)
+}
+
 /// List papers keeping one row per logical `id`.
 ///
 /// Tie-breaking (deterministic, stable):
@@ -905,7 +919,10 @@ pub fn list_all_conn(conn: &Connection) -> Result<Vec<PaperRecord>, AppError> {
 /// This is a defensive view for the Library table: it hides duplicate catalog
 /// rows caused by old bugs or manual folder copies without deleting anything.
 pub fn list_all_unique_by_id(vault_root: &Path) -> Result<Vec<PaperRecord>, AppError> {
-    let rows = list_all(vault_root)?;
+    let rows = with_catalog(vault_root, |conn| {
+        repair_legacy_local_ids(vault_root, conn)?;
+        list_all_unordered_conn(conn)
+    })?;
     Ok(dedupe_records_by_id(vault_root, rows))
 }
 
