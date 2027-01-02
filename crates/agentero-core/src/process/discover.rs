@@ -1,9 +1,11 @@
 #[cfg(not(windows))]
-use super::{SanitizeAppImageEnv, SpawnInAgentScratchDir};
+use super::ProcessSpec;
 use crate::install_dirs;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
+#[cfg(any(not(windows), test))]
+use std::time::Duration;
 
 /// Extra directories GUI apps often miss when launched outside a login shell.
 /// Shares the candidate list with the remote SSH bootstrap (`core::install_dirs`).
@@ -209,6 +211,9 @@ pub fn probe_command(command: &str) -> Result<PathBuf, String> {
     })
 }
 
+#[cfg(not(windows))]
+const LOGIN_SHELL_ENV_TIMEOUT: Duration = Duration::from_secs(5);
+
 /// Cached login-shell environment variables.
 ///
 /// GUI apps on macOS/Linux are often launched by `launchd`/`systemd` and do not
@@ -218,22 +223,46 @@ pub fn probe_command(command: &str) -> Result<PathBuf, String> {
 #[derive(Default)]
 struct LoginShellEnvCache {
     loaded: bool,
+    generation: u64,
     values: Option<Arc<HashMap<String, String>>>,
 }
 
 static LOGIN_SHELL_ENV: OnceLock<Mutex<LoginShellEnvCache>> = OnceLock::new();
 
 impl LoginShellEnvCache {
-    fn read(
-        &mut self,
+    /// Read from `lock` without holding the mutex while `read` executes.
+    ///
+    /// A hung or slow user shell rc file must never deadlock unrelated
+    /// discovery threads waiting on the cache. `generation` prevents an
+    /// in-flight probe from clobbering a concurrent invalidation.
+    fn read_unlocked(
+        lock: &Mutex<Self>,
         refresh: bool,
         read: impl FnOnce() -> Option<HashMap<String, String>>,
     ) -> Option<Arc<HashMap<String, String>>> {
-        if refresh || !self.loaded {
-            self.values = read().map(Arc::new);
-            self.loaded = true;
+        let seen_generation = {
+            let cache = lock.lock().unwrap_or_else(|error| error.into_inner());
+            if !refresh && cache.loaded {
+                return cache.values.clone();
+            }
+            cache.generation
+        };
+
+        let fresh = read().map(Arc::new);
+
+        let mut cache = lock.lock().unwrap_or_else(|error| error.into_inner());
+        if cache.generation == seen_generation {
+            cache.values = fresh.clone();
+            cache.loaded = true;
+            cache.generation = cache.generation.wrapping_add(1);
         }
-        self.values.clone()
+        fresh
+    }
+
+    fn invalidate(&mut self) {
+        self.loaded = false;
+        self.values = None;
+        self.generation = self.generation.wrapping_add(1);
     }
 }
 
@@ -269,30 +298,40 @@ pub fn refresh_login_shell_env() -> Option<Arc<HashMap<String, String>>> {
 
 pub fn invalidate_login_shell_env() {
     if let Some(cache) = LOGIN_SHELL_ENV.get() {
-        *cache.lock().unwrap_or_else(|error| error.into_inner()) = LoginShellEnvCache::default();
+        cache
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .invalidate();
     }
 }
 
 fn login_shell_env_snapshot(refresh: bool) -> Option<Arc<HashMap<String, String>>> {
-    LOGIN_SHELL_ENV
-        .get_or_init(Default::default)
-        .lock()
-        .unwrap_or_else(|error| error.into_inner())
-        .read(refresh, read_login_shell_env)
+    let lock = LOGIN_SHELL_ENV.get_or_init(Default::default);
+    LoginShellEnvCache::read_unlocked(lock, refresh, read_login_shell_env)
 }
 
 #[cfg(not(windows))]
 fn read_login_shell_env() -> Option<HashMap<String, String>> {
     let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".to_string());
-    let mut command = std::process::Command::new(&shell);
-    command.args(["-lic", "env -0"]);
+    read_login_shell_env_with(&shell, &["-lic", "env -0"], LOGIN_SHELL_ENV_TIMEOUT)
+}
+
+#[cfg(not(windows))]
+fn read_login_shell_env_with(
+    shell: &str,
+    args: &[&str],
+    timeout: Duration,
+) -> Option<HashMap<String, String>> {
     // Interactive startup files may scan their cwd; never let them start at
-    // the LaunchServices `/` (#1119).
-    command.spawn_in_agent_scratch_dir();
-    // Snapshot the user's shell environment, not the AppImage mount paths the
-    // runtime injected into this process (#1002).
-    command.sanitize_appimage_env();
-    let output = command.output().ok()?;
+    // the LaunchServices `/` (#1119). `ProcessSpec` also strips AppImage loader
+    // overrides (#1002), closes stdin, and kills the entire shell process group
+    // on timeout so hung rc prompts never deadlock discovery.
+    let output = ProcessSpec::new(shell)
+        .args(args)
+        .in_agent_scratch_dir()
+        .timeout(timeout)
+        .run_output()
+        .ok()?;
     if !output.status.success() {
         return None;
     }
@@ -380,26 +419,117 @@ mod tests {
 
     #[test]
     fn shell_cache_refreshes_without_invalidating_existing_snapshots() {
-        let mut cache = super::LoginShellEnvCache::default();
-        let original = cache
-            .read(false, || Some([("PATH".into(), "/old/bin".into())].into()))
-            .unwrap();
-        let cached = cache
-            .read(false, || panic!("must reuse the snapshot"))
-            .unwrap();
+        let lock = Mutex::new(super::LoginShellEnvCache::default());
+        let original = super::LoginShellEnvCache::read_unlocked(&lock, false, || {
+            Some([("PATH".into(), "/old/bin".into())].into())
+        })
+        .unwrap();
+        let cached = super::LoginShellEnvCache::read_unlocked(&lock, false, || {
+            panic!("must reuse the snapshot")
+        })
+        .unwrap();
         assert!(std::sync::Arc::ptr_eq(&original, &cached));
-        let refreshed = cache
-            .read(true, || Some([("PATH".into(), "/new/bin".into())].into()))
-            .unwrap();
+        let refreshed = super::LoginShellEnvCache::read_unlocked(&lock, true, || {
+            Some([("PATH".into(), "/new/bin".into())].into())
+        })
+        .unwrap();
         assert_eq!(original["PATH"], "/old/bin");
         assert_eq!(refreshed["PATH"], "/new/bin");
     }
 
     #[test]
     fn shell_cache_can_recover_after_an_unavailable_shell() {
-        let mut cache = super::LoginShellEnvCache::default();
-        assert!(cache.read(false, || None).is_none());
-        assert!(cache.read(false, || panic!("cache failures too")).is_none());
-        assert!(cache.read(true, || Some(Default::default())).is_some());
+        let lock = Mutex::new(super::LoginShellEnvCache::default());
+        assert!(super::LoginShellEnvCache::read_unlocked(&lock, false, || None).is_none());
+        assert!(
+            super::LoginShellEnvCache::read_unlocked(&lock, false, || panic!("cache failures too"))
+                .is_none()
+        );
+        assert!(
+            super::LoginShellEnvCache::read_unlocked(&lock, true, || Some(Default::default()))
+                .is_some()
+        );
+    }
+
+    #[test]
+    fn shell_cache_releases_mutex_during_probe_so_concurrent_callers_do_not_block() {
+        use std::sync::mpsc;
+
+        let lock = Arc::new(Mutex::new(super::LoginShellEnvCache::default()));
+        let _ = super::LoginShellEnvCache::read_unlocked(&lock, false, || {
+            Some([("PATH".into(), "/initial".into())].into())
+        });
+
+        let (entered_tx, entered_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel();
+        let lock_bg = Arc::clone(&lock);
+        let refresh_thread = std::thread::spawn(move || {
+            super::LoginShellEnvCache::read_unlocked(&lock_bg, true, move || {
+                let _ = entered_tx.send(());
+                let _ = release_rx.recv();
+                Some([("PATH".into(), "/refreshed".into())].into())
+            })
+        });
+
+        entered_rx
+            .recv_timeout(Duration::from_secs(2))
+            .expect("refresh probe must start");
+
+        // While refresh is blocked in its shell probe, a concurrent cached read
+        // must immediately acquire the lock and return the existing snapshot.
+        let started = std::time::Instant::now();
+        let concurrent = super::LoginShellEnvCache::read_unlocked(&lock, false, || {
+            panic!("cached read must not spawn while snapshot is loaded")
+        })
+        .unwrap();
+        assert_eq!(concurrent["PATH"], "/initial");
+        assert!(
+            started.elapsed() < Duration::from_millis(200),
+            "concurrent caller blocked on slow shell probe"
+        );
+
+        let _ = release_tx.send(());
+        let refreshed = refresh_thread.join().unwrap().unwrap();
+        assert_eq!(refreshed["PATH"], "/refreshed");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn hung_login_shell_probe_times_out_and_kills_grandchild() {
+        let dir = tempfile::tempdir().unwrap();
+        let pid_file = dir.path().join("hung_shell.pid");
+        let script = format!("sleep 60 & echo $! > '{}' && wait", pid_file.display());
+
+        let started = std::time::Instant::now();
+        let result = super::read_login_shell_env_with(
+            "/bin/sh",
+            &["-c", &script],
+            Duration::from_millis(250),
+        );
+        assert!(result.is_none());
+        assert!(
+            started.elapsed() < Duration::from_secs(2),
+            "hung shell probe took too long: {:?}",
+            started.elapsed()
+        );
+
+        let pid_text = std::fs::read_to_string(&pid_file).expect("grandchild pid written");
+        let grandchild: libc::pid_t = pid_text.trim().parse().expect("valid pid");
+        let deadline = std::time::Instant::now() + Duration::from_secs(2);
+        let mut dead = false;
+        while std::time::Instant::now() < deadline {
+            // SAFETY: `kill(pid, 0)` only probes process existence.
+            if unsafe { libc::kill(grandchild, 0) } != 0
+                && std::io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH)
+            {
+                dead = true;
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(
+            dead,
+            "hung login-shell grandchild pid {grandchild} survived timeout"
+        );
     }
 }

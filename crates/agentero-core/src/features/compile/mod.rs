@@ -199,11 +199,23 @@ pub async fn clean_latex_aux_files(tex_path: String) -> Result<(), CommandError>
         .stderr(std::process::Stdio::piped());
     tools::prepare_command(&mut cmd, &latexmk);
 
-    let output = match crate::process::command_output(&mut cmd).await {
-        Ok(output) => output,
-        Err(e) => {
+    const LATEXMK_CLEAN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
+    let output = match tokio::time::timeout(
+        LATEXMK_CLEAN_TIMEOUT,
+        crate::process::command_output(&mut cmd),
+    )
+    .await
+    {
+        Ok(Ok(output)) => output,
+        Ok(Err(e)) => {
             return Err(CommandError::from(AppError::message(format!(
                 "failed to run latexmk: {e}"
+            ))))
+        }
+        Err(_) => {
+            return Err(CommandError::from(AppError::message(format!(
+                "latexmk clean timed out after {}s",
+                LATEXMK_CLEAN_TIMEOUT.as_secs()
             ))))
         }
     };

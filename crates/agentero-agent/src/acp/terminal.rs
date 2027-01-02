@@ -12,13 +12,12 @@ use agent_client_protocol::v1::schema::{
     WaitForTerminalExitResponse,
 };
 use agent_client_protocol::{Agent, ConnectionTo, Dispatch, HandleDispatchFrom, Handled};
-use agentero_core::process::SanitizeAppImageEnv;
+use agentero_core::process::{hide_console_window_tokio, ProcessTree, SanitizeAppImageEnv};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::process::Stdio;
 use std::sync::Arc;
 use tokio::io::AsyncReadExt;
-use tokio::process::Child;
 use tokio::sync::{mpsc, oneshot, watch, Mutex};
 use tokio::time::{timeout, Duration};
 use uuid::Uuid;
@@ -169,9 +168,9 @@ impl AcpTerminalManager {
 
         let mut cmd = tokio::process::Command::new(&command);
         cmd.args(args)
+            .stdin(Stdio::null())
             .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .kill_on_drop(true);
+            .stderr(Stdio::piped());
 
         if let Some(cwd) = request.cwd.as_ref().or(self.default_cwd.as_ref()) {
             cmd.current_dir(cwd);
@@ -198,17 +197,17 @@ impl AcpTerminalManager {
             cmd.envs(env);
         }
         cmd.sanitize_appimage_env();
+        hide_console_window_tokio(&mut cmd);
 
-        let mut child = cmd
-            .spawn()
+        let mut child = ProcessTree::spawn(&mut cmd)
             .map_err(|e| format!("failed to spawn terminal command `{command}`: {e}"))?;
 
         let stdout = child
-            .stdout
+            .stdout()
             .take()
             .ok_or_else(|| "terminal command has no stdout".to_string())?;
         let stderr = child
-            .stderr
+            .stderr()
             .take()
             .ok_or_else(|| "terminal command has no stderr".to_string())?;
 
@@ -342,7 +341,7 @@ async fn drain_readers(handles: Vec<tokio::task::JoinHandle<()>>) {
 }
 
 fn spawn_controller(
-    mut child: Child,
+    mut child: ProcessTree,
     exit_tx: watch::Sender<Option<TerminalExitStatus>>,
     mut control_rx: mpsc::Receiver<TerminalControl>,
     readers: Vec<tokio::task::JoinHandle<()>>,
@@ -796,5 +795,68 @@ mod tests {
             .await
             .expect("dropping the last handle must kill the still-running command")
             .expect("controller dropped the exit watcher without publishing a status");
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn kill_terminates_grandchild_process_group() {
+        let dir = tempfile::tempdir().unwrap();
+        let pid_file = dir.path().join("acp_grandchild.pid");
+        let script = format!("sleep 60 & echo $! > '{}' && wait", pid_file.display());
+
+        let mut manager = AcpTerminalManager::new();
+        let response = manager
+            .create(CreateTerminalRequest::new("session-grandchild", &script))
+            .unwrap();
+        let terminal = manager.get(&response.terminal_id).unwrap();
+
+        let grandchild_pid: u32 = timeout(Duration::from_secs(3), async {
+            loop {
+                if let Ok(text) = std::fs::read_to_string(&pid_file) {
+                    if let Ok(pid) = text.trim().parse::<u32>() {
+                        if pid > 0 {
+                            break pid;
+                        }
+                    }
+                }
+                tokio::time::sleep(Duration::from_millis(15)).await;
+            }
+        })
+        .await
+        .expect("grandchild pid must be written");
+
+        let probe_alive = |pid: u32| {
+            agentero_core::process::ProcessSpec::new("/bin/kill")
+                .args(["-0", &pid.to_string()])
+                .timeout(Duration::from_secs(1))
+                .run_output()
+                .is_ok_and(|out| out.status.success())
+        };
+        assert!(
+            probe_alive(grandchild_pid),
+            "grandchild must be alive before kill"
+        );
+
+        timeout(Duration::from_secs(2), terminal.kill())
+            .await
+            .expect("kill must complete promptly")
+            .expect("kill failed");
+
+        let dead = timeout(Duration::from_secs(2), async {
+            loop {
+                if !probe_alive(grandchild_pid) {
+                    break true;
+                }
+                tokio::time::sleep(Duration::from_millis(15)).await;
+            }
+        })
+        .await
+        .unwrap_or(false);
+        assert!(
+            dead,
+            "grandchild pid {grandchild_pid} survived ACP terminal kill"
+        );
+
+        manager.remove(&response.terminal_id);
     }
 }

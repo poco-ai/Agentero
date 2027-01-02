@@ -739,25 +739,9 @@ async fn list_tunnel_processes() -> Option<String> {
 
 /// OS-level kill for when the child handle cannot be locked in time: the
 /// synchronous exit path has no async runtime to await the mutex with. A
-/// dead or recycled pid just makes the command fail, which is fine here.
+/// dead or recycled pid just makes the signal/command a no-op, which is fine here.
 fn kill_by_pid(pid: u32) {
-    #[cfg(windows)]
-    let mut cmd = {
-        let mut cmd = std::process::Command::new("taskkill");
-        cmd.args(["/F", "/T", "/PID", &pid.to_string()]);
-        cmd
-    };
-    #[cfg(not(windows))]
-    let mut cmd = {
-        let mut cmd = std::process::Command::new("kill");
-        cmd.arg("-9").arg(pid.to_string());
-        cmd
-    };
-    cmd.stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
-    crate::core::process::hide_console_window(&mut cmd);
-    let _ = cmd.output();
+    crate::core::process::kill_process_tree_by_pid(pid);
 }
 
 #[cfg(test)]

@@ -270,6 +270,8 @@ async fn download_archive(
     Ok(())
 }
 
+const EXTRACT_ARCHIVE_TIMEOUT: Duration = Duration::from_secs(10 * 60);
+
 async fn extract_archive(
     archive: &Path,
     extract_dir: &Path,
@@ -282,19 +284,25 @@ async fn extract_archive(
         .arg(extract_dir)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .kill_on_drop(true);
+        .stderr(Stdio::piped());
     cmd.sanitize_appimage_env();
+    crate::core::process::hide_console_window_tokio(&mut cmd);
 
-    let child = cmd
-        .spawn()
+    let child = crate::core::process::ProcessTree::spawn(&mut cmd)
         .map_err(|e| AppError::message(format!("failed to run tar: {e}")))?;
 
     let output = tokio::select! {
         biased;
         _ = cancel.cancelled() => return Err(cancel_error()),
-        res = child.wait_with_output() => {
-            res.map_err(|e| AppError::message(format!("tar extraction failed: {e}")))?
+        res = tokio::time::timeout(EXTRACT_ARCHIVE_TIMEOUT, child.wait_with_output()) => {
+            match res {
+                Ok(Ok(out)) => out,
+                Ok(Err(e)) => return Err(AppError::message(format!("tar extraction failed: {e}"))),
+                Err(_) => return Err(AppError::message(format!(
+                    "tar extraction timed out after {}s",
+                    EXTRACT_ARCHIVE_TIMEOUT.as_secs()
+                ))),
+            }
         }
     };
 
@@ -329,12 +337,9 @@ async fn run_postinstall_tlmgr(dest: &Path) {
     }
 
     let mut cmd = Command::new(&tlmgr);
-    cmd.args(["postaction", "install", "script", "xetex"])
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .kill_on_drop(true);
+    cmd.args(["postaction", "install", "script", "xetex"]);
     cmd.sanitize_appimage_env();
+    crate::core::process::hide_console_window_tokio(&mut cmd);
 
     let mut paths = vec![bin_dir];
     paths.extend(std::env::split_paths(
@@ -346,7 +351,12 @@ async fn run_postinstall_tlmgr(dest: &Path) {
     let proxy = http::effective_proxy_url();
     apply_proxy_env(&mut cmd, proxy.as_deref());
 
-    match tokio::time::timeout(TLMGR_TIMEOUT, cmd.output()).await {
+    match tokio::time::timeout(
+        TLMGR_TIMEOUT,
+        crate::core::process::command_output(&mut cmd),
+    )
+    .await
+    {
         Ok(Ok(out)) if out.status.success() => {
             log::debug!(target: TARGET, "tlmgr postaction install script xetex succeeded");
         }

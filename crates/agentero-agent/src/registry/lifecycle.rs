@@ -1330,13 +1330,30 @@ fn check_lifecycle_cancelled(task_id: Option<&str>) -> Result<(), String> {
     Ok(())
 }
 
+/// Overall wall-clock cap for a single silent installer/updater invocation so
+/// a wedged script cannot hold `TOOL_LIFECYCLE_LOCK` forever.
+const LIFECYCLE_COMMAND_TIMEOUT: Duration = Duration::from_secs(15 * 60);
+
 fn run_command_with_cancellation(
-    mut command: Command,
+    command: Command,
     app: Option<&dyn AgentHost>,
     task_id: Option<&str>,
     phase: &str,
 ) -> io::Result<Output> {
-    command.stdout(Stdio::piped()).stderr(Stdio::piped());
+    run_command_with_cancellation_timeout(command, app, task_id, phase, LIFECYCLE_COMMAND_TIMEOUT)
+}
+
+fn run_command_with_cancellation_timeout(
+    mut command: Command,
+    app: Option<&dyn AgentHost>,
+    task_id: Option<&str>,
+    phase: &str,
+    timeout: Duration,
+) -> io::Result<Output> {
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
     let mut child = agentero_core::process::BlockingProcessTree::spawn(&mut command)?;
     let mut stdout = child
         .take_stdout()
@@ -1356,6 +1373,15 @@ fn run_command_with_cancellation(
             return Err(std::io::Error::new(
                 std::io::ErrorKind::Interrupted,
                 "background task cancelled",
+            ));
+        }
+        if started_at.elapsed() >= timeout {
+            let _ = child.terminate(agentero_core::process::DEFAULT_TERMINATE_GRACE);
+            let _ = join_pipe_reader(stdout.take());
+            let _ = join_pipe_reader(stderr.take());
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::TimedOut,
+                format!("lifecycle command timed out after {}s", timeout.as_secs()),
             ));
         }
         if let Some(status) = child.try_wait()? {
@@ -2420,5 +2446,78 @@ mod tests {
         assert!(managed.ends_with("npm-cache"), "{managed:?}");
         fs::set_permissions(&tmp, fs::Permissions::from_mode(0o755)).expect("restore tmp");
         let _ = fs::remove_dir_all(&cache);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn cancel_under_lifecycle_lock_kills_grandchild_holding_stdout_without_deadlock() {
+        let dir = tempfile::tempdir().unwrap();
+        let pid_file = dir.path().join("lifecycle_grandchild.pid");
+        let task_id = format!("test-cancel-{}", uuid::Uuid::new_v4());
+        // Grandchild inherits stdout pipe (kept open for 60s). Without
+        // process-group killing, `join_pipe_reader` deadlocks while holding
+        // `TOOL_LIFECYCLE_LOCK`.
+        let script = format!("sleep 60 & echo $! > '{}' && wait", pid_file.display());
+
+        let pid_file_bg = pid_file.clone();
+        let task_id_bg = task_id.clone();
+        let canceller = thread::spawn(move || {
+            let deadline = Instant::now() + Duration::from_secs(3);
+            let mut grandchild_pid = None;
+            while Instant::now() < deadline {
+                if let Ok(text) = fs::read_to_string(&pid_file_bg) {
+                    if let Ok(pid) = text.trim().parse::<u32>() {
+                        if pid > 0 {
+                            grandchild_pid = Some(pid);
+                            break;
+                        }
+                    }
+                }
+                thread::sleep(Duration::from_millis(10));
+            }
+            let pid = grandchild_pid.expect("grandchild pid must be written");
+            let cancel_at = Instant::now();
+            request_lifecycle_cancel(&task_id_bg);
+            (pid, cancel_at)
+        });
+
+        let result = {
+            let _guard = acquire_lifecycle_lock(None, Some(&task_id)).unwrap();
+            let mut cmd = Command::new("bash");
+            cmd.arg("-c").arg(script);
+            run_command_with_cancellation_timeout(
+                cmd,
+                None,
+                Some(&task_id),
+                "test-install",
+                Duration::from_secs(30),
+            )
+        };
+        clear_lifecycle_cancel(&task_id);
+
+        let (grandchild_pid, cancel_at) = canceller.join().unwrap();
+        let cancel_elapsed = cancel_at.elapsed();
+        let err = result.expect_err("cancelled command must fail with Interrupted");
+        assert_eq!(err.kind(), io::ErrorKind::Interrupted);
+        assert!(
+            cancel_elapsed < Duration::from_secs(1),
+            "cancellation with grandchild holding stdout took too long: {cancel_elapsed:?}"
+        );
+
+        let probe_alive = || {
+            agentero_core::process::ProcessSpec::new("/bin/kill")
+                .args(["-0", &grandchild_pid.to_string()])
+                .timeout(Duration::from_secs(1))
+                .run_output()
+                .is_ok_and(|out| out.status.success())
+        };
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while Instant::now() < deadline && probe_alive() {
+            thread::sleep(Duration::from_millis(10));
+        }
+        assert!(
+            !probe_alive(),
+            "grandchild pid {grandchild_pid} survived lifecycle cancel"
+        );
     }
 }

@@ -256,6 +256,7 @@ dependencies = [
  "hex",
  "htmd",
  "jsonschema",
+ "libc",
  "liteparse",
  "liteparse-pdfium",
  "log",

@@ -153,24 +153,23 @@ async fn run_ssh_script(
     options: &crate::integration::remote::SshOptions,
     script: &str,
 ) -> Result<String, AppError> {
-    let mut command = tokio::process::Command::new("ssh");
-    for arg in options.ssh_args() {
-        command.arg(arg);
-    }
-    let output = tokio::time::timeout(
-        std::time::Duration::from_secs(30),
-        command
-            .arg("-o")
-            .arg("BatchMode=yes")
-            .arg("-o")
-            .arg("ConnectTimeout=15")
-            .arg(destination)
-            .arg(script)
-            .output(),
-    )
-    .await
-    .map_err(|_| AppError::message(format!("ssh probe timeout: {destination}")))?
-    .map_err(|e| AppError::message(format!("ssh probe {destination}: {e}")))?;
+    let spec = crate::core::process::ProcessSpec::new("ssh")
+        .args(options.ssh_args())
+        .args([
+            "-o",
+            "BatchMode=yes",
+            "-o",
+            "ConnectTimeout=15",
+            destination,
+            script,
+        ])
+        .timeout(std::time::Duration::from_secs(30));
+    let output = spec.run_output_async().await.map_err(|e| match e {
+        crate::core::process::ProcessError::TimedOut { .. } => {
+            AppError::message(format!("ssh probe timeout: {destination}"))
+        }
+        other => AppError::message(format!("ssh probe {destination}: {other}")),
+    })?;
     let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
     if !output.status.success() && stdout.is_empty() {
         let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
@@ -212,12 +211,14 @@ printf 'opencodeVersion=%s
 printf 'gitVersion=%s
 ' "$(git --version 2>/dev/null)"
 "#;
+    // The remote login shell may be zsh, which aborts on an unmatched nvm glob.
+    let probe = format!("sh -c {}", super::agent_exec::shell_quote(script));
     let options = crate::integration::remote::SshOptions::new(
         args.port,
         args.identity_file.clone(),
         args.proxy_jump.clone(),
     );
-    let output = match run_ssh_script(&destination, &options, script).await {
+    let output = match run_ssh_script(&destination, &options, &probe).await {
         Ok(output) => output,
         Err(e) => return Err(CommandError::from(e)),
     };

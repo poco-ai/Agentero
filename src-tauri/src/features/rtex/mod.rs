@@ -427,18 +427,21 @@ pub async fn rtex_kpsewhich(
     let Some(kpsewhich) = crate::features::compile::resolve_engine("kpsewhich") else {
         return Ok(None);
     };
-    let mut cmd = tokio::process::Command::new(kpsewhich);
-    cmd.arg(&name);
+    let mut spec = crate::core::process::ProcessSpec::new(kpsewhich)
+        .arg(&name)
+        .timeout(Duration::from_secs(10));
     if let Some(bin_dir) = crate::features::compile::resolve_engine("lualatex")
         .and_then(|p| p.parent().map(Path::to_path_buf))
     {
-        let inherited = std::env::var_os("PATH").unwrap_or_default();
-        let mut path = std::ffi::OsString::from(bin_dir);
-        path.push(":");
-        path.push(inherited);
-        cmd.env("PATH", path);
+        let mut entries = vec![bin_dir];
+        if let Some(inherited) = std::env::var_os("PATH") {
+            entries.extend(std::env::split_paths(&inherited));
+        }
+        if let Ok(joined) = std::env::join_paths(entries) {
+            spec = spec.env("PATH", joined);
+        }
     }
-    let output = match cmd.output().await {
+    let output = match spec.run_output_async().await {
         Ok(o) => o,
         Err(e) => {
             return Err(CommandError::from(AppError::message(format!(

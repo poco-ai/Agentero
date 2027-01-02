@@ -129,9 +129,11 @@ pub fn system_proxy_url() -> Option<String> {
     }
     #[cfg(target_os = "macos")]
     {
-        let mut command = std::process::Command::new("/usr/sbin/scutil");
-        command.arg("--proxy");
-        let output = command.output().ok()?;
+        let output = crate::process::ProcessSpec::new("/usr/sbin/scutil")
+            .arg("--proxy")
+            .timeout(Duration::from_secs(5))
+            .run_output()
+            .ok()?;
         if !output.status.success() {
             return None;
         }
@@ -584,10 +586,12 @@ fn discover_github_auth_token() -> Option<String> {
     }
 
     let gh = crate::process::resolve_command("gh")?;
-    let mut command = std::process::Command::new(gh);
-    command.args(["auth", "token", "--hostname", "github.com"]);
-    crate::process::hide_console_window(&mut command);
-    let output = command.output().ok()?;
+    let output = crate::process::ProcessSpec::new(gh)
+        .args(["auth", "token", "--hostname", "github.com"])
+        .in_agent_scratch_dir()
+        .timeout(Duration::from_secs(10))
+        .run_output()
+        .ok()?;
     if !output.status.success() {
         return None;
     }

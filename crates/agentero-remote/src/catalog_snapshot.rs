@@ -36,27 +36,27 @@ impl CatalogSource {
             }
             #[cfg(unix)]
             Self::Ssh { destination, root } => {
-                use tokio::{
-                    process::Command,
-                    time::{timeout, Duration},
-                };
+                use agentero_core::process::{ProcessError, ProcessSpec};
+                use std::time::Duration;
                 let command = super::agent_exec::remote_agent_shell_command(
                     root,
                     "python3",
                     &["-c".into(), SNAPSHOT_SCRIPT.into()],
                     &[],
                 );
-                let output = timeout(
-                    Duration::from_secs(30),
-                    Command::new("ssh")
-                        .args(["-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=15"])
-                        .arg(destination)
-                        .arg(command)
-                        .kill_on_drop(true)
-                        .output(),
-                )
-                .await
-                .map_err(|_| AppError::message("remote catalog snapshot timed out"))??;
+                let output = ProcessSpec::new("ssh")
+                    .args(["-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=15"])
+                    .arg(destination)
+                    .arg(command)
+                    .timeout(Duration::from_secs(30))
+                    .run_output_async()
+                    .await
+                    .map_err(|err| match err {
+                        ProcessError::TimedOut { .. } => {
+                            AppError::message("remote catalog snapshot timed out")
+                        }
+                        other => AppError::message(format!("remote catalog snapshot: {other}")),
+                    })?;
                 if !output.status.success() {
                     return Err(AppError::message(format!(
                         "remote catalog snapshot failed (requires python3 with sqlite3): {}",

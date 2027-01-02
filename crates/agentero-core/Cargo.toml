@@ -100,3 +100,7 @@ windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_Securit
 # Publish a staged paper directory without replacing a racing empty directory.
 [target.'cfg(any(target_vendor = "apple", target_os = "linux", target_os = "android"))'.dependencies]
 rustix = { version = "1.1", features = ["fs"] }
+
+# Direct `kill(-pgid, sig)` for Unix process-group reaping without shelling out.
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"

@@ -917,9 +917,11 @@ fn refresh_path_from_registry(environment: &mut HashMap<String, String>) {
         return;
     };
     let script = "$m=[Environment]::GetEnvironmentVariable('Path','Machine');$u=[Environment]::GetEnvironmentVariable('Path','User');@($m,$u) -join ';'";
-    let Ok(output) = std::process::Command::new(powershell)
+    let Ok(output) = agentero_core::process::ProcessSpec::new(powershell)
         .args(["-NoProfile", "-Command", script])
-        .output()
+        .in_agent_scratch_dir()
+        .timeout(Duration::from_secs(10))
+        .run_output()
     else {
         return;
     };

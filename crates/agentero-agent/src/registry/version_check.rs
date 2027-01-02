@@ -7,13 +7,15 @@
 use crate::models::CatalogScanResponse;
 use crate::registry::discovery::resolve_command;
 use crate::registry::templates::template_info;
-use agentero_core::process::{SanitizeAppImageEnv, SpawnInAgentScratchDir};
+use agentero_core::process::ProcessSpec;
 use std::collections::HashMap;
-use std::process::Command;
+use std::path::Path;
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 const NPM_VERSION_CACHE_TTL: Duration = Duration::from_secs(15 * 60);
+const VERSION_PROBE_TIMEOUT: Duration = Duration::from_secs(10);
+const NPM_VIEW_TIMEOUT: Duration = Duration::from_secs(15);
 
 struct NpmVersionCache {
     entries: HashMap<String, (Instant, String)>,
@@ -112,13 +114,16 @@ fn read_installed_version(template_id: &str) -> Option<String> {
         .as_deref()
         .unwrap_or(info.command.as_str());
     let path = resolve_command(detect)?;
+    read_version_from_executable_with_timeout(&path, VERSION_PROBE_TIMEOUT)
+}
 
-    let mut cmd = Command::new(&path);
-    cmd.arg("--version");
-    cmd.spawn_in_agent_scratch_dir();
-    cmd.sanitize_appimage_env();
-    agentero_core::process::hide_console_window(&mut cmd);
-    let output = cmd.output().ok()?;
+fn read_version_from_executable_with_timeout(path: &Path, timeout: Duration) -> Option<String> {
+    let output = ProcessSpec::new(path)
+        .arg("--version")
+        .in_agent_scratch_dir()
+        .timeout(timeout)
+        .run_output()
+        .ok()?;
     if !output.status.success() {
         return None;
     }
@@ -137,12 +142,15 @@ fn npm_view_version(package: &str, proxy_enabled: bool, proxy_url: &str) -> Opti
         return Some(cached);
     }
     let npm = resolve_command("npm")?;
-    let mut cmd = Command::new(npm);
-    cmd.args(["view", package, "version"]);
-    cmd.sanitize_appimage_env();
-    apply_proxy_env(&mut cmd, proxy_enabled, proxy_url);
-    agentero_core::process::hide_console_window(&mut cmd);
-    let output = cmd.output().ok()?;
+    let spec = apply_proxy_env(
+        ProcessSpec::new(npm)
+            .args(["view", package, "version"])
+            .in_agent_scratch_dir()
+            .timeout(NPM_VIEW_TIMEOUT),
+        proxy_enabled,
+        proxy_url,
+    );
+    let output = spec.run_output().ok()?;
     if !output.status.success() {
         return None;
     }
@@ -178,19 +186,19 @@ fn store_npm_version(package: &str, version: String) {
     }
 }
 
-fn apply_proxy_env(cmd: &mut Command, proxy_enabled: bool, proxy_url: &str) {
+fn apply_proxy_env(mut spec: ProcessSpec, proxy_enabled: bool, proxy_url: &str) -> ProcessSpec {
     for key in ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"] {
-        cmd.env_remove(key);
-        cmd.env_remove(key.to_ascii_lowercase());
+        spec = spec.env_remove(key).env_remove(key.to_ascii_lowercase());
     }
     if proxy_enabled {
         let proxy_url = proxy_url.trim();
         if !proxy_url.is_empty() {
             for key in ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"] {
-                cmd.env(key, proxy_url);
+                spec = spec.env(key, proxy_url);
             }
         }
     }
+    spec
 }
 
 /// Strip a leading `v` for comparison / display.
@@ -375,5 +383,26 @@ mod tests {
     fn is_newer_falls_back_to_inequality_for_opaque_strings() {
         assert!(is_newer("abc", "xyz"));
         assert!(!is_newer("same", "same"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn version_probe_times_out_on_hanging_binary() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = tempfile::tempdir().unwrap();
+        let script = dir.path().join("hang-cli");
+        std::fs::write(&script, "#!/bin/sh\nsleep 60\n").unwrap();
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        let started = Instant::now();
+        let version =
+            read_version_from_executable_with_timeout(&script, Duration::from_millis(200));
+        assert!(version.is_none());
+        assert!(
+            started.elapsed() < Duration::from_secs(2),
+            "hanging version probe did not time out promptly: {:?}",
+            started.elapsed()
+        );
     }
 }

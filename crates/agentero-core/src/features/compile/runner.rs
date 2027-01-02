@@ -387,33 +387,15 @@ fn clean_tool(root: &Path, artifact: &LatexArtifacts) -> LatexTool {
 }
 
 async fn terminate(child: &mut crate::process::ProcessTree) {
-    #[cfg(unix)]
-    if let Some(pid) = child.id() {
-        let group = format!("-{pid}");
-        // Give TeX engines a short window to handle SIGINT (unlink an incomplete
-        // PDF and flush .aux cleanly) before escalating to SIGKILL.
-        let _ = tokio::process::Command::new("/bin/kill")
-            .args(["-INT", "--", &group])
-            .status()
-            .await;
-        if matches!(
-            tokio::time::timeout(std::time::Duration::from_millis(400), child.wait()).await,
-            Ok(Ok(_))
-        ) {
-            return;
-        }
-        // Each tool has its own process group, including latexmk's engine
-        // and bibliography descendants that inherit the output pipes.
-        let _ = tokio::process::Command::new("/bin/kill")
-            .args(["-KILL", "--", &group])
-            .status()
-            .await;
-    }
-    // Windows closes the job inside `kill`, which ends the launcher and the
-    // engines it spawned. `taskkill /T` raced that tree and missed processes
-    // that had already been reparented.
-    let _ = child.kill().await;
-    let _ = child.wait().await;
+    // Give TeX engines a short window on Unix to handle SIGINT (unlink an
+    // incomplete PDF and flush .aux cleanly) before escalating to SIGKILL on
+    // the entire process group. Windows closes the Job Object immediately.
+    let _ = child
+        .terminate_with_signal(
+            crate::process::GracefulSignal::Int,
+            std::time::Duration::from_millis(400),
+        )
+        .await;
 }
 
 pub async fn run_latexmk(
@@ -516,8 +498,6 @@ pub async fn run_latexmk(
         let args = tool_arguments(&tool, &tool_root, &tool_artifact, &options);
         let mut command = tokio::process::Command::new(&executable);
         prepare_command(&mut command, &executable);
-        #[cfg(unix)]
-        command.process_group(0);
         command
             .args(&args)
             .current_dir(tool_dir)

@@ -5,8 +5,8 @@
 
 use agentero_core::error::AppError;
 use agentero_core::install_dirs;
-use tokio::process::Command;
-use tokio::time::{timeout, Duration};
+use agentero_core::process::{ProcessError, ProcessSpec};
+use std::time::Duration;
 
 const SSH_CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 const SSH_COMMAND_TIMEOUT: Duration = Duration::from_secs(30);
@@ -163,32 +163,29 @@ exit 1
         nvm = install_dirs::NVM_VERSIONS_DIR,
     );
     let remote = format!("bash -lc {}", shell_quote(script.trim()));
-    let output = timeout(
-        SSH_COMMAND_TIMEOUT,
-        Command::new("ssh")
-            .arg("-T")
-            .arg("-o")
-            .arg("BatchMode=yes")
-            .arg("-o")
-            .arg(format!("ConnectTimeout={}", SSH_CONNECT_TIMEOUT.as_secs()))
-            .arg("-o")
-            .arg(format!(
-                "ServerAliveInterval={SSH_SERVER_ALIVE_INTERVAL_SECS}"
-            ))
-            .arg("-o")
-            .arg(format!("ServerAliveCountMax={SSH_SERVER_ALIVE_COUNT_MAX}"))
-            .arg(destination)
-            .arg(remote)
-            .output(),
-    )
-    .await
-    .map_err(|_| {
-        AppError::message(format!(
-            "ssh which timeout after {}s",
-            SSH_COMMAND_TIMEOUT.as_secs()
-        ))
-    })?
-    .map_err(|e| AppError::message(format!("ssh which: {e}")))?;
+    let output = ProcessSpec::new("ssh")
+        .args([
+            "-T",
+            "-o",
+            "BatchMode=yes",
+            "-o",
+            &format!("ConnectTimeout={}", SSH_CONNECT_TIMEOUT.as_secs()),
+            "-o",
+            &format!("ServerAliveInterval={SSH_SERVER_ALIVE_INTERVAL_SECS}"),
+            "-o",
+            &format!("ServerAliveCountMax={SSH_SERVER_ALIVE_COUNT_MAX}"),
+            destination,
+            &remote,
+        ])
+        .timeout(SSH_COMMAND_TIMEOUT)
+        .run_output_async()
+        .await
+        .map_err(|e| match e {
+            ProcessError::TimedOut { timeout, .. } => {
+                AppError::message(format!("ssh which timeout after {}s", timeout.as_secs()))
+            }
+            other => AppError::message(format!("ssh which: {other}")),
+        })?;
     if !output.status.success() {
         return Ok(None);
     }
