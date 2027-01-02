@@ -13,8 +13,9 @@
 //! preserved verbatim by [`DbMsgs`].
 
 use crate::error::AppError;
-use rusqlite::{Connection, OptionalExtension};
+use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior};
 use std::path::Path;
+use std::time::{Duration, Instant};
 
 /// Standard PRAGMA batch applied right after every Agentero database open.
 /// WAL lets readers proceed while the app writes; `busy_timeout` absorbs
@@ -75,11 +76,31 @@ impl DbMsgs {
     };
 }
 
+/// Concurrent first opens can collide while upgrading the journal to WAL.
+/// SQLite may return SQLITE_BUSY immediately for that lock upgrade, bypassing
+/// its busy handler. Only retry the idempotent connection setup.
+pub fn configure_standard(conn: &Connection) -> rusqlite::Result<()> {
+    let start = Instant::now();
+    let mut delay = Duration::from_millis(5);
+    loop {
+        match conn.execute_batch(STANDARD_PRAGMAS) {
+            Err(e)
+                if e.sqlite_error_code() == Some(rusqlite::ErrorCode::DatabaseBusy)
+                    && start.elapsed() + delay < Duration::from_secs(5) =>
+            {
+                std::thread::sleep(delay);
+                delay = (delay * 2).min(Duration::from_millis(100));
+            }
+            result => return result,
+        }
+    }
+}
+
 /// Open `db_path` and apply [`STANDARD_PRAGMAS`].
 pub fn open_standard(db_path: &Path, msgs: DbMsgs) -> Result<Connection, AppError> {
     let conn = Connection::open(db_path)
         .map_err(|e| AppError::message(format!("open {} {}: {e}", msgs.name, db_path.display())))?;
-    conn.execute_batch(STANDARD_PRAGMAS)
+    configure_standard(&conn)
         .map_err(|e| AppError::message(format!("{}pragma: {e}", msgs.scope)))?;
     Ok(conn)
 }
@@ -163,10 +184,26 @@ pub fn write_schema_version(
     Ok(())
 }
 
+/// Run `f` inside a `BEGIN IMMEDIATE` transaction and commit on `Ok`.
+///
+/// Using `IMMEDIATE` acquires SQLite's write lock up front so `busy_timeout`
+/// is honored under contention instead of failing immediately with
+/// `SQLITE_BUSY` on a deferred read-to-write lock upgrade. Any `Err` (or
+/// panic) drops the transaction and rolls back automatically.
+pub fn write_tx<T>(
+    conn: &Connection,
+    f: impl FnOnce(&Transaction<'_>) -> Result<T, AppError>,
+) -> Result<T, AppError> {
+    let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)?;
+    let result = f(&tx)?;
+    tx.commit()?;
+    Ok(result)
+}
+
 /// One entry of a database's migration ladder, applied in ascending order by
-/// [`run_migrations`]. Steps run in autocommit mode exactly like the
-/// hand-written ladders did; a step that needs a transaction owns it
-/// ([`MigrationStep::custom`]).
+/// [`run_migrations`]. Each step executes inside a `BEGIN IMMEDIATE`
+/// transaction managed by [`run_migrations`], which also stamps the new
+/// version before committing; custom steps must not open nested transactions.
 pub enum MigrationStep {
     /// Whole script via one `execute_batch` (the v1 create paths).
     Batch { version: i32, sql: &'static str },
@@ -264,14 +301,14 @@ fn migrate_error(msgs: DbMsgs, version: i32, e: &rusqlite::Error) -> AppError {
 /// Run a database's migration ladder from the stored `schema_meta` version up
 /// to `max_version`.
 ///
-/// Preserves the hand-written ladders' contract, per step:
+/// Contract per step:
 /// - a newer database opens without migration only if its declared
 ///   minimum compatible schema is supported;
-/// - the stored version is re-read from the database before every step (not
-///   tracked locally); a step runs only while the stored version is below its
-///   own, then `stamp` records that version;
-/// - a failing step stops the ladder with the version left at the last
-///   successful step — there is no wrapping transaction.
+/// - an already-current database returns immediately without taking a write lock;
+/// - each pending step runs inside a `BEGIN IMMEDIATE` transaction that re-reads
+///   the stored version, applies the step if still needed, and stamps the new
+///   version atomically so concurrent processes (desktop + CLI/MCP) never race
+///   migrations or leave half-applied steps committed.
 ///
 /// `stamp` is the caller's version writer (catalog also records its
 /// `agentero_app` marker there).
@@ -301,12 +338,25 @@ pub fn run_migrations(
     if version > max_version {
         return check_schema_compatibility(conn, msgs, version, max_version);
     }
+    if version == max_version {
+        return Ok(());
+    }
     for step in steps {
-        let version = read_schema_version(conn, msgs)?;
-        if version < step.version() {
-            step.apply(conn, msgs)?;
-            stamp(conn, step.version())?;
+        // Unlocked fast skip when this step is already applied.
+        if read_schema_version(conn, msgs)? >= step.version() {
+            continue;
         }
+        write_tx(conn, |tx| {
+            let current = read_schema_version(tx, msgs)?;
+            if current > max_version {
+                return check_schema_compatibility(tx, msgs, current, max_version);
+            }
+            if current < step.version() {
+                step.apply(tx, msgs)?;
+                stamp(tx, step.version())?;
+            }
+            Ok(())
+        })?;
     }
     Ok(())
 }
@@ -503,5 +553,140 @@ mod tests {
             )
             .unwrap();
         assert_eq!(t, 0);
+    }
+
+    #[test]
+    fn failed_migration_step_rolls_back_atomically() {
+        let conn = Connection::open_in_memory().unwrap();
+        create_schema_meta(&conn);
+        write_schema_version(&conn, 1, 1, DbMsgs::USAGE).unwrap();
+
+        let steps = [
+            MigrationStep::batch(1, "CREATE TABLE ok_table (id INTEGER PRIMARY KEY);"),
+            MigrationStep::batch(
+                2,
+                "CREATE TABLE partial_table (id INTEGER PRIMARY KEY);
+                 ALTER TABLE missing_table ADD COLUMN boom TEXT;",
+            ),
+        ];
+        let err = run_migrations(&conn, DbMsgs::USAGE, 2, &steps, stamp_usage)
+            .expect_err("broken v2 step must fail");
+        assert!(err.to_string().starts_with("usage migrate v2: "), "{err}");
+        assert_eq!(read_schema_version(&conn, DbMsgs::USAGE).unwrap(), 1);
+        let partial_exists: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'partial_table'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(
+            partial_exists, 0,
+            "failed step must roll back partial DDL instead of leaving half-applied state"
+        );
+    }
+
+    #[test]
+    fn concurrent_migrations_serialize_via_begin_immediate() {
+        use std::sync::{Arc, Barrier};
+
+        const RACE_STEPS: [MigrationStep; 3] = [
+            MigrationStep::batch(
+                1,
+                "CREATE TABLE schema_meta (key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL);
+                 CREATE TABLE items (id INTEGER PRIMARY KEY, tag TEXT NOT NULL UNIQUE);",
+            ),
+            MigrationStep::script(2, "ALTER TABLE items ADD COLUMN note TEXT;"),
+            MigrationStep::custom(3, |conn| {
+                // Non-idempotent insert: if two threads ever ran step 3, UNIQUE or count fails.
+                conn.execute(
+                    "INSERT INTO items (tag, note) VALUES ('migrated-once', 'ok')",
+                    [],
+                )?;
+                Ok(())
+            }),
+        ];
+
+        let dir = tempfile::tempdir().unwrap();
+        let db_path = dir.path().join("race.sqlite");
+        let threads = 4usize;
+        let barrier = Arc::new(Barrier::new(threads));
+
+        let handles: Vec<_> = (0..threads)
+            .map(|_| {
+                let db = db_path.clone();
+                let b = Arc::clone(&barrier);
+                std::thread::spawn(move || {
+                    b.wait();
+                    let conn = open_standard(&db, DbMsgs::USAGE)?;
+                    run_migrations(&conn, DbMsgs::USAGE, 3, &RACE_STEPS, stamp_usage)?;
+                    read_schema_version(&conn, DbMsgs::USAGE)
+                })
+            })
+            .collect();
+
+        for h in handles {
+            assert_eq!(h.join().unwrap().unwrap(), 3);
+        }
+
+        let conn = open_standard(&db_path, DbMsgs::USAGE).unwrap();
+        let count: i64 = conn
+            .query_row("SELECT COUNT(*) FROM items", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(count, 1);
+    }
+
+    #[test]
+    fn write_tx_honors_busy_timeout_under_read_then_write_contention() {
+        use std::sync::{Arc, Barrier};
+
+        let dir = tempfile::tempdir().unwrap();
+        let db_path = dir.path().join("contention.sqlite");
+        {
+            let conn = open_standard(&db_path, DbMsgs::CATALOG).unwrap();
+            conn.execute_batch(
+                "CREATE TABLE counter (id INTEGER PRIMARY KEY, n INTEGER NOT NULL);
+                 INSERT INTO counter (id, n) VALUES (1, 0);",
+            )
+            .unwrap();
+        }
+
+        let threads = 4usize;
+        let iters = 25usize;
+        let barrier = Arc::new(Barrier::new(threads));
+
+        let handles: Vec<_> = (0..threads)
+            .map(|_| {
+                let db = db_path.clone();
+                let b = Arc::clone(&barrier);
+                std::thread::spawn(move || -> Result<(), AppError> {
+                    let conn = open_standard(&db, DbMsgs::CATALOG)?;
+                    b.wait();
+                    for _ in 0..iters {
+                        // Read-then-write: DEFERRED would fail immediately with SQLITE_BUSY on
+                        // lock upgrade; BEGIN IMMEDIATE via write_tx waits cleanly up to busy_timeout.
+                        write_tx(&conn, |tx| {
+                            let cur: i64 =
+                                tx.query_row("SELECT n FROM counter WHERE id = 1", [], |r| {
+                                    r.get(0)
+                                })?;
+                            tx.execute("UPDATE counter SET n = ?1 WHERE id = 1", [cur + 1])?;
+                            Ok(())
+                        })?;
+                    }
+                    Ok(())
+                })
+            })
+            .collect();
+
+        for h in handles {
+            h.join().unwrap().unwrap();
+        }
+
+        let conn = open_standard(&db_path, DbMsgs::CATALOG).unwrap();
+        let final_n: i64 = conn
+            .query_row("SELECT n FROM counter WHERE id = 1", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(final_n, (threads * iters) as i64);
     }
 }

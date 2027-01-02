@@ -61,40 +61,37 @@ pub fn record_events(db_path: &Path, events: &[UsageRecord]) -> Result<usize, Ap
         )));
     }
     let conn = ensure_usage_at(db_path)?;
-    let tx = conn
-        .unchecked_transaction()
-        .map_err(|e| AppError::message(format!("usage tx: {e}")))?;
-    let mut inserted = 0usize;
-    for raw in events {
-        let event = normalize(raw)?;
-        if let Some(vault) = event.vault.as_deref() {
-            upsert_vault(&tx, vault, &event.ts)?;
+    crate::sqlite::write_tx(&conn, |tx| {
+        let mut inserted = 0usize;
+        for raw in events {
+            let event = normalize(raw)?;
+            if let Some(vault) = event.vault.as_deref() {
+                upsert_vault(tx, vault, &event.ts)?;
+            }
+            tx.execute(
+                "INSERT INTO usage_events
+                 (ts, vault, kind, path, paper_path, mode, facet, status, dur_ms, qty, extra)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+                params![
+                    event.ts,
+                    event.vault,
+                    event.kind,
+                    event.path,
+                    event.paper_path,
+                    event.mode,
+                    event.facet,
+                    event.status,
+                    event.dur_ms,
+                    event.qty,
+                    event.extra,
+                ],
+            )
+            .map_err(|e| AppError::message(format!("insert usage event: {e}")))?;
+            upsert_daily(tx, &event)?;
+            inserted += 1;
         }
-        tx.execute(
-            "INSERT INTO usage_events
-             (ts, vault, kind, path, paper_path, mode, facet, status, dur_ms, qty, extra)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
-            params![
-                event.ts,
-                event.vault,
-                event.kind,
-                event.path,
-                event.paper_path,
-                event.mode,
-                event.facet,
-                event.status,
-                event.dur_ms,
-                event.qty,
-                event.extra,
-            ],
-        )
-        .map_err(|e| AppError::message(format!("insert usage event: {e}")))?;
-        upsert_daily(&tx, &event)?;
-        inserted += 1;
-    }
-    tx.commit()
-        .map_err(|e| AppError::message(format!("usage commit: {e}")))?;
-    Ok(inserted)
+        Ok(inserted)
+    })
 }
 
 pub(super) fn normalize(raw: &UsageRecord) -> Result<Normalized, AppError> {

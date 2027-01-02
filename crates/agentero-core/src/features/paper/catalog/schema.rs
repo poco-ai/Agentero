@@ -381,10 +381,10 @@ fn migrate(conn: &Connection) -> Result<(), AppError> {
 }
 
 fn migrate_v15(conn: &Connection) -> Result<(), AppError> {
-    let tx = rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate)?;
-    // Another writer may have migrated between the ladder's version read and
-    // this write reservation. Checking the column also makes a retry safe.
-    let has_finished: bool = tx.query_row(
+    // Runs inside `run_migrations`'s `BEGIN IMMEDIATE` transaction, which also
+    // stamps version 15 and commits atomically. Checking the column keeps
+    // retries safe on partially migrated legacy DBs.
+    let has_finished: bool = conn.query_row(
         "SELECT EXISTS(SELECT 1 FROM pragma_table_info('paper_reading_progress') WHERE name='finished')",
         [],
         |row| row.get(0),
@@ -393,34 +393,27 @@ fn migrate_v15(conn: &Connection) -> Result<(), AppError> {
         // v14 inserted finished=0 on ordinary page turns, so a zero cannot
         // reliably clear a legacy mark. Preserve a positive mark from either
         // source without changing the paper's timestamp or its progress.
-        tx.execute_batch(
+        conn.execute_batch(
             "UPDATE papers SET is_read = 1
              WHERE is_read = 0 AND path IN
                  (SELECT path FROM paper_reading_progress WHERE finished <> 0);
              ALTER TABLE paper_reading_progress DROP COLUMN finished;",
         )?;
     }
-    // The schema change and stamp must become visible together to other apps.
-    set_schema_version(&tx, 15)?;
-    tx.commit()?;
     Ok(())
 }
 
-/// v7: data-only migration inside one transaction. Legacy writers emitted
-/// second precision (`…:00Z`) and bare `to_rfc3339()` (`…+00:00`, variable
-/// fractions); those do not string-sort against the canonical millis form
-/// (`'+' < '.' < 'Z'`). Rewrite to canonical form; already-canonical and
-/// unparseable values pass through untouched (idempotent).
+/// v7: data-only migration inside `run_migrations`'s `BEGIN IMMEDIATE`
+/// transaction. Legacy writers emitted second precision (`…:00Z`) and bare
+/// `to_rfc3339()` (`…+00:00`, variable fractions); those do not string-sort
+/// against the canonical millis form (`'+' < '.' < 'Z'`). Rewrite to canonical
+/// form; already-canonical and unparseable values pass through untouched
+/// (idempotent).
 fn migrate_v7(conn: &Connection) -> Result<(), AppError> {
-    let tx = conn
-        .unchecked_transaction()
-        .map_err(|e| AppError::message(format!("catalog migrate v7 tx: {e}")))?;
-    crate::time::normalize_timestamp_columns(&tx, "papers", "path", &["updated_at", "added_at"])
+    crate::time::normalize_timestamp_columns(conn, "papers", "path", &["updated_at", "added_at"])
         .map_err(|e| AppError::message(format!("catalog migrate v7 papers: {e}")))?;
-    crate::time::normalize_timestamp_columns(&tx, "arxiv_rec_state", "id", &["computed_at"])
+    crate::time::normalize_timestamp_columns(conn, "arxiv_rec_state", "id", &["computed_at"])
         .map_err(|e| AppError::message(format!("catalog migrate v7 rec state: {e}")))?;
-    tx.commit()
-        .map_err(|e| AppError::message(format!("catalog migrate v7 commit: {e}")))?;
     Ok(())
 }
 
@@ -814,5 +807,61 @@ mod tests {
         assert_eq!(get("papers/garbage", "updated_at"), "also not a date");
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn concurrent_ensure_catalog_migrates_fresh_and_v1_dbs_without_races() {
+        use std::sync::{Arc, Barrier};
+
+        for seed_v1 in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            if seed_v1 {
+                fs::create_dir_all(dir.path().join(".agentero")).unwrap();
+                let conn = Connection::open(catalog_db_path(dir.path())).unwrap();
+                conn.execute_batch(DDL_V1).unwrap();
+                conn.execute(
+                    "INSERT INTO schema_meta(key, value) VALUES('schema_version', '1')",
+                    [],
+                )
+                .unwrap();
+                conn.execute(
+                    "INSERT INTO papers (path, id, type, title, added_at, updated_at)
+                     VALUES ('papers/race', 'race', 'article', 'Race Paper',
+                             '2026-08-20T09:00:00Z', '2026-08-21T10:00:00+00:00')",
+                    [],
+                )
+                .unwrap();
+            }
+
+            let threads = 4usize;
+            let barrier = Arc::new(Barrier::new(threads));
+            let handles: Vec<_> = (0..threads)
+                .map(|_| {
+                    let root = dir.path().to_path_buf();
+                    let b = Arc::clone(&barrier);
+                    std::thread::spawn(move || -> Result<i32, AppError> {
+                        b.wait();
+                        let conn = ensure_catalog(&root)?;
+                        schema_version(&conn)
+                    })
+                })
+                .collect();
+
+            for h in handles {
+                assert_eq!(h.join().unwrap().unwrap(), SCHEMA_VERSION);
+            }
+
+            if seed_v1 {
+                let conn = ensure_catalog(dir.path()).unwrap();
+                let updated: String = conn
+                    .query_row(
+                        "SELECT updated_at FROM papers WHERE path = 'papers/race'",
+                        [],
+                        |r| r.get(0),
+                    )
+                    .unwrap();
+                assert_eq!(updated, "2026-08-21T10:00:00.000Z");
+            }
+        }
     }
 }

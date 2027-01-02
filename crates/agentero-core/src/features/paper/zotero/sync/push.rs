@@ -73,62 +73,61 @@ pub fn push_notes(
     let backup = backup_zotero_db(zotero_dir)?;
 
     let total = candidates.len();
-    let tx = conn.unchecked_transaction()?;
-    let keys_repaired = repair_marked_note_keys(&tx)?;
-    let mut failures: Vec<String> = Vec::new();
-    let mut pushed = 0usize;
-    for (idx, cand) in candidates.iter().enumerate() {
-        progress(idx, total);
-        let notes_md =
-            fs::read_to_string(vault.join(&cand.path).join("NOTES.md")).unwrap_or_default();
-        if notes_md.trim().is_empty() {
-            continue;
-        }
-        // Clean + drop blocks that already exist as the parent's own Zotero
-        // notes (pull copied them into NOTES.md; mirroring them back would
-        // show the same text twice).
-        let existing = match existing_note_texts(&tx, cand.zotero_item_id) {
-            Ok(v) => v,
-            Err(e) => {
-                failures.push(format!("{}: {e}", cand.path));
+    let res = crate::sqlite::write_tx(&conn, |tx| {
+        let keys_repaired = repair_marked_note_keys(tx)?;
+        let mut failures: Vec<String> = Vec::new();
+        let mut pushed = 0usize;
+        for (idx, cand) in candidates.iter().enumerate() {
+            progress(idx, total);
+            let notes_md =
+                fs::read_to_string(vault.join(&cand.path).join("NOTES.md")).unwrap_or_default();
+            if notes_md.trim().is_empty() {
                 continue;
             }
-        };
-        let cleaned = codec::clean_note_markdown_dedup(&notes_md, &existing);
-        if cleaned.trim().is_empty() {
-            // Truly nothing to mirror — leave Zotero untouched.
-            continue;
-        }
-        // Shell-only notes (title + abstract, no reading notes yet) are not
-        // worth mirroring. Only when the shell shape is actually detected is
-        // it safe to reclaim a stale marked note.
-        let beyond_shell = codec::strip_shell(&cleaned);
-        if beyond_shell != cleaned && beyond_shell.trim().is_empty() {
-            if let Err(e) = trash_marked_note(&tx, cand.zotero_item_id, &cand.paper_id) {
-                failures.push(format!("{}: {e}", cand.path));
+            // Clean + drop blocks that already exist as the parent's own Zotero
+            // notes (pull copied them into NOTES.md; mirroring them back would
+            // show the same text twice).
+            let existing = match existing_note_texts(tx, cand.zotero_item_id) {
+                Ok(v) => v,
+                Err(e) => {
+                    failures.push(format!("{}: {e}", cand.path));
+                    continue;
+                }
+            };
+            let cleaned = codec::clean_note_markdown_dedup(&notes_md, &existing);
+            if cleaned.trim().is_empty() {
+                // Truly nothing to mirror — leave Zotero untouched.
+                continue;
             }
-            continue;
+            // Shell-only notes (title + abstract, no reading notes yet) are not
+            // worth mirroring. Only when the shell shape is actually detected is
+            // it safe to reclaim a stale marked note.
+            let beyond_shell = codec::strip_shell(&cleaned);
+            if beyond_shell != cleaned && beyond_shell.trim().is_empty() {
+                if let Err(e) = trash_marked_note(tx, cand.zotero_item_id, &cand.paper_id) {
+                    failures.push(format!("{}: {e}", cand.path));
+                }
+                continue;
+            }
+            let html = codec::wrap_sync_html(&cand.paper_id, &codec::markdown_to_html(&cleaned));
+            match upsert_marked_note(tx, cand.zotero_item_id, &cand.paper_id, &html) {
+                Ok(true) => pushed += 1,
+                Ok(false) => {}
+                Err(e) => failures.push(format!("{}: {e}", cand.path)),
+            }
         }
-        let html = codec::wrap_sync_html(&cand.paper_id, &codec::markdown_to_html(&cleaned));
-        match upsert_marked_note(&tx, cand.zotero_item_id, &cand.paper_id, &html) {
-            Ok(true) => pushed += 1,
-            Ok(false) => {}
-            Err(e) => failures.push(format!("{}: {e}", cand.path)),
-        }
-    }
 
-    if !failures.is_empty() {
-        let _ = tx.rollback();
-        progress(total, total);
-        return Err(AppError::message(format!(
-            "push rolled back (backup at {}): {}",
-            backup.display(),
-            failures.join("; ")
-        )));
-    }
-    tx.commit()
-        .map_err(|e| AppError::message(format!("commit zotero writes: {e}")))?;
+        if !failures.is_empty() {
+            return Err(AppError::message(format!(
+                "push rolled back (backup at {}): {}",
+                backup.display(),
+                failures.join("; ")
+            )));
+        }
+        Ok((pushed, keys_repaired))
+    });
     progress(total, total);
+    let (pushed, keys_repaired) = res?;
     Ok(PushReport {
         pushed,
         keys_repaired,

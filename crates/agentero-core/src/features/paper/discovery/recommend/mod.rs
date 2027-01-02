@@ -376,8 +376,7 @@ fn write_cached_vectors(
     if entries.is_empty() {
         return Ok(());
     }
-    let tx = conn.unchecked_transaction().map_err(AppError::from)?;
-    {
+    crate::sqlite::write_tx(conn, |tx| {
         let mut stmt = tx
             .prepare(
                 "INSERT INTO embed_cache(text_hash, model, dim, vector) VALUES(?1, ?2, ?3, ?4)
@@ -394,9 +393,8 @@ fn write_cached_vectors(
             ])
             .map_err(AppError::from)?;
         }
-    }
-    tx.commit().map_err(AppError::from)?;
-    Ok(())
+        Ok(())
+    })
 }
 
 /// Resolve the `(base_url, api_key, model)` triple for `probe_embedding`.

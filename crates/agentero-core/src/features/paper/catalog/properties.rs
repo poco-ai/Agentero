@@ -194,12 +194,12 @@ pub fn save_properties_to_conn(
     conn: &Connection,
     props: &[CustomProperty],
 ) -> Result<(), AppError> {
-    let tx = conn.unchecked_transaction().map_err(AppError::from)?;
-    tx.execute("DELETE FROM custom_properties", [])
-        .map_err(AppError::from)?;
-    insert_properties(&tx, props)?;
-    tx.commit().map_err(AppError::from)?;
-    Ok(())
+    crate::sqlite::write_tx(conn, |tx| {
+        tx.execute("DELETE FROM custom_properties", [])
+            .map_err(AppError::from)?;
+        insert_properties(tx, props)?;
+        Ok(())
+    })
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, specta::Type)]

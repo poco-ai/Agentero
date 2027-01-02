@@ -141,7 +141,7 @@ fn open_read_only(path: &Path) -> Result<Connection, String> {
     let connection = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)
         .map_err(|error| format!("open wiki cache {}: {error}", path.display()))?;
     connection
-        .busy_timeout(Duration::from_millis(250))
+        .busy_timeout(Duration::from_millis(5000))
         .map_err(|error| format!("configure wiki cache timeout: {error}"))?;
     Ok(connection)
 }
@@ -295,41 +295,39 @@ pub(crate) fn load_snapshot(cache_path: &Path, vault_root: &Path) -> WikiCacheLo
     }
 }
 
-fn initialize_schema(connection: &Connection) -> Result<(), String> {
-    connection
-        .execute_batch(
-            "PRAGMA journal_mode = DELETE;
-             PRAGMA synchronous = NORMAL;
-             CREATE TABLE IF NOT EXISTS cache_metadata (
-               id INTEGER PRIMARY KEY CHECK (id = 1),
-               schema_version INTEGER NOT NULL,
-               parser_version TEXT NOT NULL,
-               vault_key TEXT NOT NULL,
-               vault_path TEXT NOT NULL,
-               built_at INTEGER NOT NULL
-             );
-             CREATE TABLE IF NOT EXISTS files (
-               relative_path TEXT PRIMARY KEY,
-               size INTEGER NOT NULL,
-               modified_time_ns INTEGER NOT NULL,
-               row_hash TEXT NOT NULL
-             );
-             CREATE TABLE IF NOT EXISTS documents (
-               path TEXT PRIMARY KEY,
-               aliases_json TEXT NOT NULL,
-               headings_json TEXT NOT NULL,
-               blocks_json TEXT NOT NULL,
-               row_hash TEXT NOT NULL
-             );
-             CREATE TABLE IF NOT EXISTS occurrences (
-               source TEXT NOT NULL,
-               ordinal INTEGER NOT NULL,
-               occurrence_json TEXT NOT NULL,
-               row_hash TEXT NOT NULL,
-               PRIMARY KEY (source, ordinal)
-             );",
-        )
-        .map_err(|error| format!("initialize wiki cache schema: {error}"))
+const WIKI_CACHE_SCHEMA_SQL: &str = "\
+CREATE TABLE IF NOT EXISTS cache_metadata (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  schema_version INTEGER NOT NULL,
+  parser_version TEXT NOT NULL,
+  vault_key TEXT NOT NULL,
+  vault_path TEXT NOT NULL,
+  built_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS files (
+  relative_path TEXT PRIMARY KEY,
+  size INTEGER NOT NULL,
+  modified_time_ns INTEGER NOT NULL,
+  row_hash TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS documents (
+  path TEXT PRIMARY KEY,
+  aliases_json TEXT NOT NULL,
+  headings_json TEXT NOT NULL,
+  blocks_json TEXT NOT NULL,
+  row_hash TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS occurrences (
+  source TEXT NOT NULL,
+  ordinal INTEGER NOT NULL,
+  occurrence_json TEXT NOT NULL,
+  row_hash TEXT NOT NULL,
+  PRIMARY KEY (source, ordinal)
+);";
+
+fn configure_writer(connection: &Connection) -> Result<(), String> {
+    crate::sqlite::configure_standard(connection)
+        .map_err(|error| format!("configure wiki cache pragmas: {error}"))
 }
 
 fn built_at_now() -> i64 {
@@ -449,12 +447,9 @@ pub(crate) fn store_snapshot(
         .ok_or_else(|| "wiki cache path has no parent".to_string())?;
     fs::create_dir_all(parent)
         .map_err(|error| format!("create wiki cache directory {}: {error}", parent.display()))?;
-    let mut connection = Connection::open(cache_path)
+    let connection = Connection::open(cache_path)
         .map_err(|error| format!("open wiki cache {}: {error}", cache_path.display()))?;
-    connection
-        .busy_timeout(Duration::from_millis(250))
-        .map_err(|error| format!("configure wiki cache timeout: {error}"))?;
-    initialize_schema(&connection)?;
+    configure_writer(&connection)?;
 
     let mut occurrences_by_source: BTreeMap<&str, Vec<&InternalLinkOccurrence>> = BTreeMap::new();
     for edge in edges {
@@ -464,95 +459,130 @@ pub(crate) fn store_snapshot(
             .push(&edge.occurrence);
     }
 
-    let transaction = connection
-        .transaction()
-        .map_err(|error| format!("begin wiki cache transaction: {error}"))?;
-    let incremental = match write {
-        WikiSnapshotWrite::Full => None,
-        WikiSnapshotWrite::Incremental { changed, removed } => {
-            if metadata_matches(&transaction, vault_root)? {
-                Some((changed, removed))
-            } else {
-                None
-            }
-        }
-    };
-    match incremental {
-        Some((changed, removed)) => {
-            let fingerprint_by_path: HashMap<&str, &WikiFileFingerprint> = fingerprints
-                .iter()
-                .map(|fingerprint| (fingerprint.relative_path.as_str(), fingerprint))
-                .collect();
-            let document_by_path: HashMap<&str, &WikiDocument> = documents
-                .iter()
-                .map(|document| (document.path.as_str(), document))
-                .collect();
-            for path in changed.iter().chain(removed.iter()) {
-                transaction
-                    .execute("DELETE FROM files WHERE relative_path = ?1", params![path])
-                    .map_err(|error| format!("clear wiki cache fingerprint: {error}"))?;
-                transaction
-                    .execute("DELETE FROM documents WHERE path = ?1", params![path])
-                    .map_err(|error| format!("clear wiki cache document: {error}"))?;
-                transaction
-                    .execute("DELETE FROM occurrences WHERE source = ?1", params![path])
-                    .map_err(|error| format!("clear wiki cache occurrences: {error}"))?;
-            }
-            for path in changed {
-                if let Some(fingerprint) = fingerprint_by_path.get(path.as_str()) {
-                    insert_fingerprint(&transaction, fingerprint)?;
-                }
-                if let Some(document) = document_by_path.get(path.as_str()) {
-                    insert_document(&transaction, document)?;
-                }
-                if let Some(occurrences) = occurrences_by_source.get(path.as_str()) {
-                    insert_occurrences(&transaction, path, occurrences)?;
+    crate::sqlite::write_tx(&connection, |transaction| {
+        transaction
+            .execute_batch(WIKI_CACHE_SCHEMA_SQL)
+            .map_err(|error| {
+                crate::error::AppError::message(format!("initialize wiki cache schema: {error}"))
+            })?;
+        let incremental = match write {
+            WikiSnapshotWrite::Full => None,
+            WikiSnapshotWrite::Incremental { changed, removed } => {
+                if metadata_matches(transaction, vault_root)
+                    .map_err(crate::error::AppError::message)?
+                {
+                    Some((changed, removed))
+                } else {
+                    None
                 }
             }
-            transaction
-                .execute(
-                    "UPDATE cache_metadata SET built_at = ?1 WHERE id = 1",
-                    params![built_at_now()],
-                )
-                .map_err(|error| format!("update wiki cache metadata: {error}"))?;
+        };
+        match incremental {
+            Some((changed, removed)) => {
+                let fingerprint_by_path: HashMap<&str, &WikiFileFingerprint> = fingerprints
+                    .iter()
+                    .map(|fingerprint| (fingerprint.relative_path.as_str(), fingerprint))
+                    .collect();
+                let document_by_path: HashMap<&str, &WikiDocument> = documents
+                    .iter()
+                    .map(|document| (document.path.as_str(), document))
+                    .collect();
+                for path in changed.iter().chain(removed.iter()) {
+                    transaction
+                        .execute("DELETE FROM files WHERE relative_path = ?1", params![path])
+                        .map_err(|error| {
+                            crate::error::AppError::message(format!(
+                                "clear wiki cache fingerprint: {error}"
+                            ))
+                        })?;
+                    transaction
+                        .execute("DELETE FROM documents WHERE path = ?1", params![path])
+                        .map_err(|error| {
+                            crate::error::AppError::message(format!(
+                                "clear wiki cache document: {error}"
+                            ))
+                        })?;
+                    transaction
+                        .execute("DELETE FROM occurrences WHERE source = ?1", params![path])
+                        .map_err(|error| {
+                            crate::error::AppError::message(format!(
+                                "clear wiki cache occurrences: {error}"
+                            ))
+                        })?;
+                }
+                for path in changed {
+                    if let Some(fingerprint) = fingerprint_by_path.get(path.as_str()) {
+                        insert_fingerprint(transaction, fingerprint)
+                            .map_err(crate::error::AppError::message)?;
+                    }
+                    if let Some(document) = document_by_path.get(path.as_str()) {
+                        insert_document(transaction, document)
+                            .map_err(crate::error::AppError::message)?;
+                    }
+                    if let Some(occurrences) = occurrences_by_source.get(path.as_str()) {
+                        insert_occurrences(transaction, path, occurrences)
+                            .map_err(crate::error::AppError::message)?;
+                    }
+                }
+                transaction
+                    .execute(
+                        "UPDATE cache_metadata SET built_at = ?1 WHERE id = 1",
+                        params![built_at_now()],
+                    )
+                    .map_err(|error| {
+                        crate::error::AppError::message(format!(
+                            "update wiki cache metadata: {error}"
+                        ))
+                    })?;
+            }
+            None => {
+                transaction
+                    .execute_batch(
+                        "DELETE FROM occurrences;
+                         DELETE FROM documents;
+                         DELETE FROM files;
+                         DELETE FROM cache_metadata;",
+                    )
+                    .map_err(|error| {
+                        crate::error::AppError::message(format!(
+                            "clear wiki cache snapshot: {error}"
+                        ))
+                    })?;
+                transaction
+                    .execute(
+                        "INSERT INTO cache_metadata
+                         (id, schema_version, parser_version, vault_key, vault_path, built_at)
+                         VALUES (1, ?1, ?2, ?3, ?4, ?5)",
+                        params![
+                            WIKI_CACHE_SCHEMA_VERSION,
+                            WIKI_PARSER_VERSION,
+                            vault_key(vault_root),
+                            vault_identity(vault_root),
+                            built_at_now()
+                        ],
+                    )
+                    .map_err(|error| {
+                        crate::error::AppError::message(format!(
+                            "write wiki cache metadata: {error}"
+                        ))
+                    })?;
+                for fingerprint in fingerprints {
+                    insert_fingerprint(transaction, fingerprint)
+                        .map_err(crate::error::AppError::message)?;
+                }
+                for document in documents {
+                    insert_document(transaction, document)
+                        .map_err(crate::error::AppError::message)?;
+                }
+                for (source, occurrences) in &occurrences_by_source {
+                    insert_occurrences(transaction, source, occurrences)
+                        .map_err(crate::error::AppError::message)?;
+                }
+            }
         }
-        None => {
-            transaction
-                .execute_batch(
-                    "DELETE FROM occurrences;
-                     DELETE FROM documents;
-                     DELETE FROM files;
-                     DELETE FROM cache_metadata;",
-                )
-                .map_err(|error| format!("clear wiki cache snapshot: {error}"))?;
-            transaction
-                .execute(
-                    "INSERT INTO cache_metadata
-                     (id, schema_version, parser_version, vault_key, vault_path, built_at)
-                     VALUES (1, ?1, ?2, ?3, ?4, ?5)",
-                    params![
-                        WIKI_CACHE_SCHEMA_VERSION,
-                        WIKI_PARSER_VERSION,
-                        vault_key(vault_root),
-                        vault_identity(vault_root),
-                        built_at_now()
-                    ],
-                )
-                .map_err(|error| format!("write wiki cache metadata: {error}"))?;
-            for fingerprint in fingerprints {
-                insert_fingerprint(&transaction, fingerprint)?;
-            }
-            for document in documents {
-                insert_document(&transaction, document)?;
-            }
-            for (source, occurrences) in &occurrences_by_source {
-                insert_occurrences(&transaction, source, occurrences)?;
-            }
-        }
-    }
-    transaction
-        .commit()
-        .map_err(|error| format!("commit wiki cache snapshot: {error}"))
+        Ok(())
+    })
+    .map_err(|error| error.to_string())
 }
 
 pub(crate) fn discard_snapshot(cache_path: &Path) -> Result<(), String> {

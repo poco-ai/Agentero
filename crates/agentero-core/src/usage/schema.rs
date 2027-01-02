@@ -98,16 +98,24 @@ const MIGRATION_STEPS: [MigrationStep; 1] = [MigrationStep::batch(1, DDL_V1)];
 
 fn migrate(conn: &Connection) -> Result<(), AppError> {
     // Only unmarked dev v2 used the v1 layout. Never relabel a marked v2.
-    if SCHEMA_VERSION == 1
-        && schema_version(conn)? == 2
-        && !conn.query_row(
-            "SELECT EXISTS(SELECT 1 FROM schema_meta WHERE key='min_compatible_version')",
-            [],
-            |row| row.get::<_, bool>(0),
-        )?
-    {
-        set_schema_version(conn, SCHEMA_VERSION)?;
-        return Ok(());
+    if SCHEMA_VERSION == 1 && schema_version(conn)? == 2 {
+        let relabeled = crate::sqlite::write_tx(conn, |tx| {
+            if schema_version(tx)? == 2
+                && !tx.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM schema_meta WHERE key='min_compatible_version')",
+                    [],
+                    |row| row.get::<_, bool>(0),
+                )?
+            {
+                set_schema_version(tx, SCHEMA_VERSION)?;
+                Ok(true)
+            } else {
+                Ok(false)
+            }
+        })?;
+        if relabeled {
+            return Ok(());
+        }
     }
     crate::sqlite::run_migrations(
         conn,

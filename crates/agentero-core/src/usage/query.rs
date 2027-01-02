@@ -382,60 +382,57 @@ pub fn rename_path(db_path: &Path, vault: &str, from: &str, to: &str) -> Result<
     let conn = ensure_usage_at(db_path)?;
     let like = descendant_path_pattern(&from);
     let paper_like = descendant_path_pattern(&from_paper);
-    let tx = conn
-        .unchecked_transaction()
-        .map_err(|e| AppError::message(format!("usage rename tx: {e}")))?;
-    let events = tx
-        .execute(
-            "UPDATE usage_events
-             SET path = CASE
-               WHEN path = ?1 THEN ?2
-               WHEN path LIKE ?3 ESCAPE '!' THEN ?2 || substr(path, length(?1) + 1)
-               ELSE path
-             END,
-             paper_path = CASE
-               WHEN paper_path = ?5 THEN ?6
-               WHEN paper_path LIKE ?7 ESCAPE '!' THEN ?6 || substr(paper_path, length(?5) + 1)
-               ELSE paper_path
-             END
-             WHERE vault = ?4 AND (
-               path = ?1 OR path LIKE ?3 ESCAPE '!' OR paper_path = ?5 OR paper_path LIKE ?7 ESCAPE '!'
-             )",
-            params![from, to, like, vault, from_paper, to_paper, paper_like],
-        )
-        .map_err(|e| AppError::message(format!("rename usage_events: {e}")))?;
-    let daily = if from_paper != to_paper {
-        let merged = tx
+    crate::sqlite::write_tx(&conn, |tx| {
+        let events = tx
             .execute(
-                "INSERT INTO usage_daily (day, vault, kind, paper_path, facet, count, dur_ms, qty)
-                 SELECT day, vault, kind,
-                   CASE
-                     WHEN paper_path = ?1 THEN ?2
-                     WHEN paper_path LIKE ?4 ESCAPE '!' THEN ?2 || substr(paper_path, length(?1) + 1)
-                     ELSE paper_path
-                   END,
-                   facet, count, dur_ms, qty
-                 FROM usage_daily
-                 WHERE vault = ?3 AND (paper_path = ?1 OR paper_path LIKE ?4 ESCAPE '!')
-                 ON CONFLICT(day, vault, kind, paper_path, facet) DO UPDATE SET
-                   count = usage_daily.count + excluded.count,
-                   dur_ms = usage_daily.dur_ms + excluded.dur_ms,
-                   qty = usage_daily.qty + excluded.qty",
-                params![from_paper, to_paper, vault, paper_like],
+                "UPDATE usage_events
+                 SET path = CASE
+                   WHEN path = ?1 THEN ?2
+                   WHEN path LIKE ?3 ESCAPE '!' THEN ?2 || substr(path, length(?1) + 1)
+                   ELSE path
+                 END,
+                 paper_path = CASE
+                   WHEN paper_path = ?5 THEN ?6
+                   WHEN paper_path LIKE ?7 ESCAPE '!' THEN ?6 || substr(paper_path, length(?5) + 1)
+                   ELSE paper_path
+                 END
+                 WHERE vault = ?4 AND (
+                   path = ?1 OR path LIKE ?3 ESCAPE '!' OR paper_path = ?5 OR paper_path LIKE ?7 ESCAPE '!'
+                 )",
+                params![from, to, like, vault, from_paper, to_paper, paper_like],
             )
-            .map_err(|e| AppError::message(format!("rename usage_daily: {e}")))?;
-        let _ = tx.execute(
-            "DELETE FROM usage_daily
-             WHERE vault = ?2 AND (paper_path = ?1 OR paper_path LIKE ?3 ESCAPE '!')",
-            params![from_paper, vault, paper_like],
-        );
-        merged
-    } else {
-        0
-    };
-    tx.commit()
-        .map_err(|e| AppError::message(format!("usage rename commit: {e}")))?;
-    Ok((events + daily) as u64)
+            .map_err(|e| AppError::message(format!("rename usage_events: {e}")))?;
+        let daily = if from_paper != to_paper {
+            let merged = tx
+                .execute(
+                    "INSERT INTO usage_daily (day, vault, kind, paper_path, facet, count, dur_ms, qty)
+                     SELECT day, vault, kind,
+                       CASE
+                         WHEN paper_path = ?1 THEN ?2
+                         WHEN paper_path LIKE ?4 ESCAPE '!' THEN ?2 || substr(paper_path, length(?1) + 1)
+                         ELSE paper_path
+                       END,
+                       facet, count, dur_ms, qty
+                     FROM usage_daily
+                     WHERE vault = ?3 AND (paper_path = ?1 OR paper_path LIKE ?4 ESCAPE '!')
+                     ON CONFLICT(day, vault, kind, paper_path, facet) DO UPDATE SET
+                       count = usage_daily.count + excluded.count,
+                       dur_ms = usage_daily.dur_ms + excluded.dur_ms,
+                       qty = usage_daily.qty + excluded.qty",
+                    params![from_paper, to_paper, vault, paper_like],
+                )
+                .map_err(|e| AppError::message(format!("rename usage_daily: {e}")))?;
+            let _ = tx.execute(
+                "DELETE FROM usage_daily
+                 WHERE vault = ?2 AND (paper_path = ?1 OR paper_path LIKE ?3 ESCAPE '!')",
+                params![from_paper, vault, paper_like],
+            );
+            merged
+        } else {
+            0
+        };
+        Ok((events + daily) as u64)
+    })
 }
 
 fn row_to_event(row: &rusqlite::Row<'_>) -> Result<UsageEvent, AppError> {

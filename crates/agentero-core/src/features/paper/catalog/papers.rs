@@ -1767,27 +1767,27 @@ fn delete_checked(
         return Err(AppError::message("path is required"));
     }
     with_catalog(vault_root, |conn| {
-        let tx = conn.unchecked_transaction()?;
-        check(&tx)?;
-        tx.execute(
-            "DELETE FROM paper_reading_progress WHERE path IN
-             (SELECT path FROM papers WHERE path = ?1 OR instr(path, ?1 || '/') = 1)",
-            [&path],
-        )?;
-        tx.execute(
-            "DELETE FROM paper_layout_status WHERE path = ?1 OR instr(path, ?1 || '/') = 1",
-            [&path],
-        )?;
-        tx.execute(
-            "DELETE FROM pdf_page_counts WHERE path = ?1 OR instr(path, ?1 || '/') = 1",
-            [&path],
-        )?;
-        let n = tx.execute(
-            "DELETE FROM papers WHERE path = ?1 OR instr(path, ?1 || '/') = 1",
-            [&path],
-        )?;
-        tx.commit()?;
-        Ok(n)
+        crate::sqlite::write_tx(conn, |tx| {
+            check(tx)?;
+            tx.execute(
+                "DELETE FROM paper_reading_progress WHERE path IN
+                 (SELECT path FROM papers WHERE path = ?1 OR instr(path, ?1 || '/') = 1)",
+                [&path],
+            )?;
+            tx.execute(
+                "DELETE FROM paper_layout_status WHERE path = ?1 OR instr(path, ?1 || '/') = 1",
+                [&path],
+            )?;
+            tx.execute(
+                "DELETE FROM pdf_page_counts WHERE path = ?1 OR instr(path, ?1 || '/') = 1",
+                [&path],
+            )?;
+            let n = tx.execute(
+                "DELETE FROM papers WHERE path = ?1 OR instr(path, ?1 || '/') = 1",
+                [&path],
+            )?;
+            Ok(n)
+        })
     })
 }
 
@@ -1870,15 +1870,15 @@ pub fn prune_missing(vault_root: &Path) -> Result<usize, AppError> {
             .collect::<Result<Vec<String>, _>>()
             .map_err(AppError::from)?;
         drop(stmt);
-        let tx = conn.unchecked_transaction()?;
-        let mut removed = 0usize;
-        for path in paths {
-            if !vault_root.join(&path).try_exists()? {
-                removed += delete_one(&tx, &path)?;
+        crate::sqlite::write_tx(conn, |tx| {
+            let mut removed = 0usize;
+            for path in paths {
+                if !vault_root.join(&path).try_exists()? {
+                    removed += delete_one(tx, &path)?;
+                }
             }
-        }
-        tx.commit()?;
-        Ok(removed)
+            Ok(removed)
+        })
     })
 }
 
@@ -1924,8 +1924,7 @@ pub fn set_page_counts(vault_root: &Path, counts: &[(String, i64)]) -> Result<()
         return Ok(());
     }
     with_catalog(vault_root, |conn| {
-        let tx = conn.unchecked_transaction().map_err(AppError::from)?;
-        {
+        crate::sqlite::write_tx(conn, |tx| {
             let mut stmt = tx
                 .prepare(
                     "INSERT INTO pdf_page_counts (path, page_count) VALUES (?1, ?2) \
@@ -1935,23 +1934,22 @@ pub fn set_page_counts(vault_root: &Path, counts: &[(String, i64)]) -> Result<()
             for (path, count) in counts {
                 stmt.execute(params![path, count]).map_err(AppError::from)?;
             }
-        }
-        tx.commit().map_err(AppError::from)?;
-        Ok(())
+            Ok(())
+        })
     })
 }
 
 // Reconciliation imports an existing disk representation; it must not generate
 // a new sidecar for NOTES-only papers or turn a sync download into a new upload.
 fn import_disk_row(conn: &Connection, record: &PaperRecord) -> Result<PaperRecord, AppError> {
-    let tx = conn.unchecked_transaction()?;
-    let persisted = upsert_conn(&tx, record)?;
-    tx.execute(
-        "DELETE FROM pending_sidecars WHERE path = ?1",
-        [&persisted.path],
-    )?;
-    tx.commit()?;
-    Ok(persisted)
+    crate::sqlite::write_tx(conn, |tx| {
+        let persisted = upsert_conn(tx, record)?;
+        tx.execute(
+            "DELETE FROM pending_sidecars WHERE path = ?1",
+            [&persisted.path],
+        )?;
+        Ok(persisted)
+    })
 }
 
 /// Single funnel for catalog writes. `path` is normalized and required here:
