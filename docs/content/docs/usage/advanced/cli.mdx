@@ -100,10 +100,11 @@ agentero paper update papers/demo --state read --if-revision "$revision" --dry-r
 
 `paper import id` 按标识联网检索，`paper import bib` 通过联网服务转换引文。`paper import pdf` 默认联网识别；离线时用 `--no-recognize`，题录从文件名生成；`--analyze` 入库后按桌面版 `settings.json` 生成正文与版面索引（默认 `local` ONNX 需桌面端已运行并打开当前知识库）。
 
-`paper search "标题或关键词"` 并发检索 Semantic Scholar、Crossref、OpenAlex、arXiv、PubMed 和 alphaXiv（无需指定知识库），去重后返回带标识符的候选；`--scope scholarly|open-access|biomedical` 收窄检索源，`--limit` 控制数量。旧版 `paper discover` 已移除。选中的候选用 `agentero paper import id <identifier>` 入库。`--plain` 每行只输出标识符，可以直接接管道批量导入：
+`paper search "标题、主题或关键词"` 并发检索 OpenAlex、Semantic Scholar、Crossref、arXiv、PubMed 和 alphaXiv（无需指定知识库），支持主题词检索与多源 RRF 去重融合，返回摘要、OA PDF 链接、被引数、多源来源与可导入标识符（arXiv / DOI / PMID / OpenAlex URL）。可用 `--scope all|openalex|scholarly|open-access|preprint|biomedical` 选择检索源（如 `--scope openalex` 直连 OpenAlex），并用 `--year 2024-2026`、`--sort relevance|citations|date`、`--open-access`、`--min-citations`、`--venue`、`--author`、`--limit` 精准筛选排序。旧版 `paper discover` 已移除。选中的候选用 `agentero paper import id <identifier>`（也支持 OpenAlex Work ID / URL）入库。`--plain` 每行只输出标识符，可以直接接管道批量导入：
 
 ```sh
-agentero paper search "retrieval augmented generation" --plain | head -3 |
+agentero paper search "test-time scaling llm" --year 2024-2026 --open-access --sort citations
+agentero paper search "retrieval augmented generation" --scope openalex --plain | head -3 |
   xargs -I{} agentero paper import id {}
 ```
 
@@ -111,7 +112,7 @@ agentero paper search "retrieval augmented generation" --plain | head -3 |
 
 `paper export` 把题录导成参考文献：`--folder papers/nlp` 按文件夹（默认含子文件夹，`--flat` 只取当前层），`--paper`/`--tag` 做交集筛选；`--format bibtex` 与 `--format text --style apa|gbt7714|mla` 本地离线生成，结果里附核查报告（`report`），其余格式走联网转换。
 
-`paper download` 为已收录论文补齐 PDF/TeX：依次尝试已存链接、arXiv、Crossref、Unpaywall、PMC、OpenAlex 开放获取副本，最后走机构代理（需要先在桌面端[配置机构代理](/usage/advanced/campus-access/)）。失败时会给出具体原因，例如「机构代理未配置」或「会话已过期」，照着提示回桌面端处理后重试。
+`paper download` 为已收录论文补齐 PDF/TeX：依次尝试已存链接、arXiv、OpenAlex 全位置开放获取副本（含仓库与机构归档）、Unpaywall 全位置 OA、PMC AWS 开放桶、Semantic Scholar OA、Crossref，最后走学校数据库代理（自动复用桌面端 [机构代理](/usage/advanced/campus-access/) 配置与分库 Cookie，含 WebVPN / EZProxy / 子域名代理 / CARSI，也可通过 `AGENTERO_INSTITUTION_PROXY_PREFIX` / `AGENTERO_INSTITUTION_PROXY_TYPE` / `AGENTERO_INSTITUTION_PROXY_COOKIE` 环境变量配置；支持 IEEE Xplore / ScienceDirect / Springer / ACM / Nature / Wiley 等多跳全文提取）。失败时会明确区分「机构代理未配置」「会话已过期（跳转到登录页）」「CARSI 需桌面浏览器验证」或「未订阅」，可用 `agentero doctor` 查看当前机构代理与网络代理状态。
 
 ## 运行科研工作流与管理后台任务
 

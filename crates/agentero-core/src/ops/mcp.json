@@ -1223,19 +1223,53 @@
 		{
 			"name": "paper_search",
 			"title": "Search papers",
-			"description": "Search papers by title or keyword across Semantic Scholar, Crossref, OpenAlex, arXiv, PubMed and alphaXiv concurrently (scope narrows the source set). Results are deduplicated, fused and ranked; each candidate carries an importable identifier (arXiv id preferred over DOI). Search only: import the chosen identifier with paper_import.",
+			"description": "Search papers by title, topic, or keywords across OpenAlex, Semantic Scholar, Crossref, arXiv, PubMed and alphaXiv concurrently (scope narrows the source set, including direct openalex). Supports year range, sort order (relevance/citations/date), open-access, minimum citations, venue, and author filters. Results are deduplicated, fused with RRF consensus, and ranked; each candidate carries an importable identifier (arXiv id preferred over DOI, PMID, or OpenAlex URL). Search only: import the chosen identifier with paper_import.",
 			"inputSchema": {
 				"type": "object",
 				"properties": {
 					"query": {
 						"type": "string",
 						"minLength": 1,
-						"description": "Paper title or keyword query."
+						"description": "Paper title, topic, or keyword query."
 					},
 					"scope": {
 						"type": "string",
-						"enum": ["all", "scholarly", "open-access", "biomedical"],
+						"enum": [
+							"all",
+							"openalex",
+							"scholarly",
+							"open-access",
+							"preprint",
+							"biomedical"
+						],
 						"default": "all"
+					},
+					"year": {
+						"type": "string",
+						"description": "Publication year filter (e.g. '2024', '2023-2026', '2024-', '-2020')."
+					},
+					"sort": {
+						"type": "string",
+						"enum": ["relevance", "citations", "date"],
+						"default": "relevance"
+					},
+					"open_access": {
+						"type": "boolean",
+						"default": false,
+						"description": "Only return papers with open-access full text."
+					},
+					"min_citations": {
+						"type": "integer",
+						"minimum": 0,
+						"description": "Minimum citation count filter."
+					},
+					"venue": {
+						"type": "string",
+						"description": "Filter by journal or conference venue name."
+					},
+					"author": {
+						"type": "string",
+						"description": "Filter by author name."
 					},
 					"limit": {
 						"type": "integer",
@@ -1261,7 +1295,7 @@
 							"properties": {
 								"identifier": {
 									"type": "string",
-									"description": "Importable identifier (arXiv id preferred over DOI)."
+									"description": "Importable identifier (arXiv id preferred over DOI, PMID, or URL)."
 								},
 								"title": {
 									"type": "string"
@@ -1284,14 +1318,32 @@
 								"arxivId": {
 									"type": ["string", "null"]
 								},
+								"pmid": {
+									"type": ["string", "null"]
+								},
 								"citationCount": {
 									"type": ["integer", "null"]
 								},
 								"url": {
 									"type": ["string", "null"]
 								},
+								"pdfUrl": {
+									"type": ["string", "null"]
+								},
+								"isOpenAccess": {
+									"type": "boolean"
+								},
+								"abstract": {
+									"type": ["string", "null"]
+								},
 								"source": {
 									"type": "string"
+								},
+								"sources": {
+									"type": "array",
+									"items": {
+										"type": "string"
+									}
 								}
 							},
 							"required": ["identifier", "title", "authors", "source"],

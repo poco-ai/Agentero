@@ -123,7 +123,7 @@ export function PaperSearchDialog({
 												<span className="max-w-full break-all rounded-(--radius-chip) bg-muted px-1.5 py-0.5 font-mono text-caption">
 													{candidate.arxivId
 														? `arXiv:${candidate.arxivId}`
-														: candidate.doi}
+														: (candidate.doi ?? candidate.identifier)}
 												</span>
 												{candidate.citationCount != null ? (
 													<span>

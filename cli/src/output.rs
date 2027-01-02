@@ -211,6 +211,7 @@ pub fn compact(path: &str) -> bool {
                 | "search"
                 | "paper list"
                 | "paper get"
+                | "paper search"
                 | "paper update"
                 | "paper regions"
                 | "paper relations"
@@ -368,6 +369,53 @@ fn render(out: &mut impl Write, path: &str, data: &Value, style: Style) -> io::R
         let handle = text(item, "read_ref");
         let row = match path {
             "paper list" => join(&[&style.path(text(item, "path")), title, text(item, "state")]),
+            "paper search" => {
+                let id = text(item, "identifier");
+                writeln!(out, "{}  {}", style.path(id), style.bold(title))?;
+                let mut meta: Vec<String> = Vec::new();
+                if let Some(authors) = item["authors"].as_array() {
+                    let names: Vec<&str> = authors.iter().filter_map(Value::as_str).collect();
+                    if !names.is_empty() {
+                        let summary = if names.len() > 2 {
+                            format!("{} et al.", names[0])
+                        } else {
+                            names.join(", ")
+                        };
+                        meta.push(summary);
+                    }
+                }
+                if let Some(year) = item["year"].as_i64() {
+                    meta.push(year.to_string());
+                }
+                let venue = text(item, "venue");
+                if !venue.is_empty() {
+                    meta.push(venue.to_string());
+                }
+                if let Some(cites) = item["citationCount"].as_i64() {
+                    meta.push(format!("{cites} cites"));
+                }
+                if item["isOpenAccess"] == true || item["pdfUrl"].is_string() {
+                    meta.push("OA PDF".to_string());
+                }
+                let sources = strings(&item["sources"]);
+                let source_label = if !sources.is_empty() {
+                    format!("[{sources}]")
+                } else {
+                    let src = text(item, "source");
+                    if src.is_empty() {
+                        String::new()
+                    } else {
+                        format!("[{src}]")
+                    }
+                };
+                if !source_label.is_empty() {
+                    meta.push(source_label);
+                }
+                if !meta.is_empty() {
+                    writeln!(out, "  {}", style.dim(&meta.join(" · ")))?;
+                }
+                continue;
+            }
             "paper regions" => {
                 writeln!(
                     out,

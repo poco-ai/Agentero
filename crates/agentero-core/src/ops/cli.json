@@ -425,24 +425,66 @@
 		"permission": "none",
 		"stability": "stable",
 		"online": true,
-		"about": "跨学术数据库检索论文标题或关键词",
-		"example": "agentero paper search \"attention is all you need\"",
+		"about": "跨学术数据库检索论文标题、主题或关键词（支持 OpenAlex 与多源融合筛选）",
+		"example": "agentero paper search \"test-time scaling llm\" --year 2024-2026 --open-access --sort citations\nagentero paper search \"attention is all you need\" --scope openalex",
 		"tool": "paper_search",
 		"result": "Candidates",
 		"args": [
 			{
 				"name": "query",
-				"help": "论文标题或关键词",
+				"help": "论文标题、主题或关键词",
 				"positional": true,
 				"required": true,
-				"help_en": "Paper title or keyword query"
+				"help_en": "Paper title, topic, or keyword query"
 			},
 			{
 				"name": "scope",
-				"help": "检索源范围",
+				"help": "检索源范围（all 综合多源、openalex 直连 OpenAlex、scholarly 综合学术库、open-access 开放获取、preprint 预印本、biomedical 生物医学）",
 				"default": "all",
-				"choices": ["all", "scholarly", "open-access", "biomedical"],
-				"help_en": "Source scope"
+				"choices": [
+					"all",
+					"openalex",
+					"scholarly",
+					"open-access",
+					"preprint",
+					"biomedical"
+				],
+				"help_en": "Source scope (all, openalex, scholarly, open-access, preprint, biomedical)"
+			},
+			{
+				"name": "year",
+				"help": "发表年份筛选，例如 2024、2023-2026、2024- 或 -2020",
+				"help_en": "Publication year filter (e.g. 2024, 2023-2026, 2024-, -2020)"
+			},
+			{
+				"name": "sort",
+				"help": "排序方式",
+				"default": "relevance",
+				"choices": ["relevance", "citations", "date"],
+				"help_en": "Sort order (relevance, citations, date)"
+			},
+			{
+				"name": "open-access",
+				"help": "仅返回可开放获取全文（OA PDF / arXiv）的论文",
+				"kind": "bool",
+				"help_en": "Only return papers with open-access full text"
+			},
+			{
+				"name": "min-citations",
+				"help": "最低被引次数筛选",
+				"kind": "integer",
+				"min": 0.0,
+				"help_en": "Minimum citation count filter"
+			},
+			{
+				"name": "venue",
+				"help": "按期刊或会议名称筛选，例如 Nature、NeurIPS、CVPR",
+				"help_en": "Filter by journal or conference venue name"
+			},
+			{
+				"name": "author",
+				"help": "按作者姓名筛选",
+				"help_en": "Filter by author name"
 			},
 			{
 				"name": "plain",
@@ -463,8 +505,8 @@
 				"help_en": "Maximum candidates to return"
 			}
 		],
-		"about_en": "Search papers across scholarly databases",
-		"behavior": "并发检索 Semantic Scholar、Crossref、OpenAlex、arXiv、PubMed 和 alphaXiv（scope 控制范围：scholarly 只查综合库，open-access 偏 arXiv，biomedical 偏 PubMed），去重融合排序后返回带标识符的候选。把 identifier 交给 paper import id 即可入库。只查询，不入库。",
+		"about_en": "Search papers by title, topic, or keywords across scholarly databases",
+		"behavior": "并发检索 OpenAlex、Semantic Scholar、Crossref、arXiv、PubMed 和 alphaXiv（支持 --scope openalex 直连 OpenAlex，以及 --year / --sort / --open-access / --min-citations / --venue / --author 过滤排序）。支持主题词检索与多源 RRF 去重融合，返回摘要、OA PDF 链接、被引数、多源来源与可导入标识符（arXiv / DOI / PMID / OpenAlex URL）。只查询，不入库。",
 		"returns": "Candidates · items"
 	},
 	{

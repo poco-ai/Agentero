@@ -39,7 +39,7 @@ export type LookupAddResult = {
 
 export type { SkillDiscovery, SkillImportResult };
 
-/** One importable hit from a magic-wand title search. */
+/** One importable hit from a magic-wand title/keyword search. */
 export type PaperSearchCandidate = {
 	title: string;
 	authors: string[];
@@ -47,11 +47,23 @@ export type PaperSearchCandidate = {
 	venue?: string;
 	doi?: string;
 	arxivId?: string;
+	pmid?: string;
 	citationCount?: number;
 	url?: string;
+	pdfUrl?: string;
+	isOpenAccess?: boolean;
+	abstract?: string;
 	/** Text handed back to the identifier pipeline on confirm. */
 	identifier: string;
-	source: "s2" | "arxiv";
+	source:
+		| "s2"
+		| "arxiv"
+		| "openalex"
+		| "crossref"
+		| "pubmed"
+		| "alphaxiv"
+		| string;
+	sources?: string[];
 };
 
 export type PaperSearchGroup = {
@@ -97,6 +109,7 @@ function looksLikeIdentifierToken(token: string): boolean {
 	if (/^(arXiv:)?\d{4}\.\d{4,5}(v\d+)?$/i.test(t)) return true;
 	if (/^(arXiv:)?[a-z-]+(\.[A-Z]{2})?\/\d{7}(v\d+)?$/i.test(t)) return true;
 	if (/^PMID:?\d{1,9}$/i.test(t) || /^\d{1,8}$/.test(t)) return true;
+	if (/^(openalex:)?W\d{6,}$/i.test(t)) return true;
 	if (/^(978|979)[-\d]{10,}$/i.test(t) || /^\d{9}[\dXx]$/.test(t)) return true;
 	if (/^\d{4}[A-Za-z]\S{14}$/.test(t)) return true; // ADS bibcode-ish
 	return false;

@@ -76,10 +76,61 @@ pub async fn run() -> Result<Value, CliError> {
         }
         Err(error) => lines.push(format!("Agents  {error}")),
     }
+    let institution = agentero_core::features::import::institution_proxy::status_summary();
+    let scholar_apis = json!({
+        "openalexApiKeyConfigured": agentero_core::features::scholar_api::sources::openalex::OpenAlexApi::has_api_key(),
+        "semanticScholarApiKeyConfigured": std::env::var("SEMANTIC_SCHOLAR_API_KEY")
+            .ok()
+            .is_some_and(|v| !v.trim().is_empty()),
+        "ncbiApiKeyConfigured": std::env::var("NCBI_API_KEY")
+            .ok()
+            .is_some_and(|v| !v.trim().is_empty()),
+        "networkProxyEnabled": settings.network_proxy_enabled,
+    });
+    if institution.configured {
+        let cookie_state = if institution.has_cookie {
+            "cookie saved"
+        } else {
+            "no cookie"
+        };
+        let extra = if !institution.carsi_hosts.is_empty() {
+            format!(" ({})", institution.carsi_hosts.join(", "))
+        } else if !institution.prefix.is_empty() {
+            format!(" ({})", institution.prefix)
+        } else {
+            String::new()
+        };
+        lines.push(format!(
+            "Institution Proxy  {}  {cookie_state}{extra}",
+            institution.kind
+        ));
+    } else {
+        lines.push("Institution Proxy  not configured (direct/OA only)".into());
+    }
+    lines.push(format!(
+        "Scholar APIs  OpenAlex: {} · Semantic Scholar: {} · NCBI: {}",
+        if scholar_apis["openalexApiKeyConfigured"] == true {
+            "API key"
+        } else {
+            "polite pool"
+        },
+        if scholar_apis["semanticScholarApiKeyConfigured"] == true {
+            "API key"
+        } else {
+            "free tier"
+        },
+        if scholar_apis["ncbiApiKeyConfigured"] == true {
+            "API key"
+        } else {
+            "polite pool"
+        }
+    ));
     Ok(json!({
         "lines": lines,
         "node": report(node),
         "network": report(network),
         "agents": report(agents),
+        "institution_proxy": institution,
+        "scholar_apis": scholar_apis,
     }))
 }

@@ -7213,12 +7213,21 @@ export type PaperSearchCandidate_Deserialize = {
 	venue?: string | null,
 	doi?: string | null,
 	arxivId?: string | null,
+	pmid?: string | null,
 	citationCount?: number | null,
 	url?: string | null,
-	/**  Text handed back to the identifier pipeline (arXiv id preferred over DOI). */
+	pdfUrl?: string | null,
+	isOpenAccess?: boolean,
+	abstract?: string | null,
+	/**
+	 *  Text handed back to the identifier pipeline (arXiv id preferred over DOI,
+	 *  falling back to PMID or landing/OpenAlex URL so every candidate is importable).
+	 */
 	identifier: string,
-	/**  Source that produced the candidate, e.g. `"s2"` or `"arxiv"`. */
+	/**  Primary source that produced the candidate, e.g. `"s2"` or `"openalex"`. */
 	source: string,
+	/**  All databases that returned this paper during multi-source fusion. */
+	sources?: string[],
 };
 
 /**  Frontend-facing title/keyword search candidate. */
@@ -7229,12 +7238,21 @@ export type PaperSearchCandidate_Serialize = {
 	venue: string | null,
 	doi: string | null,
 	arxivId: string | null,
+	pmid?: string,
 	citationCount: number | null,
 	url: string | null,
-	/**  Text handed back to the identifier pipeline (arXiv id preferred over DOI). */
+	pdfUrl?: string,
+	isOpenAccess: boolean,
+	abstract?: string,
+	/**
+	 *  Text handed back to the identifier pipeline (arXiv id preferred over DOI,
+	 *  falling back to PMID or landing/OpenAlex URL so every candidate is importable).
+	 */
 	identifier: string,
-	/**  Source that produced the candidate, e.g. `"s2"` or `"arxiv"`. */
+	/**  Primary source that produced the candidate, e.g. `"s2"` or `"openalex"`. */
 	source: string,
+	/**  All databases that returned this paper during multi-source fusion. */
+	sources?: string[],
 };
 
 /**  A query together with its importable candidates. */

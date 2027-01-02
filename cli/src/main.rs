@@ -274,6 +274,12 @@ fn main() -> ExitCode {
         let _ = env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("warn"))
             .try_init();
     }
+    if let Ok(loaded) = agentero_core::features::settings::AppSettingsStore::load().get() {
+        let _ = agentero_core::http::configure_proxy(
+            loaded.settings.network_proxy_enabled,
+            &loaded.settings.network_proxy_url,
+        );
+    }
     agentero_core::features::import::institution_proxy::load_institution_proxy_from_settings();
     agentero_core::features::import::openreview::load_openreview_from_settings();
     let runtime = match tokio::runtime::Builder::new_multi_thread()

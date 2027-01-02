@@ -9,6 +9,7 @@ use crate::features::paper::{
 };
 use crate::features::pdf::layout_index;
 use crate::features::scholar_api::search::SourceScope;
+use crate::features::scholar_api::{SearchQuery, SearchSort, YearRange};
 use crate::features::zotero;
 use std::collections::HashSet;
 
@@ -626,7 +627,34 @@ pub(super) async fn network(
         }
         let scope = search_scope(a["scope"].as_str().unwrap_or("all"))?;
         let limit = a["limit"].as_u64().unwrap_or(10).clamp(1, 50) as usize;
-        let candidates = import::search_papers(query, scope, limit).await?;
+        let year = match a["year"].as_str() {
+            Some(raw) => YearRange::parse(raw).map_err(usage)?,
+            None => YearRange::default(),
+        };
+        let sort = SearchSort::parse(a["sort"].as_str().unwrap_or("relevance")).map_err(usage)?;
+        let open_access = flag(a, "open_access");
+        let min_citations = a["min_citations"].as_u64();
+        let venue = a["venue"]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned);
+        let author = a["author"]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned);
+        let request = SearchQuery {
+            query: query.to_string(),
+            limit,
+            year,
+            sort,
+            open_access,
+            min_citations,
+            venue,
+            author,
+        };
+        let candidates = import::search_papers_with_options(&request, scope).await?;
         let items = candidates
             .into_iter()
             .map(|c| serde_json::to_value(c).unwrap_or_default())
@@ -831,8 +859,10 @@ pub(super) async fn analyze(host: &dyn OperationHost, vault: &Path, a: &Value) -
 fn search_scope(raw: &str) -> Result<SourceScope> {
     match raw.trim().to_ascii_lowercase().as_str() {
         "" | "all" => Ok(SourceScope::All),
+        "openalex" => Ok(SourceScope::OpenAlex),
         "scholarly" => Ok(SourceScope::Scholarly),
         "open-access" | "open_access" | "openaccess" => Ok(SourceScope::OpenAccess),
+        "preprint" | "arxiv" => Ok(SourceScope::Preprint),
         "biomedical" => Ok(SourceScope::Biomedical),
         other => Err(usage(format!("unknown scope: {other}"))),
     }
@@ -847,13 +877,16 @@ mod tests {
     fn paper_search_scope_maps_the_documented_vocabulary() {
         assert_eq!(search_scope("all").unwrap(), SourceScope::All);
         assert_eq!(search_scope("").unwrap(), SourceScope::All);
+        assert_eq!(search_scope("openalex").unwrap(), SourceScope::OpenAlex);
         assert_eq!(search_scope("scholarly").unwrap(), SourceScope::Scholarly);
         assert_eq!(
             search_scope("Open-Access").unwrap(),
             SourceScope::OpenAccess
         );
+        assert_eq!(search_scope("preprint").unwrap(), SourceScope::Preprint);
+        assert_eq!(search_scope("arxiv").unwrap(), SourceScope::Preprint);
         assert_eq!(search_scope("biomedical").unwrap(), SourceScope::Biomedical);
-        assert!(search_scope("preprint").is_err());
+        assert!(search_scope("unknown-db").is_err());
         // The cli.json / mcp.json vocabulary and the pure mapper agree.
         let cli = serde_json::from_str::<serde_json::Value>(crate::ops::CLI_INTERFACE_JSON)
             .expect("valid CLI descriptor");
@@ -870,6 +903,13 @@ mod tests {
             assert!(
                 search_scope(choice.as_str().unwrap()).is_ok(),
                 "cli.json scope choice {choice} must map"
+            );
+        }
+        let sort_arg = args.iter().find(|arg| arg["name"] == "sort").unwrap();
+        for choice in sort_arg["choices"].as_array().unwrap() {
+            assert!(
+                SearchSort::parse(choice.as_str().unwrap()).is_ok(),
+                "cli.json sort choice {choice} must map"
             );
         }
     }
