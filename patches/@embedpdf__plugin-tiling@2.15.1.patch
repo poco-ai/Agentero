@@ -1,5 +1,5 @@
 diff --git a/dist/index.js b/dist/index.js
-index 3d0dffcc5fb002f876721fc672076bafcd15e13a..47ec88ce473b08fef0444577a26df1208117b19f 100644
+index 3d0dffcc5fb002f876721fc672076bafcd15e13a..c45c9d2f2b64ebe728c5287301372c5f35fa7be6 100644
 --- a/dist/index.js
 +++ b/dist/index.js
 @@ -172,7 +172,7 @@ function calculateTilesForPage({
@@ -11,7 +11,7 @@ index 3d0dffcc5fb002f876721fc672076bafcd15e13a..47ec88ce473b08fef0444577a26df120
          col,
          row,
          pageRect: { origin: { x: xPage, y: yPage }, size: { width: wPage, height: hPage } },
-@@ -314,6 +314,9 @@ const _TilingPlugin = class _TilingPlugin extends BasePlugin {
+@@ -314,13 +314,18 @@ const _TilingPlugin = class _TilingPlugin extends BasePlugin {
      if (!this.renderCapability) {
        throw new Error("Render capability not available.");
      }
@@ -19,9 +19,11 @@ index 3d0dffcc5fb002f876721fc672076bafcd15e13a..47ec88ce473b08fef0444577a26df120
 +    const page = coreDoc == null ? void 0 : coreDoc.document?.pages[options.pageIndex];
 +    const effectiveRotation = page ? ((page.rotation ?? 0) + (coreDoc.rotation ?? 0)) % 4 : 0;
      this.dispatch(markTileStatus(id, options.pageIndex, options.tile.id, "rendering"));
-     const task = this.renderCapability.forDocument(id).renderPageRect({
+-    const task = this.renderCapability.forDocument(id).renderPageRect({
++    const scope = this.renderCapability.forDocument(id);
++    const task = scope[options.raw ? "renderPageRectRaw" : "renderPageRect"]({
        pageIndex: options.pageIndex,
-@@ -321,6 +324,7 @@ const _TilingPlugin = class _TilingPlugin extends BasePlugin {
+       rect: options.tile.pageRect,
        options: {
          scaleFactor: options.tile.srcScale,
          dpr: options.dpr,
@@ -30,7 +32,7 @@ index 3d0dffcc5fb002f876721fc672076bafcd15e13a..47ec88ce473b08fef0444577a26df120
        }
      });
 diff --git a/dist/react/index.js b/dist/react/index.js
-index 52e594b7e89dd516c5bb67e8eee07ddb0ef7c48f..50cb927ece129ee4d7ae904ac814c86e29232f08 100644
+index 52e594b7e89dd516c5bb67e8eee07ddb0ef7c48f..4449d2a510d3354855db042727e5f7ad15dca723 100644
 --- a/dist/react/index.js
 +++ b/dist/react/index.js
 @@ -3,10 +3,10 @@ import { TilingPlugin } from "@embedpdf/plugin-tiling";
@@ -42,23 +44,82 @@ index 52e594b7e89dd516c5bb67e8eee07ddb0ef7c48f..50cb927ece129ee4d7ae904ac814c86e
  const useTilingPlugin = () => usePlugin(TilingPlugin.id);
  const useTilingCapability = () => useCapability(TilingPlugin.id);
 -function TileImg({ documentId, pageIndex, tile, dpr, scale }) {
-+function TileImg({ documentId, pageIndex, tile, dpr, scale, rotation = 0, unrotatedContainerSize }) {
++function TileImg({ documentId, pageIndex, tile, dpr, rawTiles, scale, rotation = 0, unrotatedContainerSize }) {
    const { provides: tilingCapability } = useTilingCapability();
    const scope = useMemo(
      () => tilingCapability == null ? void 0 : tilingCapability.forDocument(documentId),
-@@ -35,7 +35,7 @@ function TileImg({ documentId, pageIndex, tile, dpr, scale }) {
+@@ -14,17 +14,39 @@ function TileImg({ documentId, pageIndex, tile, dpr, scale }) {
+   );
+   const [url, setUrl] = useState();
+   const urlRef = useRef(null);
++  const canvasRef = useRef(null);
++  const [fallback, setFallback] = useState(false);
++  const raw = rawTiles && !fallback;
+   const relativeScale = scale / tile.srcScale;
+   useEffect(() => {
+     if (tile.status === "ready" && urlRef.current) return;
+     if (!scope) return;
+-    const task = scope.renderTile({ pageIndex, tile, dpr });
+-    task.wait((blob) => {
+-      const objectUrl = URL.createObjectURL(blob);
++    const canvas = canvasRef.current;
++    const context = canvas?.getContext("2d");
++    if (raw && !context) {
++      setFallback(true);
++      return;
++    }
++    const task = scope.renderTile({ pageIndex, tile, dpr, raw });
++    task.wait((result) => {
++      if (context) {
++        try {
++          const { data, width, height } = result;
++          const pixels = new Uint8ClampedArray(data.buffer, data.byteOffset, data.byteLength);
++          canvas.width = width;
++          canvas.height = height;
++          context.putImageData(new ImageData(pixels, width, height), 0, 0);
++        } catch {
++          setFallback(true);
++        }
++        return;
++      }
++      const objectUrl = URL.createObjectURL(result);
+       urlRef.current = objectUrl;
+       setUrl(objectUrl);
+     }, ignore);
+     return () => {
++      if (canvas) canvas.width = canvas.height = 0;
+       if (urlRef.current) {
+         URL.revokeObjectURL(urlRef.current);
+         urlRef.current = null;
+@@ -35,34 +57,41 @@ function TileImg({ documentId, pageIndex, tile, dpr, scale }) {
          });
        }
      };
 -  }, [scope, pageIndex, tile.id]);
-+  }, [scope, pageIndex, tile.id, dpr]);
++  }, [scope, pageIndex, tile.id, dpr, raw]);
    const handleImageLoad = () => {
      if (urlRef.current) {
        URL.revokeObjectURL(urlRef.current);
-@@ -43,6 +43,22 @@ function TileImg({ documentId, pageIndex, tile, dpr, scale }) {
+       urlRef.current = null;
      }
    };
-   if (!url) return null;
+-  if (!url) return null;
+-  return /* @__PURE__ */ jsx(
+-    "img",
+-    {
+-      src: url,
+-      onLoad: handleImageLoad,
+-      style: {
+-        position: "absolute",
+-        left: tile.screenRect.origin.x * relativeScale,
+-        top: tile.screenRect.origin.y * relativeScale,
+-        width: tile.screenRect.size.width * relativeScale,
+-        height: tile.screenRect.size.height * relativeScale,
+-        display: "block"
+-      }
+-    }
+-  );
++  if (!url && !raw) return null;
 +  let left = tile.screenRect.origin.x * relativeScale;
 +  let top = tile.screenRect.origin.y * relativeScale;
 +  let width = tile.screenRect.size.width * relativeScale;
@@ -75,33 +136,21 @@ index 52e594b7e89dd516c5bb67e8eee07ddb0ef7c48f..50cb927ece129ee4d7ae904ac814c86e
 +    width = placed.size.width;
 +    height = placed.size.height;
 +  }
-   return /* @__PURE__ */ jsx(
-     "img",
-     {
-@@ -50,10 +66,10 @@ function TileImg({ documentId, pageIndex, tile, dpr, scale }) {
-       onLoad: handleImageLoad,
-       style: {
-         position: "absolute",
--        left: tile.screenRect.origin.x * relativeScale,
--        top: tile.screenRect.origin.y * relativeScale,
--        width: tile.screenRect.size.width * relativeScale,
--        height: tile.screenRect.size.height * relativeScale,
-+        left,
-+        top,
-+        width,
-+        height,
-         display: "block"
-       }
-     }
-@@ -63,6 +79,7 @@ function TilingLayer({
++  const style = { position: "absolute", left, top, width, height, display: "block" };
++  return raw
++    ? jsx("canvas", { ref: canvasRef, width: 0, height: 0, style })
++    : jsx("img", { src: url, onLoad: handleImageLoad, style });
+ }
+ function TilingLayer({
    documentId,
    pageIndex,
    scale: scaleOverride,
 +  dpr: dprOverride,
++  rawTiles = false,
    style,
    ...props
  }) {
-@@ -82,6 +99,19 @@ function TilingLayer({
+@@ -82,6 +111,19 @@ function TilingLayer({
      if (scaleOverride !== void 0) return scaleOverride;
      return (documentState == null ? void 0 : documentState.scale) ?? 1;
    }, [scaleOverride, documentState == null ? void 0 : documentState.scale]);
@@ -121,13 +170,14 @@ index 52e594b7e89dd516c5bb67e8eee07ddb0ef7c48f..50cb927ece129ee4d7ae904ac814c86e
    return /* @__PURE__ */ jsx(
      "div",
      {
-@@ -95,8 +125,10 @@ function TilingLayer({
+@@ -95,8 +137,11 @@ function TilingLayer({
            documentId,
            pageIndex,
            tile,
 -          dpr: window.devicePixelRatio,
 -          scale: actualScale
 +          dpr: actualDpr,
++          rawTiles,
 +          scale: actualScale,
 +          rotation: effectiveRotation,
 +          unrotatedContainerSize
@@ -135,14 +185,15 @@ index 52e594b7e89dd516c5bb67e8eee07ddb0ef7c48f..50cb927ece129ee4d7ae904ac814c86e
          tile.id
        ))
 diff --git a/dist/shared-react/components/tiling-layer.d.ts b/dist/shared-react/components/tiling-layer.d.ts
-index b2172b0fd95b474eafc75ea8784baaf98f4bf594..ef84bef3843ae35a00049de8a549498ba17c77e8 100644
+index b2172b0fd95b474eafc75ea8784baaf98f4bf594..ce8ba3a04b0469013c8e8e316f4d4f3d78342276 100644
 --- a/dist/shared-react/components/tiling-layer.d.ts
 +++ b/dist/shared-react/components/tiling-layer.d.ts
-@@ -3,6 +3,7 @@ type TilingLayoutProps = Omit<HTMLAttributes<HTMLDivElement>, 'style'> & {
+@@ -3,6 +3,8 @@ type TilingLayoutProps = Omit<HTMLAttributes<HTMLDivElement>, 'style'> & {
      documentId: string;
      pageIndex: number;
      scale?: number;
 +    dpr?: number;
++    rawTiles?: boolean;
      style?: CSSProperties;
  };
  export declare function TilingLayer({ documentId, pageIndex, scale: scaleOverride, style, ...props }: TilingLayoutProps): import("react/jsx-runtime").JSX.Element;

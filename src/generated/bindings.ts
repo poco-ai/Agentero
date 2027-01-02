@@ -862,7 +862,7 @@ export const commands = {
 	 * Async + `run_blocking`: reading a multi-megabyte font file must not run on
 	 * the main thread (Windows UI message pump).
 	 */
-	exportSystemCjkFont: (options?: InvokeOptions) => typedError<ExportFontPayload, ErrorBody_Serialize>(__TAURI_INVOKE("export_system_cjk_font", undefined, options)),
+	exportSystemCjkFont: (options?: InvokeOptions) => typedError<unknown, ErrorBody_Serialize>(__TAURI_INVOKE("export_system_cjk_font", undefined, options)),
 	/** Replace only the exact PDF revision the outline editor read. */
 	pdfSaveBookmarks: (path: string, expectedHash: string, bytesBase64: string, options?: InvokeOptions) => typedError<null, ErrorBody_Serialize>(__TAURI_INVOKE("pdf_save_bookmarks", { path, expectedHash, bytesBase64 }, options)),
 	pdfSaveAnnotations: (vaultPath: string, path: string, expected: string | null, data: string, options?: InvokeOptions) => typedError<boolean, ErrorBody_Serialize>(__TAURI_INVOKE("pdf_save_annotations", { vaultPath, path, expected, data }, options)),
@@ -4345,12 +4345,6 @@ export type ErrorBody_Serialize = {
  *  ([`ExecHost::Renderer`]). See [`JobKind::exec_host`].
  */
 export type ExecHost = "host" | "renderer";
-
-export type ExportFontPayload = {
-	path: string,
-	/**  Standard base64 of font bytes (JSON-safe; avoid megabyte number arrays). */
-	bytesBase64: string,
-};
 
 /**
  *  One preflight finding. `fields` carries a per-code payload (missing field

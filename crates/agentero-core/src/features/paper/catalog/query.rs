@@ -36,10 +36,15 @@ pub struct PaperListRow {
 /// Local library view. Clients needing every path without local filesystem
 /// probes (including remote mirrors) use [`papers::list_all`].
 pub fn list_library(vault: &Path, cache: &CapsCache) -> Result<Vec<PaperListRow>, AppError> {
-    Ok(papers::list_all_unique_by_id(vault)?
+    let rows = papers::list_all_unique_by_id(vault)?;
+    let vault = crate::fs::canonicalize_best_effort(vault);
+    Ok(rows
         .into_iter()
         .map(|paper| {
-            let has_pdf = !paper.path.is_empty() && cache.caps_for(vault, &paper.path).has_pdf();
+            let has_pdf = !paper.path.is_empty()
+                && cache
+                    .caps_for_canonical_vault(&vault, &paper.path)
+                    .has_pdf();
             PaperListRow { paper, has_pdf }
         })
         .collect())

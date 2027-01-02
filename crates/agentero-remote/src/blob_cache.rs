@@ -181,13 +181,12 @@ fn list_blob_files(blob_root: &Path) -> Vec<BlobFile> {
     let mut out = Vec::new();
     for ent in read.flatten() {
         let path = ent.path();
-        if !path.is_file() {
-            continue;
-        }
-        // Skip sidecars / non-blob names if any
         let Ok(meta) = path.metadata() else {
             continue;
         };
+        if !meta.is_file() {
+            continue;
+        }
         let size = meta.len();
         let mtime = meta.modified().unwrap_or(SystemTime::UNIX_EPOCH);
         out.push(BlobFile { path, size, mtime });

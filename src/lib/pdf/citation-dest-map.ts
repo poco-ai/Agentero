@@ -32,6 +32,7 @@ import { logger } from "@/lib/platform/logger";
 
 /** Max cached PDFs; each entry is a small coord → value string map. */
 const CACHE_LIMIT = 16;
+const WORKER_IDLE_MS = 60_000;
 
 /** `pdfPath:byteLength` → parsed maps (promise, so concurrent loads dedupe). */
 const cache = new Map<string, Promise<PdfDestMaps>>();
@@ -39,6 +40,7 @@ const cache = new Map<string, Promise<PdfDestMaps>>();
 // ---- Worker transport ----
 
 let worker: Worker | null = null;
+let workerIdleTimer: ReturnType<typeof setTimeout> | null = null;
 /** Sticky: once the worker fails to spawn/load, parse on the main thread. */
 let workerFailed = false;
 let nextRequestId = 1;
@@ -49,6 +51,20 @@ const pending = new Map<
 		reject: (error: Error) => void;
 	}
 >();
+
+function scheduleWorkerIdle(): void {
+	if (workerIdleTimer !== null) {
+		clearTimeout(workerIdleTimer);
+		workerIdleTimer = null;
+	}
+	if (!worker || pending.size > 0) return;
+	workerIdleTimer = setTimeout(() => {
+		workerIdleTimer = null;
+		if (pending.size > 0 || !worker) return;
+		worker.terminate();
+		worker = null;
+	}, WORKER_IDLE_MS);
+}
 
 function ensureWorker(): Worker | null {
 	if (workerFailed) return null;
@@ -86,6 +102,7 @@ function ensureWorker(): Worker | null {
 				otherNamedLinks: event.data.otherNamedLinks ?? [],
 			});
 		} else request.reject(new Error(event.data.error));
+		scheduleWorkerIdle();
 	};
 	worker.onerror = (event) => {
 		// Worker module failed to load/run: fail in-flight requests and fall
@@ -94,6 +111,10 @@ function ensureWorker(): Worker | null {
 		logger.warn("citation dest map: worker error", { error: error.message });
 		for (const request of pending.values()) request.reject(error);
 		pending.clear();
+		if (workerIdleTimer !== null) {
+			clearTimeout(workerIdleTimer);
+			workerIdleTimer = null;
+		}
 		worker?.terminate();
 		worker = null;
 		workerFailed = true;
@@ -110,6 +131,10 @@ function ensureWorker(): Worker | null {
 function parsePdfDestMaps(bytes: ArrayBuffer): Promise<PdfDestMaps> {
 	const w = ensureWorker();
 	if (!w) return buildPdfDestMaps(bytes);
+	if (workerIdleTimer !== null) {
+		clearTimeout(workerIdleTimer);
+		workerIdleTimer = null;
+	}
 	const id = nextRequestId++;
 	return new Promise<PdfDestMaps>((resolve, reject) => {
 		pending.set(id, { resolve, reject });

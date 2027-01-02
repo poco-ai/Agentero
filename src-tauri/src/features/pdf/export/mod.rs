@@ -4,7 +4,6 @@
 //! viewer's missing-font fallback.
 
 use crate::core::error::AppError;
-use base64::{engine::general_purpose::STANDARD, Engine as _};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -144,15 +143,7 @@ fn is_font_data(bytes: &[u8]) -> bool {
     )
 }
 
-#[derive(Debug, Clone, serde::Serialize, specta::Type)]
-#[serde(rename_all = "camelCase")]
-pub struct ExportFontPayload {
-    pub path: String,
-    /// Standard base64 of font bytes (JSON-safe; avoid megabyte number arrays).
-    pub bytes_base64: String,
-}
-
-pub(crate) fn load_system_cjk_font() -> Result<ExportFontPayload, AppError> {
+pub(crate) fn load_system_cjk_font() -> Result<Vec<u8>, AppError> {
     let mut last_err: Option<String> = None;
     let mut ordered = cjk_font_candidates();
     ordered.sort_by_key(|p| {
@@ -175,12 +166,7 @@ pub(crate) fn load_system_cjk_font() -> Result<ExportFontPayload, AppError> {
             continue;
         }
         match fs::read(&path) {
-            Ok(bytes) if is_font_data(&bytes) => {
-                return Ok(ExportFontPayload {
-                    path: path.to_string_lossy().into_owned(),
-                    bytes_base64: STANDARD.encode(bytes),
-                });
-            }
+            Ok(bytes) if is_font_data(&bytes) => return Ok(bytes),
             Ok(_) => {
                 last_err = Some(format!("invalid font file: {}", path.display()));
             }

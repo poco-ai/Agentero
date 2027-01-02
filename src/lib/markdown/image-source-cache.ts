@@ -65,6 +65,8 @@ export function acquireImageSource(
 			})
 			.finally(() => {
 				current.loading = null;
+				// The last consumer may have left while eviction skipped this read.
+				if (current.refs === 0) evict();
 			});
 	}
 	evict();

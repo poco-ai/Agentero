@@ -41,7 +41,9 @@ import {
 	refreshLibrary,
 } from "@/lib/paper/library-store";
 import { clearAnnotationsVaultState } from "@/lib/pdf/annotations-store";
+import { clearCitationDestKeyMapCache } from "@/lib/pdf/citation-dest-map";
 import { clearLayoutVaultState } from "@/lib/pdf/layout/store";
+import { clearRetainedTranslationSnapshots } from "@/lib/pdf/layout/translation-job";
 import { callCommand } from "@/lib/platform/ipc";
 import { notifySuccess } from "@/lib/platform/notify";
 import { perfActive, perfFollow } from "@/lib/platform/perf";
@@ -95,6 +97,8 @@ export function clearPopoutVaultStores(): void {
 	clearAnnotationsVaultState();
 	clearReviewVaultState();
 	clearLayoutVaultState();
+	clearRetainedTranslationSnapshots();
+	clearCitationDestKeyMapCache();
 	clearTexProjectIndexVaultState();
 	resetViewHandleRegistry();
 }
@@ -146,6 +150,8 @@ export function registerLifecycleHandlers(): () => void {
 				clearAnnotationsVaultState();
 				clearReviewVaultState();
 				clearLayoutVaultState();
+				clearRetainedTranslationSnapshots();
+				clearCitationDestKeyMapCache();
 				clearTexProjectIndexVaultState();
 				resetViewHandleRegistry();
 				clearUiVaultState({ keepAgentWindow });
