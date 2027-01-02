@@ -48,7 +48,7 @@ function checkPdf(executable, paper) {
 	const result = run(executable, "read", paper, "--page", "1");
 	assert.match(result.text, /Ann\s+Arbor/i);
 	assert.equal(result.evidence[0].locator.page, 1);
-	run(executable, "paper", "extract", paper, "--refresh");
+	run(executable, "paper", "analyze", paper, "--target", "body", "--refresh");
 	assert.match(
 		fs.readFileSync(path.join(vault, paper, "PAPER.md"), "utf8"),
 		/Conference\/Workshop Year|Ann\s+Arbor/i,
