@@ -33,8 +33,8 @@ overrides:
   # KaTeX 0.11–0.18.1 is vulnerable to a prototype-pollution trust bypass.
   katex@<0.18.2: '^0.19.1'
   lodash-es@<4.18.0: '>=4.18.0 <5'
-  # minimatch <11.0.1 globparts amplification DoS (GHSA-g3hv-75wg-m249).
-  minimatch@<11.0.1: '>=11.0.1 <12'
+  # minimatch <11.0.25 cache poisoning and mergeRows DoS (Dependabot #162-#164).
+  minimatch@<11.0.25: '>=11.0.25 <12'
   # Scoped to the vulnerable 4.x–5.1.15 range (Dependabot #42/#46/#47/#48).
   nanoid@>=4.0.0 <5.1.16: '>=5.1.16 <6'
   # Dependabot #153 requires parse5 8 even for consumers declaring ^7.
@@ -46,6 +46,8 @@ overrides:
   # shadcn 4.13 pins zod 3.25.76, which is below the patched 4.6.6.
   zod@<4.6.6: '>=4.6.6 <5'
   undici@<7.30.1: '>=7.30.1 <8'
+  # ws <8.23.4 DoS advisories (Dependabot #165, #166, #168, #169).
+  ws@>=8.0.0 <8.23.4: '>=8.23.4 <9'
   # Keep re-installs (e.g. pnpm patch-commit) from drifting the pinned types.
   '@types/react-dom': 19.3.0
   # deepmerge has no patched release yet (GHSA-gcqx-w48m-w2h4); it only reaches
