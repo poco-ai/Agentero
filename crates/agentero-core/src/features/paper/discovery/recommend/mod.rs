@@ -56,6 +56,14 @@ pub struct RecommendItem {
     pub url: String,
     pub published_at: Option<String>,
     pub score: f32,
+    #[serde(default)]
+    pub subjects: Vec<String>,
+    #[serde(default)]
+    pub announce_type: Option<String>,
+    #[serde(default)]
+    pub version: Option<String>,
+    #[serde(default)]
+    pub authors: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
@@ -243,6 +251,10 @@ struct Candidate {
     abstract_text: String,
     url: String,
     published_at: Option<String>,
+    subjects: Vec<String>,
+    announce_type: Option<String>,
+    version: Option<String>,
+    authors: Vec<String>,
 }
 
 /// Fetch each category RSS and collect de-duplicated candidates with abstracts.
@@ -286,6 +298,10 @@ async fn fetch_candidates(categories: &[String]) -> Result<Vec<Candidate>, AppEr
                 abstract_text,
                 url: paper_url,
                 published_at: item.published_at.clone(),
+                subjects: item.subjects,
+                announce_type: item.announce_type,
+                version: item.version,
+                authors: item.authors,
             });
         }
     }
@@ -800,6 +816,10 @@ pub async fn recommend(
                 url: candidate.url,
                 published_at: candidate.published_at,
                 score,
+                subjects: candidate.subjects,
+                announce_type: candidate.announce_type,
+                version: candidate.version,
+                authors: candidate.authors,
             }
         })
         .collect();
@@ -868,12 +888,26 @@ mod tests {
                 url: "u".into(),
                 published_at: None,
                 score: 1.0,
+                subjects: Vec::new(),
+                announce_type: None,
+                version: None,
+                authors: Vec::new(),
             }],
             computed_at,
             categories: vec!["cs.AI".to_string()],
             corpus_size: 1,
             reused_cache: true,
         }
+    }
+
+    #[test]
+    fn recommend_item_deserializes_legacy_cache_without_metadata_fields() {
+        let legacy = r#"{"arxivId":"2612.47202","title":"T","abstract":"A","url":"https://arxiv.org/abs/2612.47202","publishedAt":null,"score":0.9}"#;
+        let item: RecommendItem = serde_json::from_str(legacy).expect("legacy item");
+        assert!(item.subjects.is_empty());
+        assert_eq!(item.announce_type, None);
+        assert_eq!(item.version, None);
+        assert!(item.authors.is_empty());
     }
 
     #[test]
