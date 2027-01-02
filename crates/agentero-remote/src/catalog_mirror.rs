@@ -69,17 +69,10 @@ impl CatalogMirror {
             }
             // ensure_catalog expects vault root (= work_root here)
             let _conn = ensure_catalog(work_root)?;
-            // Create remote .agentero and push
+            // Create remote .agentero and publish atomically via tmp + rename
             let _ = fs.mkdir(".agentero").await;
             let bytes = snapshot_catalog(&work_db)?;
-            fs.write(
-                CATALOG_REL,
-                &bytes,
-                WriteOpts {
-                    create_parents: true,
-                },
-            )
-            .await?;
+            publish_remote_catalog_atomic(fs.as_ref(), &bytes).await?;
             let meta = fs.stat(CATALOG_REL).await?;
             RemoteFileStamp::from(meta)
         };
@@ -100,7 +93,7 @@ impl CatalogMirror {
     pub fn open(&self) -> Result<Connection, AppError> {
         let conn = Connection::open(&self.work_db)
             .map_err(|e| AppError::message(format!("open work catalog: {e}")))?;
-        conn.execute_batch("PRAGMA foreign_keys = ON;")
+        agentero_core::sqlite::configure_standard(&conn)
             .map_err(|e| AppError::message(format!("pragma: {e}")))?;
         Ok(conn)
     }
@@ -182,7 +175,8 @@ impl CatalogMirror {
         Ok(())
     }
 
-    /// Optimistic lock + atomic-ish push (tmp then rename on remote when possible).
+    /// Optimistic lock + fail-closed atomic publish (verified tmp upload then
+    /// atomic rename on remote; never falls back to non-atomic overwrite).
     pub async fn push(&mut self, fs: Arc<dyn VaultFs>) -> Result<(), AppError> {
         let bytes = snapshot_catalog(&self.work_db)?;
         let digest = Sha256::digest(&bytes).to_vec();
@@ -215,30 +209,7 @@ impl CatalogMirror {
             )
             .await?;
         }
-        // Write tmp then rename
-        fs.write(
-            CATALOG_TMP_REL,
-            &bytes,
-            WriteOpts {
-                create_parents: true,
-            },
-        )
-        .await?;
-        match fs.rename(CATALOG_TMP_REL, CATALOG_REL).await {
-            Ok(()) => {}
-            Err(_) => {
-                // Fallback: direct overwrite
-                fs.write(
-                    CATALOG_REL,
-                    &bytes,
-                    WriteOpts {
-                        create_parents: true,
-                    },
-                )
-                .await?;
-                let _ = fs.remove(CATALOG_TMP_REL, false).await;
-            }
-        }
+        publish_remote_catalog_atomic(fs.as_ref(), &bytes).await?;
         let meta = fs.stat(CATALOG_REL).await?;
         self.remote_stamp = RemoteFileStamp::from(meta);
         self.local_digest = digest;
@@ -267,19 +238,102 @@ impl CatalogMirror {
     }
 }
 
+const SQLITE_HEADER_MAGIC: &[u8; 16] = b"SQLite format 3\0";
+const SQLITE_MIN_HEADER_LEN: usize = 100;
+
+fn has_valid_sqlite_header(bytes: &[u8]) -> bool {
+    bytes.len() >= SQLITE_MIN_HEADER_LEN && bytes.starts_with(SQLITE_HEADER_MAGIC)
+}
+
+/// Verify that a staged catalog snapshot has a valid SQLite 3 header and passes
+/// `PRAGMA quick_check` before uploading it to the remote vault.
+fn verify_sqlite_snapshot(snapshot_path: &Path, bytes: &[u8]) -> Result<(), AppError> {
+    if !has_valid_sqlite_header(bytes) {
+        return Err(AppError::message(
+            "catalog snapshot failed header validation before remote publish",
+        ));
+    }
+    let check_conn = Connection::open_with_flags(snapshot_path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    let status: String = check_conn
+        .query_row("PRAGMA quick_check", [], |row| row.get(0))
+        .map_err(|e| AppError::message(format!("catalog snapshot quick_check failed: {e}")))?;
+    if status != "ok" {
+        return Err(AppError::message(format!(
+            "catalog snapshot failed integrity check before remote publish: {status}"
+        )));
+    }
+    Ok(())
+}
+
+/// Fail-closed atomic remote catalog publish: upload to `CATALOG_TMP_REL`,
+/// verify the uploaded remote byte count, then atomically replace `CATALOG_REL`
+/// via `fs.rename` (POSIX `posix-rename@openssh.com` on OpenSSH SFTP servers).
+///
+/// Never falls back to direct in-place `fs.write(CATALOG_REL, ...)` on failure:
+/// a mid-transfer drop would corrupt the authoritative remote database. On any
+/// failure, cleans up `CATALOG_TMP_REL` best-effort and returns an error while
+/// leaving the remote catalog untouched and the local work copy dirty for retry.
+async fn publish_remote_catalog_atomic(fs: &dyn VaultFs, bytes: &[u8]) -> Result<(), AppError> {
+    if !has_valid_sqlite_header(bytes) {
+        return Err(AppError::message(
+            "refusing to publish invalid SQLite catalog payload",
+        ));
+    }
+    fs.write(
+        CATALOG_TMP_REL,
+        bytes,
+        WriteOpts {
+            create_parents: true,
+        },
+    )
+    .await
+    .map_err(|err| {
+        AppError::message(format!(
+            "stage remote catalog temp file failed (remote catalog preserved intact; retry publishing): {err}"
+        ))
+    })?;
+    let tmp_meta = match fs.stat(CATALOG_TMP_REL).await {
+        Ok(meta) => meta,
+        Err(err) => {
+            let _ = fs.remove(CATALOG_TMP_REL, false).await;
+            return Err(AppError::message(format!(
+                "verify staged remote catalog failed (remote catalog preserved intact; retry publishing): {err}"
+            )));
+        }
+    };
+    if tmp_meta.size != bytes.len() as u64 {
+        let _ = fs.remove(CATALOG_TMP_REL, false).await;
+        return Err(AppError::message(format!(
+            "staged remote catalog size mismatch (expected {} bytes, got {}; remote catalog preserved intact; retry publishing)",
+            bytes.len(),
+            tmp_meta.size
+        )));
+    }
+    if let Err(err) = fs.rename(CATALOG_TMP_REL, CATALOG_REL).await {
+        let _ = fs.remove(CATALOG_TMP_REL, false).await;
+        return Err(AppError::message(format!(
+            "atomic remote catalog replace failed (remote catalog preserved intact; retry publishing): {err}"
+        )));
+    }
+    Ok(())
+}
+
 /// Read a consistent, standalone SQLite image, including committed WAL pages.
 /// VACUUM INTO reads through SQLite's snapshot isolation; reading the source
 /// file (even after a checkpoint) would race active writers. The temporary
 /// output is owned for this call and cleaned up on success or failure.
 pub(super) fn snapshot_catalog(db: &Path) -> Result<Vec<u8>, AppError> {
     let conn = Connection::open_with_flags(db, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    conn.busy_timeout(std::time::Duration::from_millis(5000))?;
     let snapshot = tempfile::NamedTempFile::new()?;
     let path = snapshot
         .path()
         .to_str()
         .ok_or_else(|| AppError::message("catalog snapshot path is not valid UTF-8"))?;
     conn.execute("VACUUM INTO ?1", [path])?;
-    Ok(std::fs::read(snapshot.path())?)
+    let bytes = std::fs::read(snapshot.path())?;
+    verify_sqlite_snapshot(snapshot.path(), &bytes)?;
+    Ok(bytes)
 }
 
 #[cfg(test)]
@@ -596,5 +650,230 @@ mod tests {
         let _ = std::fs::remove_dir_all(&work);
         let _ = std::fs::remove_dir_all(&pulled_work);
         let _ = std::fs::remove_dir_all(&pulled_again_work);
+    }
+
+    #[tokio::test]
+    async fn open_applies_standard_pragmas_including_busy_timeout_and_wal() {
+        let remote = tempfile::tempdir().unwrap();
+        let work = tempfile::tempdir().unwrap();
+        let fs: Arc<dyn VaultFs> = Arc::new(LocalFs::new(remote.path()));
+        let mirror =
+            CatalogMirror::checkout(fs, work.path(), CatalogSource::Local(remote.path().into()))
+                .await
+                .unwrap();
+
+        let conn = mirror.open().unwrap();
+        let busy_timeout: i64 = conn
+            .query_row("PRAGMA busy_timeout", [], |r| r.get(0))
+            .unwrap();
+        let journal_mode: String = conn
+            .query_row("PRAGMA journal_mode", [], |r| r.get(0))
+            .unwrap();
+        let foreign_keys: i64 = conn
+            .query_row("PRAGMA foreign_keys", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(busy_timeout, 5000);
+        assert_eq!(journal_mode, "wal");
+        assert_eq!(foreign_keys, 1);
+    }
+
+    struct FaultInjectFs {
+        local: LocalFs,
+        fail_catalog_rename: std::sync::atomic::AtomicBool,
+        truncate_catalog_tmp: std::sync::atomic::AtomicBool,
+        direct_catalog_writes: std::sync::atomic::AtomicUsize,
+        rename_attempts: std::sync::atomic::AtomicUsize,
+    }
+
+    #[async_trait::async_trait]
+    impl VaultFs for FaultInjectFs {
+        fn caps(&self) -> agentero_core::fs::FsCaps {
+            self.local.caps()
+        }
+        async fn list(&self, p: &str) -> Result<Vec<agentero_core::fs::FsDirEntry>, AppError> {
+            self.local.list(p).await
+        }
+        async fn stat(&self, p: &str) -> Result<FsFileMeta, AppError> {
+            self.local.stat(p).await
+        }
+        async fn read(&self, p: &str) -> Result<Vec<u8>, AppError> {
+            self.local.read(p).await
+        }
+        async fn write(&self, p: &str, bytes: &[u8], opts: WriteOpts) -> Result<(), AppError> {
+            use std::sync::atomic::Ordering;
+            if p == CATALOG_REL {
+                self.direct_catalog_writes.fetch_add(1, Ordering::SeqCst);
+            }
+            if p == CATALOG_TMP_REL && self.truncate_catalog_tmp.load(Ordering::SeqCst) {
+                let half = bytes.len() / 2;
+                return self.local.write(p, &bytes[..half], opts).await;
+            }
+            self.local.write(p, bytes, opts).await
+        }
+        async fn mkdir(&self, p: &str) -> Result<(), AppError> {
+            self.local.mkdir(p).await
+        }
+        async fn rename(&self, a: &str, b: &str) -> Result<(), AppError> {
+            use std::sync::atomic::Ordering;
+            if a == CATALOG_TMP_REL && b == CATALOG_REL {
+                self.rename_attempts.fetch_add(1, Ordering::SeqCst);
+                if self.fail_catalog_rename.load(Ordering::SeqCst) {
+                    return Err(AppError::message("injected SFTP rename failure"));
+                }
+            }
+            self.local.rename(a, b).await
+        }
+        async fn remove(&self, p: &str, recursive: bool) -> Result<(), AppError> {
+            self.local.remove(p, recursive).await
+        }
+    }
+
+    #[tokio::test]
+    async fn push_rename_failure_fails_closed_preserves_remote_db_and_retries_cleanly() {
+        use agentero_core::features::paper::catalog::papers;
+        use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
+        let remote = tempfile::tempdir().unwrap();
+        let work = tempfile::tempdir().unwrap();
+        let healthy_fs: Arc<dyn VaultFs> = Arc::new(LocalFs::new(remote.path()));
+        let mut mirror = CatalogMirror::checkout(
+            healthy_fs.clone(),
+            work.path(),
+            CatalogSource::Local(remote.path().into()),
+        )
+        .await
+        .unwrap();
+
+        // Publish an initial committed paper to remote so remote DB has known data.
+        std::fs::create_dir_all(remote.path().join("papers/initial")).unwrap();
+        let initial = papers::PaperRecord::local_pdf("init".into(), "Initial".into())
+            .at_path("papers/initial");
+        papers::upsert_paper(work.path(), &initial).unwrap();
+        mirror.push(healthy_fs.clone()).await.unwrap();
+
+        let original_remote_bytes = std::fs::read(remote.path().join(CATALOG_REL)).unwrap();
+
+        // Mutate local work DB and queue sidecar, then fail rename mid-push.
+        std::fs::create_dir_all(remote.path().join("papers/pending")).unwrap();
+        let pending = papers::PaperRecord::local_pdf("pend".into(), "Pending".into())
+            .at_path("papers/pending");
+        papers::upsert_paper(work.path(), &pending).unwrap();
+        mirror.queue_sidecar(pending.path.clone());
+
+        let fault_fs = Arc::new(FaultInjectFs {
+            local: LocalFs::new(remote.path()),
+            fail_catalog_rename: AtomicBool::new(true),
+            truncate_catalog_tmp: AtomicBool::new(false),
+            direct_catalog_writes: AtomicUsize::new(0),
+            rename_attempts: AtomicUsize::new(0),
+        });
+        let fault_dyn: Arc<dyn VaultFs> = fault_fs.clone();
+        let err = mirror.push(fault_dyn.clone()).await.unwrap_err();
+        assert!(
+            err.to_string()
+                .contains("atomic remote catalog replace failed")
+                && err.to_string().contains("preserved intact"),
+            "unexpected error: {err}"
+        );
+
+        // Must NEVER fall back to non-atomic direct overwrite of CATALOG_REL.
+        assert_eq!(fault_fs.rename_attempts.load(Ordering::SeqCst), 1);
+        assert_eq!(fault_fs.direct_catalog_writes.load(Ordering::SeqCst), 0);
+        // Remote catalog.sqlite must be byte-for-byte intact and temp file cleaned up.
+        assert_eq!(
+            std::fs::read(remote.path().join(CATALOG_REL)).unwrap(),
+            original_remote_bytes
+        );
+        assert!(!remote.path().join(CATALOG_TMP_REL).exists());
+        // Local mirror must still be dirty (pending sidecar + unchanged local_digest).
+        assert!(mirror.pending_sidecars.contains("papers/pending"));
+        let remote_conn = Connection::open_with_flags(
+            remote.path().join(CATALOG_REL),
+            OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )
+        .unwrap();
+        assert_eq!(
+            remote_conn
+                .query_row("PRAGMA integrity_check", [], |r| r.get::<_, String>(0))
+                .unwrap(),
+            "ok"
+        );
+        let paths: Vec<String> = papers::list_all_conn(&remote_conn)
+            .unwrap()
+            .into_iter()
+            .map(|p| p.path)
+            .collect();
+        assert_eq!(paths, vec!["papers/initial"]);
+        drop(remote_conn);
+
+        // Clear fault and retry push: must succeed cleanly and publish the pending write.
+        fault_fs.fail_catalog_rename.store(false, Ordering::SeqCst);
+        mirror.push(fault_dyn).await.unwrap();
+        assert_eq!(fault_fs.rename_attempts.load(Ordering::SeqCst), 2);
+        assert_eq!(fault_fs.direct_catalog_writes.load(Ordering::SeqCst), 0);
+        assert!(mirror.pending_sidecars.is_empty());
+
+        let remote_conn = Connection::open_with_flags(
+            remote.path().join(CATALOG_REL),
+            OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )
+        .unwrap();
+        assert_eq!(
+            remote_conn
+                .query_row("PRAGMA integrity_check", [], |r| r.get::<_, String>(0))
+                .unwrap(),
+            "ok"
+        );
+        let mut paths: Vec<String> = papers::list_all_conn(&remote_conn)
+            .unwrap()
+            .into_iter()
+            .map(|p| p.path)
+            .collect();
+        paths.sort();
+        assert_eq!(paths, vec!["papers/initial", "papers/pending"]);
+        evict_catalog_conn(work.path());
+    }
+
+    #[tokio::test]
+    async fn push_rejects_truncated_remote_temp_before_rename() {
+        use agentero_core::features::paper::catalog::papers;
+        use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
+        let remote = tempfile::tempdir().unwrap();
+        let work = tempfile::tempdir().unwrap();
+        let healthy_fs: Arc<dyn VaultFs> = Arc::new(LocalFs::new(remote.path()));
+        let mut mirror = CatalogMirror::checkout(
+            healthy_fs.clone(),
+            work.path(),
+            CatalogSource::Local(remote.path().into()),
+        )
+        .await
+        .unwrap();
+        let original_remote_bytes = std::fs::read(remote.path().join(CATALOG_REL)).unwrap();
+
+        let row = papers::PaperRecord::local_pdf("t".into(), "Trunc".into()).at_path("papers/t");
+        papers::upsert_paper(work.path(), &row).unwrap();
+
+        let fault_fs = Arc::new(FaultInjectFs {
+            local: LocalFs::new(remote.path()),
+            fail_catalog_rename: AtomicBool::new(false),
+            truncate_catalog_tmp: AtomicBool::new(true),
+            direct_catalog_writes: AtomicUsize::new(0),
+            rename_attempts: AtomicUsize::new(0),
+        });
+        let fault_dyn: Arc<dyn VaultFs> = fault_fs.clone();
+        let err = mirror.push(fault_dyn).await.unwrap_err();
+        assert!(
+            err.to_string().contains("size mismatch"),
+            "unexpected error: {err}"
+        );
+        assert_eq!(fault_fs.rename_attempts.load(Ordering::SeqCst), 0);
+        assert_eq!(fault_fs.direct_catalog_writes.load(Ordering::SeqCst), 0);
+        assert_eq!(
+            std::fs::read(remote.path().join(CATALOG_REL)).unwrap(),
+            original_remote_bytes
+        );
+        assert!(!remote.path().join(CATALOG_TMP_REL).exists());
+        evict_catalog_conn(work.path());
     }
 }

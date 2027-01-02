@@ -9,6 +9,7 @@ pub enum CatalogSource {
     Ssh {
         destination: String,
         root: String,
+        options: super::SshOptions,
     },
 }
 
@@ -35,7 +36,11 @@ impl CatalogSource {
                 super::catalog_mirror::snapshot_catalog(&root.join(".agentero/catalog.sqlite"))
             }
             #[cfg(unix)]
-            Self::Ssh { destination, root } => {
+            Self::Ssh {
+                destination,
+                root,
+                options,
+            } => {
                 use agentero_core::process::{ProcessError, ProcessSpec};
                 use std::time::Duration;
                 let command = super::agent_exec::remote_agent_shell_command(
@@ -46,6 +51,7 @@ impl CatalogSource {
                 );
                 let output = ProcessSpec::new("ssh")
                     .args(["-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=15"])
+                    .args(options.ssh_args())
                     .arg(destination)
                     .arg(command)
                     .timeout(Duration::from_secs(30))

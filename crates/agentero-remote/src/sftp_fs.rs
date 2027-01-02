@@ -12,7 +12,6 @@ use openssh_sftp_client::metadata::MetaData;
 use openssh_sftp_client::Sftp;
 use std::path::Path;
 use std::pin::pin;
-use std::sync::Arc;
 use tokio::sync::Mutex;
 use tokio::time::{timeout, Duration};
 
@@ -22,7 +21,9 @@ pub const SFTP_OPERATION_TIMEOUT: Duration = Duration::from_secs(30);
 
 pub struct SftpFs {
     remote_root: String,
-    sftp: Arc<Mutex<Sftp>>,
+    destination: String,
+    options: SshOptions,
+    sftp: Mutex<Sftp>,
 }
 
 impl SftpFs {
@@ -49,6 +50,20 @@ impl SftpFs {
             return Err(AppError::message("remote vault path is required"));
         }
 
+        let sftp = Self::open_sftp(destination, &remote_root, options).await?;
+        Ok(Self {
+            remote_root,
+            destination: destination.to_owned(),
+            options: options.clone(),
+            sftp: Mutex::new(sftp),
+        })
+    }
+
+    async fn open_sftp(
+        destination: &str,
+        remote_root: &str,
+        options: &SshOptions,
+    ) -> Result<Sftp, AppError> {
         let mut builder = SessionBuilder::default();
         builder
             .known_hosts_check(KnownHosts::Accept)
@@ -89,7 +104,7 @@ impl SftpFs {
         timeout(SSH_CONNECT_TIMEOUT, async {
             let mut fs = sftp.fs();
             let meta = fs
-                .metadata(Path::new(&remote_root))
+                .metadata(Path::new(remote_root))
                 .await
                 .map_err(|e| AppError::message(format!("remote path {remote_root}: {e}")))?;
             if !meta.file_type().map(|t| t.is_dir()).unwrap_or(false) {
@@ -107,10 +122,7 @@ impl SftpFs {
             ))
         })??;
 
-        Ok(Self {
-            remote_root,
-            sftp: Arc::new(Mutex::new(sftp)),
-        })
+        Ok(sftp)
     }
 
     fn abs(&self, rel: &str) -> Result<String, AppError> {
@@ -185,12 +197,20 @@ impl VaultFs for SftpFs {
     async fn stat(&self, rel: &str) -> Result<FsFileMeta, AppError> {
         timeout(SFTP_OPERATION_TIMEOUT, async {
             let abs = self.abs(rel)?;
-            let sftp = self.sftp.lock().await;
-            let mut fs = sftp.fs();
-            let meta = fs
-                .metadata(Path::new(&abs))
-                .await
-                .map_err(|e| sftp_stat_error(&abs, e))?;
+            let mut sftp = self.sftp.lock().await;
+            let path = Path::new(&abs);
+            // A dead reader or flusher permanently poisons this SFTP channel.
+            // Repeat only the metadata check that precedes catalog publication.
+            // Writes and renames must never be replayed after an ambiguous failure.
+            let meta = match sftp.fs().metadata(path).await {
+                Err(openssh_sftp_client::Error::BackgroundTaskFailure(_)) => {
+                    *sftp = Self::open_sftp(&self.destination, &self.remote_root, &self.options)
+                        .await?;
+                    sftp.fs().metadata(path).await
+                }
+                result => result,
+            }
+            .map_err(|e| sftp_stat_error(&abs, e))?;
             Ok(meta_to_fs(&meta))
         })
         .await

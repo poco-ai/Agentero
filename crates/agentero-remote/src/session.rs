@@ -189,6 +189,7 @@ impl RemoteRegistry {
                     source = CatalogSource::Ssh {
                         destination: ssh_destination.clone(),
                         root: remote_path.to_string(),
+                        options: options.clone(),
                     };
                     (
                         "ssh".into(),
@@ -733,6 +734,7 @@ mod tests {
             CatalogSource::Ssh {
                 destination: host.clone(),
                 root: path.clone(),
+                options: session.options.clone(),
             },
         )
         .await
