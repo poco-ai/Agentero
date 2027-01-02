@@ -46,7 +46,9 @@ import { callCommandResult, fireCommand } from "@/lib/platform/ipc";
 import { logger } from "@/lib/platform/logger";
 import { listenWindowEventSafe } from "@/lib/platform/tauri-events";
 import {
+	getTexLiveLayoutCache,
 	noteTexLiveLayout,
+	setTexLiveLayoutCache,
 	startTexLiveSession,
 	stopTexLiveSession,
 	type TexLiveSession,
@@ -72,19 +74,17 @@ type CacheEntry = {
 	wallMs: number;
 };
 
-/** Last full layout per session. A remounted pane (StrictMode / tab switch)
- * replays every page instead of waiting for a pass whose `pages_changed`
- * would be empty for an already-installed layout. */
-const layoutCaches = new Map<string, CacheEntry>();
-
+/** Last full layout per session (owned by session.ts so finalizeStop clears it).
+ * A remounted pane (StrictMode / tab switch) replays every page instead of
+ * waiting for a pass whose `pages_changed` would be empty. */
 function cacheLayout(sessionId: string, layout: LayoutUpdateEvent): void {
-	const previous = layoutCaches.get(sessionId);
+	const previous = getTexLiveLayoutCache<CacheEntry>(sessionId);
 	const pages = previous?.pages ?? new Map<number, PageUpdate>();
 	for (const page of layout.pages_changed) pages.set(page.page, page);
 	for (const page of [...pages.keys()]) {
 		if (page > layout.pages_total) pages.delete(page);
 	}
-	layoutCaches.set(sessionId, {
+	setTexLiveLayoutCache(sessionId, {
 		pages,
 		pagesTotal: layout.pages_total,
 		placements: layout.placements,
@@ -94,11 +94,11 @@ function cacheLayout(sessionId: string, layout: LayoutUpdateEvent): void {
 		versions: layout.versions,
 		passes: layout.passes,
 		wallMs: layout.wall_ms,
-	});
+	} satisfies CacheEntry);
 }
 
 function cachedLayout(sessionId: string): LayoutUpdateEvent | null {
-	const entry = layoutCaches.get(sessionId);
+	const entry = getTexLiveLayoutCache<CacheEntry>(sessionId);
 	if (!entry || entry.pages.size === 0) return null;
 	return {
 		event: "LayoutUpdate",
@@ -515,7 +515,10 @@ export function TexLiveViewer({
 					ctx.fillRect(0, 0, width, height);
 					drawDisplayList();
 				}
-				if (renderTokenRef.current.get(page) !== token) return;
+				if (renderTokenRef.current.get(page) !== token) {
+					canvas.width = canvas.height = 0;
+					return;
+				}
 				pictureSnaps = overlays.flatMap(({ overlay, rows }) =>
 					cachedPictureMoves(
 						update.dl,
@@ -552,13 +555,18 @@ export function TexLiveViewer({
 					painters[index].draw(overlay.dl, row.line.items, row.dx, row.dy);
 				}
 			});
-			if (renderTokenRef.current.get(page) !== token) return;
+			if (renderTokenRef.current.get(page) !== token) {
+				canvas.width = canvas.height = 0;
+				return;
+			}
 
 			canvas.style.width = element.style.width;
 			canvas.style.height = element.style.height;
 			const previous = element.querySelector("canvas");
-			if (previous) element.replaceChild(canvas, previous);
-			else element.appendChild(canvas);
+			if (previous) {
+				element.replaceChild(canvas, previous);
+				previous.width = previous.height = 0;
+			} else element.appendChild(canvas);
 		},
 		[cssScale, pageSizeSp, renderPdfPage],
 	);

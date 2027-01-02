@@ -17,6 +17,7 @@ import {
 	createAgentSessionStore,
 } from "@/lib/agent/agent-session-store";
 import { cancelAgentRun } from "@/lib/agent/api";
+import { unregisterAgentRuntimeScope } from "@/lib/agent/runtime/session-controller";
 
 /** Agent shown on a slot row (updated when the slot's harness changes). */
 export type ZenSlotAgent = {
@@ -152,6 +153,7 @@ export const zenStore = createStore<ZenState>((set, get) => ({
 		const slot = state.slots.find((candidate) => candidate.id === id);
 		if (!slot) return;
 		cancelSlotRuns(slot);
+		unregisterAgentRuntimeScope(zenScopeId(id));
 		const index = state.slots.findIndex((candidate) => candidate.id === id);
 		const slots = state.slots.filter((candidate) => candidate.id !== id);
 		const activeSlotId =

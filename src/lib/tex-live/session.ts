@@ -33,6 +33,17 @@ const indexes = new WeakMap<EditorView, ByteIndex>();
 const queues = new Map<string, Promise<void>>();
 const starting = new Map<string, Promise<TexLiveSession>>();
 const stopTimers = new Map<string, ReturnType<typeof setTimeout>>();
+const layoutCaches = new Map<string, unknown>();
+
+/** Store the last full layout for a session so remounted panes can replay it. */
+export function setTexLiveLayoutCache(sessionId: string, entry: unknown): void {
+	layoutCaches.set(sessionId, entry);
+}
+
+/** Retrieve the cached layout for a live session, if any. */
+export function getTexLiveLayoutCache<T>(sessionId: string): T | undefined {
+	return layoutCaches.get(sessionId) as T | undefined;
+}
 /** StrictMode mounts/unmounts panes back to back; a close should not kill a
  * session that the next mount is about to reuse. */
 const STOP_GRACE_MS = 1500;
@@ -195,6 +206,7 @@ async function finalizeStop(sessionId: string): Promise<void> {
 	if (!session || session.refs > 0) return;
 	releaseBackgroundPasses(sessionId);
 	layoutsSeen.delete(sessionId);
+	layoutCaches.delete(sessionId);
 	sessions.delete(sessionId);
 	for (const [path, id] of [...fileSessions]) {
 		if (id === sessionId) fileSessions.delete(path);
