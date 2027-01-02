@@ -6,7 +6,7 @@
 //! drives the metadata sidecar — writing there would reshuffle the library
 //! and rewrite files on every page. `pdf_page_counts` set the same precedent.
 
-use super::schema::with_catalog;
+use super::schema::{with_catalog, with_catalog_readonly};
 use crate::error::AppError;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
@@ -47,7 +47,7 @@ fn progress_from(row: &rusqlite::Row<'_>, offset: usize) -> rusqlite::Result<Rea
 pub fn list_reading_progress(
     vault_root: &Path,
 ) -> Result<HashMap<String, ReadingProgress>, AppError> {
-    with_catalog(vault_root, |conn| {
+    with_catalog_readonly(vault_root, |conn| {
         let mut stmt = conn
             .prepare(&format!(
                 "SELECT r.path, {SELECT_COLUMNS} FROM {JOINED_PROGRESS}"
@@ -70,7 +70,7 @@ pub fn get_reading_progress(
     path: &str,
 ) -> Result<Option<ReadingProgress>, AppError> {
     let path = crate::fs::normalize_rel_separators(path);
-    with_catalog(vault_root, |conn| get_conn(conn, &path))
+    with_catalog_readonly(vault_root, |conn| get_conn(conn, &path))
 }
 
 pub(super) fn get_conn(conn: &Connection, path: &str) -> Result<Option<ReadingProgress>, AppError> {

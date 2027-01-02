@@ -27,7 +27,7 @@
 
 use crate::error::AppError;
 use crate::sqlite::MigrationStep;
-use rusqlite::Connection;
+use rusqlite::{Connection, OpenFlags};
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -256,23 +256,164 @@ pub fn ensure_catalog(vault_root: &Path) -> Result<Connection, AppError> {
     Ok(conn)
 }
 
-/// Process-wide cache of one persistent catalog connection per vault.
-///
-/// Every catalog API used to call [`ensure_catalog`], paying a fresh
-/// `Connection::open` + 4 PRAGMAs + full `migrate()` walk per call — a real
-/// cost on Windows/NTFS where opening `catalog.sqlite` stats the file and
-/// replays the WAL. Commands run on the `spawn_blocking` pool, so the shared
-/// connection is guarded by a `Mutex`; WAL + `busy_timeout` are already set at
-/// open. Keyed by canonicalized vault root so `/vault` and its symlinked
-/// aliases share one handle.
-type ConnCache = HashMap<PathBuf, Arc<Mutex<Connection>>>;
+/// Maximum number of idle read-only WAL connections pooled per vault.
+/// Extra concurrent readers open an ephemeral read-only connection and drop
+/// it on completion so memory/FD usage stays bounded.
+const MAX_POOLED_READERS: usize = 4;
 
-static CONN_CACHE: OnceLock<Mutex<ConnCache>> = OnceLock::new();
-/// Physical opens per vault key (diagnostics; asserted by perf tests).
+/// On-disk file identity used to detect external replacement (atomic `rename`,
+/// backup restore, delete + recreate) where `.is_file()` remains `true` while
+/// cached connections would otherwise read/write an unlinked ghost inode.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct FileIdentity {
+    #[cfg(unix)]
+    dev: u64,
+    #[cfg(unix)]
+    ino: u64,
+    #[cfg(windows)]
+    creation_time: u64,
+    #[cfg(not(any(unix, windows)))]
+    created: Option<std::time::SystemTime>,
+}
+
+fn file_identity(path: &Path) -> Option<FileIdentity> {
+    let meta = fs::metadata(path).ok()?;
+    if !meta.is_file() {
+        return None;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        Some(FileIdentity {
+            dev: meta.dev(),
+            ino: meta.ino(),
+        })
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        Some(FileIdentity {
+            creation_time: meta.creation_time(),
+        })
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        Some(FileIdentity {
+            created: meta.created().ok(),
+        })
+    }
+}
+
+fn open_readonly_conn(db_path: &Path) -> Result<Connection, AppError> {
+    let conn =
+        Connection::open_with_flags(db_path, OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(|e| {
+            AppError::message(format!("open catalog readonly {}: {e}", db_path.display()))
+        })?;
+    conn.execute_batch(
+        "PRAGMA busy_timeout = 5000;\n\
+         PRAGMA query_only = ON;",
+    )
+    .map_err(|e| AppError::message(format!("pragma readonly: {e}")))?;
+    Ok(conn)
+}
+
+fn sidecar_path(db_path: &Path, suffix: &str) -> PathBuf {
+    let mut os = db_path.as_os_str().to_os_string();
+    os.push(suffix);
+    PathBuf::from(os)
+}
+
+struct VaultPool {
+    identity: FileIdentity,
+    db_path: PathBuf,
+    /// Last-observed file identities of `-wal` / `-shm` while `db_path` still
+    /// matched `self.identity`. On Unix, when an external atomic `rename` swaps
+    /// `catalog.sqlite` while our WAL handle is open, SQLite leaves the old
+    /// `-wal`/`-shm` behind on close because the main DB was unlinked. Checking
+    /// exact identity before removing ensures we unlink ONLY our own orphaned
+    /// sidecars (never a replacement DB's sidecars) so the new DB cannot replay
+    /// stale WAL frames from the unlinked inode.
+    sidecar_identities: Mutex<(Option<FileIdentity>, Option<FileIdentity>)>,
+    /// Dedicated read-only WAL connections (`SQLITE_OPEN_READ_ONLY` +
+    /// `PRAGMA query_only = ON`) kept separate from `writer` so concurrent
+    /// reads never queue behind heavy writes.
+    ///
+    /// IMPORTANT (field drop order): `readers` MUST be declared before `writer`
+    /// so every read-only connection closes before the read-write `writer`.
+    readers: Mutex<Vec<Connection>>,
+    writer: Mutex<Connection>,
+}
+
+impl VaultPool {
+    fn record_sidecar_identities(&self) {
+        let wal = file_identity(&sidecar_path(&self.db_path, "-wal"));
+        let shm = file_identity(&sidecar_path(&self.db_path, "-shm"));
+        let mut guard = self
+            .sidecar_identities
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        if wal.is_some() {
+            guard.0 = wal;
+        }
+        if shm.is_some() {
+            guard.1 = shm;
+        }
+    }
+
+    fn take_sidecar_identities(&self) -> (Option<FileIdentity>, Option<FileIdentity>) {
+        std::mem::take(
+            &mut *self
+                .sidecar_identities
+                .lock()
+                .unwrap_or_else(|p| p.into_inner()),
+        )
+    }
+}
+
+fn remove_if_same_identity(path: &Path, expected: Option<FileIdentity>) {
+    let Some(expected) = expected else {
+        return;
+    };
+    if file_identity(path) == Some(expected) {
+        let _ = fs::remove_file(path);
+    }
+}
+
+/// Evict the cached pool while holding `slot.pool`, closing its handles before
+/// removing any still-matching orphaned `-wal`/`-shm` sidecars from the old
+/// inode so a concurrent `get_or_init_pool` cannot open the replacement DB and
+/// replay stale WAL frames.
+fn clear_stale_pool_locked(guard: &mut Option<Arc<VaultPool>>, db_path: &Path) {
+    let Some(old) = guard.take() else {
+        return;
+    };
+    let (old_wal, old_shm) = old.take_sidecar_identities();
+    drop(old);
+    remove_if_same_identity(&sidecar_path(db_path, "-wal"), old_wal);
+    remove_if_same_identity(&sidecar_path(db_path, "-shm"), old_shm);
+}
+
+struct VaultSlot {
+    /// Serializes initialization, identity validation, and eviction for this
+    /// vault only — never held across other vaults.
+    pool: Mutex<Option<Arc<VaultPool>>>,
+}
+
+/// Process-wide map of per-vault catalog slots.
+///
+/// The global map mutex is held only for an O(1) `HashMap` lookup/insert of an
+/// `Arc<VaultSlot>` — never across SQLite open, PRAGMAs, migrations, or disk
+/// I/O — so opening Vault A never stalls Vault B in multi-window sessions.
+/// Keyed by canonicalized vault root so `/vault` and symlinked aliases share
+/// one pool.
+type SlotCache = HashMap<PathBuf, Arc<VaultSlot>>;
+
+static CONN_CACHE: OnceLock<Mutex<SlotCache>> = OnceLock::new();
+/// Physical `ensure_catalog` opens per vault key (diagnostics; asserted by perf tests).
 #[cfg(test)]
 static OPEN_COUNTS: OnceLock<Mutex<HashMap<PathBuf, u64>>> = OnceLock::new();
 
-fn conn_cache() -> &'static Mutex<ConnCache> {
+fn conn_cache() -> &'static Mutex<SlotCache> {
     CONN_CACHE.get_or_init(Default::default)
 }
 
@@ -280,7 +421,71 @@ fn conn_cache_key(vault_root: &Path) -> PathBuf {
     crate::fs::canonicalize_best_effort(vault_root)
 }
 
-/// How many times `with_catalog` physically opened the catalog for this vault.
+fn get_or_create_slot(key: &Path) -> Arc<VaultSlot> {
+    let mut cache = conn_cache().lock().unwrap_or_else(|p| p.into_inner());
+    Arc::clone(cache.entry(key.to_path_buf()).or_insert_with(|| {
+        Arc::new(VaultSlot {
+            pool: Mutex::new(None),
+        })
+    }))
+}
+
+fn get_or_init_pool(vault_root: &Path) -> Result<(Arc<VaultSlot>, Arc<VaultPool>), AppError> {
+    let key = conn_cache_key(vault_root);
+    let slot = get_or_create_slot(&key);
+    let db_path = catalog_db_path(vault_root);
+
+    let mut guard = slot.pool.lock().unwrap_or_else(|p| p.into_inner());
+    if let Some(pool) = guard.as_ref() {
+        if file_identity(&db_path) == Some(pool.identity) {
+            return Ok((Arc::clone(&slot), Arc::clone(pool)));
+        }
+        clear_stale_pool_locked(&mut guard, &db_path);
+    }
+
+    let writer = ensure_catalog(vault_root)?;
+    let identity = file_identity(&db_path).ok_or_else(|| {
+        AppError::message(format!(
+            "catalog disappeared after open: {}",
+            db_path.display()
+        ))
+    })?;
+    let pool = Arc::new(VaultPool {
+        identity,
+        db_path,
+        sidecar_identities: Mutex::new((None, None)),
+        readers: Mutex::new(Vec::new()),
+        writer: Mutex::new(writer),
+    });
+    pool.record_sidecar_identities();
+    *guard = Some(Arc::clone(&pool));
+    #[cfg(test)]
+    {
+        let mut counts = OPEN_COUNTS
+            .get_or_init(Default::default)
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        *counts.entry(key).or_insert(0) += 1;
+    }
+    Ok((Arc::clone(&slot), pool))
+}
+
+fn evict_stale_pool(slot: &VaultSlot, pool: Arc<VaultPool>) {
+    let mut guard = slot.pool.lock().unwrap_or_else(|p| p.into_inner());
+    if guard
+        .as_ref()
+        .is_some_and(|current| Arc::ptr_eq(current, &pool))
+    {
+        let db_path = pool.db_path.clone();
+        // Drop the caller's Arc before clearing the slot so the old pool's
+        // SQLite handles close prior to orphaned sidecar cleanup.
+        drop(pool);
+        clear_stale_pool_locked(&mut guard, &db_path);
+    }
+}
+
+/// How many times `with_catalog` / `with_catalog_readonly` physically opened
+/// the catalog via `ensure_catalog` for this vault.
 /// Test-only observer; no counters are maintained in production.
 #[cfg(test)]
 pub fn catalog_open_count(vault_root: &Path) -> u64 {
@@ -292,57 +497,71 @@ pub fn catalog_open_count(vault_root: &Path) -> u64 {
     counts.get(&key).copied().unwrap_or(0)
 }
 
-/// Drop the cached connection for a vault (e.g. before deleting the vault, or
-/// after an operation reported the handle as broken).
+/// Drop the cached writer and reader connections for a vault (e.g. before
+/// deleting the vault, or after an operation reported the handle as broken).
 pub fn evict_catalog_conn(vault_root: &Path) {
     let key = conn_cache_key(vault_root);
-    let mut cache = conn_cache().lock().unwrap_or_else(|p| p.into_inner());
-    cache.remove(&key);
+    let slot = {
+        let mut cache = conn_cache().lock().unwrap_or_else(|p| p.into_inner());
+        cache.remove(&key)
+    };
+    if let Some(slot) = slot {
+        let mut guard = slot.pool.lock().unwrap_or_else(|p| p.into_inner());
+        *guard = None;
+    }
 }
 
-/// Run `f` against the vault's persistent catalog connection.
+/// Run `f` against the vault's persistent catalog writer connection.
 ///
 /// Opens (and migrates) the database only on the first call per vault; later
-/// calls reuse the cached handle. If the database file disappeared since the
-/// handle was cached — vault deleted or recreated externally — the stale
-/// handle is dropped and a fresh one is opened, re-running `ensure_catalog`.
-/// A failing statement while the file is gone also evicts the handle so the
-/// next call recovers instead of failing forever.
+/// calls reuse the cached handle as long as the on-disk file identity matches.
+/// If the file was deleted or atomically replaced externally, the stale handle
+/// is evicted automatically and `ensure_catalog` reopens the new database.
 pub fn with_catalog<T>(
     vault_root: &Path,
     f: impl FnOnce(&Connection) -> Result<T, AppError>,
 ) -> Result<T, AppError> {
-    let key = conn_cache_key(vault_root);
-    let conn = {
-        let mut cache = conn_cache().lock().unwrap_or_else(|p| p.into_inner());
-        // Stale handle: the file was deleted (vault removed / recreated). WAL
-        // keeps the unlinked inode alive, so without this check writes would
-        // silently go to a ghost database.
-        if cache.contains_key(&key) && !catalog_db_path(vault_root).is_file() {
-            cache.remove(&key);
-        }
-        match cache.get(&key) {
-            Some(conn) => Arc::clone(conn),
-            None => {
-                let conn = Arc::new(Mutex::new(ensure_catalog(vault_root)?));
-                cache.insert(key.clone(), Arc::clone(&conn));
-                #[cfg(test)]
-                {
-                    let mut counts = OPEN_COUNTS
-                        .get_or_init(Default::default)
-                        .lock()
-                        .unwrap_or_else(|p| p.into_inner());
-                    *counts.entry(key.clone()).or_insert(0) += 1;
-                }
-                conn
-            }
-        }
-    };
-    let guard = conn.lock().unwrap_or_else(|p| p.into_inner());
+    let (slot, pool) = get_or_init_pool(vault_root)?;
+    let guard = pool.writer.lock().unwrap_or_else(|p| p.into_inner());
     let result = f(&guard);
+    if file_identity(&pool.db_path) == Some(pool.identity) {
+        pool.record_sidecar_identities();
+    }
     drop(guard);
-    if result.is_err() && !catalog_db_path(vault_root).is_file() {
-        evict_catalog_conn(vault_root);
+    if result.is_err() && file_identity(&pool.db_path) != Some(pool.identity) {
+        evict_stale_pool(&slot, pool);
+    }
+    result
+}
+
+/// Run a read-only query `f` against a dedicated WAL reader connection
+/// (`SQLITE_OPEN_READ_ONLY` + `PRAGMA query_only = ON`).
+///
+/// Concurrent reads never block behind an active `with_catalog` writer (e.g.
+/// `rebuild_from_disk`, `embed_cache`, sidecar flush), while sharing the same
+/// per-vault initialization and inode-aware auto-eviction as [`with_catalog`].
+pub fn with_catalog_readonly<T>(
+    vault_root: &Path,
+    f: impl FnOnce(&Connection) -> Result<T, AppError>,
+) -> Result<T, AppError> {
+    let (slot, pool) = get_or_init_pool(vault_root)?;
+    let reader = {
+        let mut readers = pool.readers.lock().unwrap_or_else(|p| p.into_inner());
+        readers.pop()
+    };
+    let reader = match reader {
+        Some(conn) => conn,
+        None => open_readonly_conn(&pool.db_path)?,
+    };
+    let result = f(&reader);
+    if file_identity(&pool.db_path) != Some(pool.identity) {
+        drop(reader);
+        evict_stale_pool(&slot, pool);
+    } else if result.is_ok() {
+        let mut readers = pool.readers.lock().unwrap_or_else(|p| p.into_inner());
+        if readers.len() < MAX_POOLED_READERS {
+            readers.push(reader);
+        }
     }
     result
 }
@@ -863,5 +1082,318 @@ mod tests {
                 assert_eq!(updated, "2026-08-21T10:00:00.000Z");
             }
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn atomic_inode_swap_auto_evicts_cached_writer_and_readers() {
+        let dir = tempfile::tempdir().unwrap();
+        let db_path = catalog_db_path(dir.path());
+
+        // Warm both the cached writer and a pooled read-only connection on inode 1.
+        with_catalog(dir.path(), |conn| {
+            conn.execute(
+                "INSERT INTO papers (path, id, type, title, added_at, updated_at)
+                 VALUES ('papers/old', 'old', 'pdf', 'Old', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')",
+                [],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+        let old_titles: Vec<String> = with_catalog_readonly(dir.path(), |conn| {
+            let mut stmt = conn.prepare("SELECT path FROM papers ORDER BY path")?;
+            let rows = stmt
+                .query_map([], |r| r.get(0))?
+                .collect::<Result<Vec<_>, _>>()?;
+            Ok(rows)
+        })
+        .unwrap();
+        assert_eq!(old_titles, vec!["papers/old"]);
+        let old_id = file_identity(&db_path).expect("old identity");
+
+        // Build a standalone replacement DB in a separate directory, snapshot via
+        // VACUUM INTO a temp file beside catalog.sqlite, then atomically rename it
+        // over catalog.sqlite (leaving .is_file() == true the whole time).
+        let staging = tempfile::tempdir().unwrap();
+        {
+            let stage_conn = ensure_catalog(staging.path()).unwrap();
+            stage_conn
+                .execute(
+                    "INSERT INTO papers (path, id, type, title, added_at, updated_at)
+                     VALUES ('papers/new', 'new', 'pdf', 'New', '2026-01-02T00:00:00.000Z', '2026-01-02T00:00:00.000Z')",
+                    [],
+                )
+                .unwrap();
+            let replacement = dir.path().join(".agentero/catalog.sqlite.replacement");
+            stage_conn
+                .execute("VACUUM INTO ?1", [replacement.to_str().unwrap()])
+                .unwrap();
+            drop(stage_conn);
+            fs::rename(&replacement, &db_path).unwrap();
+        }
+        let new_id = file_identity(&db_path).expect("new identity");
+        assert_ne!(old_id, new_id, "atomic rename must swap the inode");
+
+        // Read path must detect the swapped inode, evict stale handles, and read the new DB.
+        let after_swap: Vec<String> = with_catalog_readonly(dir.path(), |conn| {
+            let mut stmt = conn.prepare("SELECT path FROM papers ORDER BY path")?;
+            let rows = stmt
+                .query_map([], |r| r.get(0))?
+                .collect::<Result<Vec<_>, _>>()?;
+            Ok(rows)
+        })
+        .unwrap();
+        assert_eq!(after_swap, vec!["papers/new"]);
+
+        // Write path must target the new inode (no ghost writes to unlinked inode).
+        with_catalog(dir.path(), |conn| {
+            conn.execute(
+                "INSERT INTO papers (path, id, type, title, added_at, updated_at)
+                 VALUES ('papers/after-swap', 'after', 'pdf', 'After', '2026-01-03T00:00:00.000Z', '2026-01-03T00:00:00.000Z')",
+                [],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+
+        let fresh =
+            Connection::open_with_flags(&db_path, OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+        let on_disk: Vec<String> = fresh
+            .prepare("SELECT path FROM papers ORDER BY path")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap();
+        assert_eq!(on_disk, vec!["papers/after-swap", "papers/new"]);
+
+        evict_catalog_conn(dir.path());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn atomic_inode_swap_during_inflight_readonly_cleans_orphaned_wal() {
+        let dir = tempfile::tempdir().unwrap();
+        let db_path = catalog_db_path(dir.path());
+
+        // Populate inode 1 so its WAL contains committed writes.
+        with_catalog(dir.path(), |conn| {
+            conn.execute(
+                "INSERT INTO papers (path, id, type, title, added_at, updated_at)
+                 VALUES ('papers/old-inflight', 'old', 'pdf', 'Old', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')",
+                [],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+        let old_id = file_identity(&db_path).expect("old identity");
+
+        // Prepare standalone replacement DB (inode 2) before entering the in-flight read.
+        let staging = tempfile::tempdir().unwrap();
+        let replacement = dir.path().join(".agentero/catalog.sqlite.replacement");
+        {
+            let stage_conn = ensure_catalog(staging.path()).unwrap();
+            stage_conn
+                .execute(
+                    "INSERT INTO papers (path, id, type, title, added_at, updated_at)
+                     VALUES ('papers/new-inflight', 'new', 'pdf', 'New', '2026-01-02T00:00:00.000Z', '2026-01-02T00:00:00.000Z')",
+                    [],
+                )
+                .unwrap();
+            stage_conn
+                .execute("VACUUM INTO ?1", [replacement.to_str().unwrap()])
+                .unwrap();
+        }
+
+        // Swap catalog.sqlite *during* an active with_catalog_readonly call so eviction
+        // goes through evict_stale_pool rather than get_or_init_pool's stale check.
+        let during_swap: Vec<String> = with_catalog_readonly(dir.path(), |conn| {
+            let mut stmt = conn.prepare("SELECT path FROM papers ORDER BY path")?;
+            let rows = stmt
+                .query_map([], |r| r.get(0))?
+                .collect::<Result<Vec<_>, _>>()?;
+            fs::rename(&replacement, &db_path)?;
+            Ok(rows)
+        })
+        .unwrap();
+        assert_eq!(during_swap, vec!["papers/old-inflight"]);
+        let new_id = file_identity(&db_path).expect("new identity");
+        assert_ne!(old_id, new_id, "atomic rename must swap the inode");
+
+        // Next read-only call must see inode 2 cleanly with no stale WAL replay from inode 1.
+        let after_swap: Vec<String> = with_catalog_readonly(dir.path(), |conn| {
+            let mut stmt = conn.prepare("SELECT path FROM papers ORDER BY path")?;
+            let rows = stmt
+                .query_map([], |r| r.get(0))?
+                .collect::<Result<Vec<_>, _>>()?;
+            Ok(rows)
+        })
+        .unwrap();
+        assert_eq!(after_swap, vec!["papers/new-inflight"]);
+
+        // Subsequent write must land on inode 2.
+        with_catalog(dir.path(), |conn| {
+            conn.execute(
+                "INSERT INTO papers (path, id, type, title, added_at, updated_at)
+                 VALUES ('papers/post-inflight', 'post', 'pdf', 'Post', '2026-01-03T00:00:00.000Z', '2026-01-03T00:00:00.000Z')",
+                [],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+        let fresh =
+            Connection::open_with_flags(&db_path, OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+        let on_disk: Vec<String> = fresh
+            .prepare("SELECT path FROM papers ORDER BY path")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap();
+        assert_eq!(on_disk, vec!["papers/new-inflight", "papers/post-inflight"]);
+
+        evict_catalog_conn(dir.path());
+    }
+
+    #[test]
+    fn concurrent_wal_readers_complete_while_writer_holds_begin_immediate() {
+        use std::sync::{Arc, Barrier};
+
+        let dir = tempfile::tempdir().unwrap();
+        with_catalog(dir.path(), |conn| {
+            conn.execute(
+                "INSERT INTO papers (path, id, type, title, added_at, updated_at)
+                 VALUES ('papers/initial', 'init', 'pdf', 'Initial', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')",
+                [],
+            )?;
+            Ok(())
+        })
+        .unwrap();
+
+        // Readonly connection must enforce query_only.
+        let write_err = with_catalog_readonly(dir.path(), |conn| {
+            conn.execute("DELETE FROM papers", [])?;
+            Ok(())
+        })
+        .expect_err("with_catalog_readonly must reject writes");
+        assert!(
+            write_err
+                .to_string()
+                .to_ascii_lowercase()
+                .contains("readonly"),
+            "unexpected readonly error: {write_err}"
+        );
+
+        let writer_locked = Arc::new(Barrier::new(2));
+        let release_writer = Arc::new(Barrier::new(2));
+        let w_locked = Arc::clone(&writer_locked);
+        let w_release = Arc::clone(&release_writer);
+        let writer_root = dir.path().to_path_buf();
+
+        let writer_handle = std::thread::spawn(move || -> Result<(), AppError> {
+            with_catalog(&writer_root, |conn| {
+                crate::sqlite::write_tx(conn, |tx| {
+                    tx.execute(
+                        "INSERT INTO papers (path, id, type, title, added_at, updated_at)
+                         VALUES ('papers/uncommitted', 'uncommitted', 'pdf', 'Pending', '2026-01-02T00:00:00.000Z', '2026-01-02T00:00:00.000Z')",
+                        [],
+                    )?;
+                    w_locked.wait();
+                    w_release.wait();
+                    Ok(())
+                })
+            })
+        });
+
+        // Wait until writer holds BOTH pool.writer mutex and BEGIN IMMEDIATE SQLite lock.
+        writer_locked.wait();
+
+        // 4 concurrent WAL readers must complete immediately without waiting for writer.
+        let reader_handles: Vec<_> = (0..4)
+            .map(|_| {
+                let root = dir.path().to_path_buf();
+                std::thread::spawn(move || -> Result<Vec<String>, AppError> {
+                    with_catalog_readonly(&root, |conn| {
+                        let mut stmt = conn.prepare("SELECT path FROM papers ORDER BY path")?;
+                        let rows = stmt
+                            .query_map([], |r| r.get(0))?
+                            .collect::<Result<Vec<_>, _>>()?;
+                        Ok(rows)
+                    })
+                })
+            })
+            .collect();
+
+        for h in reader_handles {
+            assert_eq!(h.join().unwrap().unwrap(), vec!["papers/initial"]);
+        }
+
+        // Release writer so it commits, then verify readers observe the committed row.
+        release_writer.wait();
+        writer_handle.join().unwrap().unwrap();
+
+        let committed: Vec<String> = with_catalog_readonly(dir.path(), |conn| {
+            let mut stmt = conn.prepare("SELECT path FROM papers ORDER BY path")?;
+            let rows = stmt
+                .query_map([], |r| r.get(0))?
+                .collect::<Result<Vec<_>, _>>()?;
+            Ok(rows)
+        })
+        .unwrap();
+        assert_eq!(committed, vec!["papers/initial", "papers/uncommitted"]);
+
+        evict_catalog_conn(dir.path());
+    }
+
+    #[test]
+    fn opening_vault_a_under_lock_does_not_block_vault_b() {
+        use std::sync::{Arc, Barrier};
+        use std::time::{Duration, Instant};
+
+        let vault_a = tempfile::tempdir().unwrap();
+        let vault_b = tempfile::tempdir().unwrap();
+
+        // Seed Vault A at v1 so `ensure_catalog` must run migrations (and acquire
+        // a write lock), then hold an external EXCLUSIVE lock on Vault A.
+        fs::create_dir_all(vault_a.path().join(".agentero")).unwrap();
+        let locker = Connection::open(catalog_db_path(vault_a.path())).unwrap();
+        locker.execute_batch(DDL_V1).unwrap();
+        locker
+            .execute(
+                "INSERT INTO schema_meta(key, value) VALUES('schema_version', '1')",
+                [],
+            )
+            .unwrap();
+        locker.execute_batch("BEGIN EXCLUSIVE;").unwrap();
+
+        let started = Arc::new(Barrier::new(2));
+        let started_a = Arc::clone(&started);
+        let root_a = vault_a.path().to_path_buf();
+        let handle_a = std::thread::spawn(move || -> Result<i32, AppError> {
+            started_a.wait();
+            with_catalog(&root_a, schema_version)
+        });
+
+        started.wait();
+        // Give Thread A time to enter `ensure_catalog` and block on Vault A's SQLite lock.
+        std::thread::sleep(Duration::from_millis(80));
+
+        // Opening brand-new Vault B must succeed immediately while Vault A is blocked.
+        let t0 = Instant::now();
+        let ver_b = with_catalog(vault_b.path(), schema_version).unwrap();
+        let elapsed_b = t0.elapsed();
+        assert_eq!(ver_b, SCHEMA_VERSION);
+        assert!(
+            elapsed_b < Duration::from_secs(1),
+            "Vault B open stalled behind Vault A ({elapsed_b:?})"
+        );
+
+        // Release Vault A's external lock and verify Thread A finishes cleanly.
+        locker.execute_batch("ROLLBACK;").unwrap();
+        drop(locker);
+        assert_eq!(handle_a.join().unwrap().unwrap(), SCHEMA_VERSION);
+
+        evict_catalog_conn(vault_a.path());
+        evict_catalog_conn(vault_b.path());
     }
 }

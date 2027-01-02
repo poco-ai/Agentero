@@ -1,6 +1,6 @@
 //! papers table CRUD. Catalog is the authority for paper metadata.
 
-use super::schema::with_catalog;
+use super::schema::{with_catalog, with_catalog_readonly};
 use crate::error::AppError;
 use crate::features::paper::date::PublicationDate;
 use crate::features::paper::identity::is_paper_marker_file;
@@ -491,7 +491,7 @@ pub fn get_by_path(vault_root: &Path, path: &str) -> Result<Option<PaperRecord>,
     let path = crate::fs::normalize_rel_separators(path);
     // A same-vault directory link is another spelling of the canonical folder.
     let path = crate::fs::linked_dir_vault_rel(vault_root, &path).unwrap_or(path);
-    with_catalog(vault_root, |conn| get_conn(conn, &path))
+    with_catalog_readonly(vault_root, |conn| get_conn(conn, &path))
 }
 
 /// First paper with the given logical `id` (ordered by path). For ambiguity, use [`list_by_id`].
@@ -501,7 +501,7 @@ pub fn get_by_id(vault_root: &Path, id: &str) -> Result<Option<PaperRecord>, App
 
 /// All catalog rows with the given logical `id` (may be multiple paths).
 pub fn list_by_id(vault_root: &Path, id: &str) -> Result<Vec<PaperRecord>, AppError> {
-    with_catalog(vault_root, |conn| {
+    with_catalog_readonly(vault_root, |conn| {
         let mut stmt = conn
             .prepare(&format!(
                 r#"
@@ -642,7 +642,7 @@ pub fn find_by_identifier(
         LIMIT 1
         "#
     );
-    with_catalog(vault_root, |conn| {
+    with_catalog_readonly(vault_root, |conn| {
         let mut stmt = conn.prepare(&exact_sql).map_err(AppError::from)?;
         if let Some(row) = stmt
             .query_row(params![value], map_row)
@@ -688,7 +688,7 @@ pub fn list_by_isbn(vault_root: &Path, isbn: &str) -> Result<Vec<PaperRecord>, A
     let Some(target) = normalized_isbn(isbn) else {
         return Ok(Vec::new());
     };
-    with_catalog(vault_root, |conn| {
+    with_catalog_readonly(vault_root, |conn| {
         let mut stmt = conn
             .prepare("SELECT path, isbn FROM papers WHERE isbn IS NOT NULL ORDER BY path ASC")
             .map_err(AppError::from)?;
@@ -723,7 +723,7 @@ pub fn list_by_normalized_title(
     if target.is_empty() {
         return Ok(Vec::new());
     }
-    with_catalog(vault_root, |conn| {
+    with_catalog_readonly(vault_root, |conn| {
         let mut stmt = conn
             .prepare("SELECT path, title FROM papers WHERE title != '' ORDER BY path ASC")
             .map_err(AppError::from)?;
@@ -767,7 +767,7 @@ pub fn find_by_web_url(vault_root: &Path, url: &str) -> Result<Option<PaperRecor
         ORDER BY path ASC
         "#
     );
-    with_catalog(vault_root, |conn| {
+    with_catalog_readonly(vault_root, |conn| {
         let mut stmt = conn.prepare(&sql).map_err(AppError::from)?;
         let rows = stmt.query_map([], map_row).map_err(AppError::from)?;
         for row in rows {
@@ -784,8 +784,24 @@ pub fn find_by_web_url(vault_root: &Path, url: &str) -> Result<Option<PaperRecor
     })
 }
 
+fn has_legacy_local_ids(conn: &Connection) -> Result<bool, AppError> {
+    Ok(conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM papers WHERE id = 'paper' AND type = 'pdf')",
+        [],
+        |row| row.get(0),
+    )?)
+}
+
 /// List all papers for library table (newest first).
 pub fn list_all(vault_root: &Path) -> Result<Vec<PaperRecord>, AppError> {
+    if let Some(rows) = with_catalog_readonly(vault_root, |conn| {
+        if has_legacy_local_ids(conn)? {
+            return Ok(None);
+        }
+        list_all_conn(conn).map(Some)
+    })? {
+        return Ok(rows);
+    }
     with_catalog(vault_root, |conn| {
         repair_legacy_local_ids(vault_root, conn)?;
         list_all_conn(conn)
@@ -794,7 +810,7 @@ pub fn list_all(vault_root: &Path) -> Result<Vec<PaperRecord>, AppError> {
 
 /// Allocate a local placeholder id across the whole vault, keeping its path.
 pub fn allocate_local_id(vault_root: &Path, base: &str, path: &str) -> Result<String, AppError> {
-    with_catalog(vault_root, |conn| local_id_conn(conn, base, path))
+    with_catalog_readonly(vault_root, |conn| local_id_conn(conn, base, path))
 }
 
 fn local_id_conn(conn: &Connection, base: &str, path: &str) -> Result<String, AppError> {
@@ -919,10 +935,18 @@ fn list_all_unordered_conn(conn: &Connection) -> Result<Vec<PaperRecord>, AppErr
 /// This is a defensive view for the Library table: it hides duplicate catalog
 /// rows caused by old bugs or manual folder copies without deleting anything.
 pub fn list_all_unique_by_id(vault_root: &Path) -> Result<Vec<PaperRecord>, AppError> {
-    let rows = with_catalog(vault_root, |conn| {
-        repair_legacy_local_ids(vault_root, conn)?;
-        list_all_unordered_conn(conn)
-    })?;
+    let rows = match with_catalog_readonly(vault_root, |conn| {
+        if has_legacy_local_ids(conn)? {
+            return Ok(None);
+        }
+        list_all_unordered_conn(conn).map(Some)
+    })? {
+        Some(rows) => rows,
+        None => with_catalog(vault_root, |conn| {
+            repair_legacy_local_ids(vault_root, conn)?;
+            list_all_unordered_conn(conn)
+        })?,
+    };
     Ok(dedupe_records_by_id(vault_root, rows))
 }
 
@@ -1247,7 +1271,7 @@ pub struct PaperMetaPatch {
 /// A missing row is not manual. The column is not part of [`PaperRecord`].
 pub fn code_repo_is_manual(vault_root: &Path, path: &str) -> Result<bool, AppError> {
     let path = crate::fs::normalize_rel_separators(path);
-    with_catalog(vault_root, |conn| {
+    with_catalog_readonly(vault_root, |conn| {
         let flagged: Option<i64> = conn
             .query_row(
                 "SELECT code_repo_manual FROM papers WHERE path = ?1",
@@ -1688,7 +1712,7 @@ pub fn list_under_path(vault_root: &Path, path: &str) -> Result<Vec<PaperRecord>
     if path.is_empty() {
         return Ok(Vec::new());
     }
-    with_catalog(vault_root, |conn| {
+    with_catalog_readonly(vault_root, |conn| {
         let mut stmt = conn
             .prepare(&format!(
                 r#"
@@ -1887,7 +1911,7 @@ pub fn prune_missing(vault_root: &Path) -> Result<usize, AppError> {
 pub fn list_page_counts(
     vault_root: &Path,
 ) -> Result<std::collections::HashMap<String, i64>, AppError> {
-    with_catalog(vault_root, |conn| {
+    with_catalog_readonly(vault_root, |conn| {
         let mut stmt = conn
             .prepare("SELECT path, page_count FROM pdf_page_counts")
             .map_err(AppError::from)?;
@@ -1903,7 +1927,7 @@ pub fn list_page_counts(
 /// Cached page count for one paper path, if a probe ever recorded it.
 pub fn get_page_count(vault_root: &Path, path: &str) -> Result<Option<i64>, AppError> {
     let path = crate::fs::normalize_rel_separators(path);
-    with_catalog(vault_root, |conn| {
+    with_catalog_readonly(vault_root, |conn| {
         let mut stmt = conn
             .prepare("SELECT page_count FROM pdf_page_counts WHERE path = ?1")
             .map_err(AppError::from)?;

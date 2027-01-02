@@ -9,7 +9,7 @@
 //! most recent failure (`failed` + `error`) across app restarts and headless
 //! CLI runs.
 
-use super::schema::with_catalog;
+use super::schema::{with_catalog, with_catalog_readonly};
 use crate::error::AppError;
 use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
@@ -37,7 +37,7 @@ pub fn get_layout_status(
     if path.is_empty() {
         return Ok(None);
     }
-    with_catalog(vault_root, |conn| {
+    with_catalog_readonly(vault_root, |conn| {
         conn.query_row(
             "SELECT status, provider, model, error, updated_at
              FROM paper_layout_status WHERE path = ?1",

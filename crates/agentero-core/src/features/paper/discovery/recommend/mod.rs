@@ -10,7 +10,7 @@
 
 use crate::error::AppError;
 use crate::features::paper::catalog::papers;
-use crate::features::paper::catalog::with_catalog;
+use crate::features::paper::catalog::{with_catalog, with_catalog_readonly};
 use crate::features::paper::discovery::embeddings;
 mod parse;
 use crate::http;
@@ -92,7 +92,7 @@ pub struct ListEmbeddingModelsResult {
 
 /// Read the most recent stored run without recomputing (page open / prewarm).
 pub fn last_result(vault_root: &Path) -> Result<Option<RecommendResult>, AppError> {
-    with_catalog(vault_root, latest_run_result)
+    with_catalog_readonly(vault_root, latest_run_result)
 }
 
 /// Inputs that identify a cached run; also its cache key.
@@ -587,7 +587,7 @@ async fn embed_all(
         let vault = vault_root.to_path_buf();
         let model = model.to_string();
         let hashes = hashes.clone();
-        with_catalog(&vault, |conn| read_cached_vectors(conn, &model, &hashes))?
+        with_catalog_readonly(&vault, |conn| read_cached_vectors(conn, &model, &hashes))?
     };
 
     // Unique misses only: the same abstract can appear twice in one request.
@@ -672,7 +672,7 @@ pub async fn recommend(
 ) -> Result<RecommendResult, AppError> {
     let categories = {
         let vault = vault_root.to_path_buf();
-        with_catalog(&vault, |conn| {
+        with_catalog_readonly(&vault, |conn| {
             Ok(resolve_categories(conn, requested_categories))
         })?
     };
@@ -697,7 +697,7 @@ pub async fn recommend(
         let stored = {
             let vault = vault_root.to_path_buf();
             let cache_key = cache_key.clone();
-            with_catalog(&vault, move |conn| match &cache_key {
+            with_catalog_readonly(&vault, move |conn| match &cache_key {
                 Some(key) => read_run(conn, key),
                 None => latest_run_result(conn),
             })?

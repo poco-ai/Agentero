@@ -59,6 +59,16 @@ fn flush_pending_scope(
     conn: &rusqlite::Connection,
     scope: PendingScope<'_>,
 ) -> Result<(), crate::error::AppError> {
+    // Opening a catalog for a read also retries pending projections. Keep that
+    // path free of write locks when the queue is empty. Re-read nonempty queues
+    // under the reservation below so we always project the latest record.
+    if matches!(scope, PendingScope::All)
+        && !conn.query_row("SELECT EXISTS(SELECT 1 FROM pending_sidecars)", [], |row| {
+            row.get::<_, bool>(0)
+        })?
+    {
+        return Ok(());
+    }
     // The write reservation covers re-reading the row through the atomic file
     // replacement. Another process cannot commit a newer row halfway through.
     let tx = rusqlite::Transaction::new_unchecked(conn, rusqlite::TransactionBehavior::Immediate)?;

@@ -26,7 +26,7 @@ pub use reading_progress::{
 };
 pub use schema::{
     catalog_db_path, ensure_catalog, evict_catalog_conn, schema_version, with_catalog,
-    SCHEMA_VERSION,
+    with_catalog_readonly, SCHEMA_VERSION,
 };
 
 use crate::error::AppError;

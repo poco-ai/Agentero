@@ -10,7 +10,7 @@
 //! a type needs no schema migration.
 
 use super::papers::{self, PaperRecord};
-use super::schema::with_catalog;
+use super::schema::{with_catalog, with_catalog_readonly};
 use crate::error::AppError;
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
@@ -119,15 +119,7 @@ pub fn write_properties_file(
     Ok(())
 }
 
-/// Read all custom properties, synchronizing SQLite and properties.json if needed.
-pub fn list_properties(vault_root: &Path) -> Result<Vec<CustomProperty>, AppError> {
-    with_catalog(vault_root, |conn| list_properties_conn(vault_root, conn))
-}
-
-pub fn list_properties_conn(
-    vault_root: &Path,
-    conn: &Connection,
-) -> Result<Vec<CustomProperty>, AppError> {
+fn read_properties_rows(conn: &Connection) -> Result<Vec<CustomProperty>, AppError> {
     let mut stmt = conn
         .prepare(
             "SELECT id, name, type, options_json, order_index, created_at, updated_at \
@@ -136,7 +128,7 @@ pub fn list_properties_conn(
         )
         .map_err(AppError::from)?;
 
-    let mut rows: Vec<CustomProperty> = stmt
+    let rows = stmt
         .query_map([], |row| {
             let options_json: String = row.get(3)?;
             let options: Vec<PropertyOption> =
@@ -154,6 +146,23 @@ pub fn list_properties_conn(
         .map_err(AppError::from)?
         .collect::<Result<Vec<_>, _>>()
         .map_err(AppError::from)?;
+    Ok(rows)
+}
+
+/// Read all custom properties, synchronizing SQLite and properties.json if needed.
+pub fn list_properties(vault_root: &Path) -> Result<Vec<CustomProperty>, AppError> {
+    let rows = with_catalog_readonly(vault_root, read_properties_rows)?;
+    if !rows.is_empty() || !properties_file_path(vault_root).is_file() {
+        return Ok(rows);
+    }
+    with_catalog(vault_root, |conn| list_properties_conn(vault_root, conn))
+}
+
+pub fn list_properties_conn(
+    vault_root: &Path,
+    conn: &Connection,
+) -> Result<Vec<CustomProperty>, AppError> {
+    let mut rows = read_properties_rows(conn)?;
     if rows.is_empty() {
         if let Some(config) = read_properties_file(vault_root)? {
             rows = config.properties;
@@ -274,7 +283,7 @@ fn extra_fields(extra: &str) -> HashMap<String, (&str, ExtraValue<'_>)> {
 
 /// Discover extractable single-line `Key: Value` fields across all papers in the vault.
 pub fn list_extra_fields(vault_root: &Path) -> Result<Vec<ExtraFieldSummary>, AppError> {
-    with_catalog(vault_root, |conn| {
+    with_catalog_readonly(vault_root, |conn| {
         let mut stmt = conn
             .prepare("SELECT extra FROM papers WHERE extra IS NOT NULL AND extra != ''")
             .map_err(AppError::from)?;
