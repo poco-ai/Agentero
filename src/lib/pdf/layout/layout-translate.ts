@@ -809,13 +809,19 @@ export async function writeLayoutTranslateSidecar(
 			if (sentences) written.sentences = sentences;
 			return written;
 		});
+	const localTauri = isTauri() && !paperAbsPath.startsWith("remote:");
+	// On Tauri local full-document writes, Rust merges under CACHE_WRITE so
+	// skipping the JS read/merge avoids double full-file parsing and IPC bloat.
+	const mergeInJs =
+		Boolean(options.preserveExisting) &&
+		(!localTauri || Boolean(options.documentIds));
 	const merged = new Map<string, LayoutTranslateSidecarItem>();
-	const doneIds = new Set(done.map((item) => item.id));
+	const doneIds = mergeInJs ? new Set(done.map((item) => item.id)) : null;
 	let retainedExistingOnly = false;
 	let existingKey: LayoutTranslateCacheKey | null = null;
 	// Include same-language blocks from prior runs (including another provider)
 	// when preserving existing entries; full retranslations pass preserveExisting: false.
-	if (options.preserveExisting) {
+	if (mergeInJs && doneIds) {
 		const existing = await readLayoutTranslateSidecar(paperAbsPath, key, {
 			matchLanguageOnly: true,
 		});
@@ -832,7 +838,7 @@ export async function writeLayoutTranslateSidecar(
 	}
 	const mixed =
 		Boolean(key.mixed) ||
-		(Boolean(options.preserveExisting) &&
+		(mergeInJs &&
 			retainedExistingOnly &&
 			existingKey !== null &&
 			!sameLayoutTranslateCacheKey(existingKey, key));
@@ -859,7 +865,7 @@ export async function writeLayoutTranslateSidecar(
 		),
 	};
 	if (options.signal?.aborted) return;
-	if (isTauri() && !paperAbsPath.startsWith("remote:")) {
+	if (localTauri) {
 		await callCommand(() =>
 			commands.layoutTranslateCacheWrite({
 				paperAbsPath,
@@ -872,7 +878,7 @@ export async function writeLayoutTranslateSidecar(
 	}
 	await writeVaultFile(
 		layoutTranslateSidecarPath(paperAbsPath),
-		`${JSON.stringify(sidecar, null, 2)}\n`,
+		`${JSON.stringify(sidecar)}\n`,
 	);
 }
 
