@@ -11,6 +11,7 @@ import type {
 	LayoutTranslateItem,
 	PdfLayoutRegion,
 } from "@/lib/pdf/layout/types";
+import { diagonalWatermarkRuns } from "@/lib/pdf/layout/watermarks";
 import {
 	characterCoverage,
 	fallbackCharacterGroups,
@@ -457,6 +458,12 @@ export async function extractReflowDocument(
 				)
 				.map((c) => c.index),
 		);
+		// Keep the complete run out of body, table and fallback ownership,
+		// including spaces whose geometry was inherited from a preceding glyph.
+		for (const run of diagonalWatermarkRuns(runs, pageRegions, page.index)) {
+			for (let i = run.charIndex; i < run.charIndex + run.charCount; i++)
+				sourcePreservedCharacters.add(i);
+		}
 		const formulaBoxes = pageRegions
 			.filter((r) => r.kind === "formula")
 			.map((r) => r.rect);

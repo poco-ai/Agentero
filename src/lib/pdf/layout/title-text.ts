@@ -13,6 +13,7 @@ import {
 } from "@/lib/pdf/layout/reading-order";
 import { sourceStyleFromRuns } from "@/lib/pdf/layout/source-style";
 import type { PdfLayoutRegion } from "@/lib/pdf/layout/types";
+import { diagonalWatermarkRuns } from "./watermarks";
 
 /** Semantic role of a caption box (from PDF text, not model label alone). */
 export type CaptionRole =
@@ -306,6 +307,8 @@ export function enrichCaptionRegionsWithText(
 	pageSize: { width: number; height: number },
 ): PdfLayoutRegion[] {
 	const normalized = recombineOverlappingParagraphSplits(regions, pageIndex);
+	const marks = diagonalWatermarkRuns(runs, normalized, pageIndex);
+	if (marks.size) runs = runs.filter((run) => !marks.has(run));
 	const enriched = normalized.flatMap((region) => {
 		if (region.pageIndex !== pageIndex) return region;
 
