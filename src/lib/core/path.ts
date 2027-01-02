@@ -80,19 +80,40 @@ export function joinPath(parent: string, name: string): string {
 	return `${root}${sep}${tail}`;
 }
 
+/**
+ * Strip `vaultRoot` from `rawPath` and return the vault-relative suffix, or
+ * `null` when `rawPath` is outside `vaultRoot`.
+ *
+ * Strips Windows `\\?\` / `\\?\UNC\` extended prefixes and compares Windows
+ * drive/UNC roots case-insensitively while preserving the original casing of
+ * the returned relative path.
+ */
+export function stripVaultPrefix(
+	vaultRoot: string | null | undefined,
+	rawPath: string,
+): string | null {
+	if (!vaultRoot) return null;
+	const root = normalizePath(displayPath(vaultRoot));
+	const normalized = normalizePath(displayPath(rawPath));
+	if (!root) return null;
+	const caseInsensitive = isWindowsPath(root) || isWindowsPath(normalized);
+	const rootCmp = caseInsensitive ? root.toLowerCase() : root;
+	const pathCmp = caseInsensitive ? normalized.toLowerCase() : normalized;
+	if (pathCmp === rootCmp) return "";
+	if (pathCmp.startsWith(`${rootCmp}/`)) {
+		return normalized.slice(root.length + 1);
+	}
+	return null;
+}
+
 /** Strip vault root prefix when path is absolute. */
 export function toVaultRelative(
 	vaultPath: string | null,
 	path: string,
 ): string {
-	const n = normalizeRelPath(path);
-	if (!vaultPath) {
-		return n;
-	}
-	const root = normalizeRelPath(vaultPath);
-	if (n === root) return "";
-	if (n.startsWith(`${root}/`)) return n.slice(root.length + 1);
-	return n;
+	const stripped = stripVaultPrefix(vaultPath, path);
+	if (stripped !== null) return stripped;
+	return normalizeRelPath(displayPath(path));
 }
 
 /** Case-insensitive file/directory moves, applied in order without chaining. */

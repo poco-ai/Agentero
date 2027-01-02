@@ -1,4 +1,9 @@
-import { joinPath, normalizePath } from "@/lib/core/path";
+import {
+	displayPath,
+	joinPath,
+	normalizePath,
+	stripVaultPrefix,
+} from "@/lib/core/path";
 import { vaultFileExists } from "@/lib/vault/fs";
 import {
 	isPaperInternalDirName,
@@ -55,12 +60,10 @@ export function resolvePapersParentDir(
 	const papersRel = "papers";
 	if (!vaultRoot) return papersRel;
 
-	const rootNorm = normalizePath(vaultRoot);
 	const toRel = (abs: string): string => {
-		const n = normalizePath(abs);
-		if (n === rootNorm) return "";
-		const prefix = `${rootNorm}/`;
-		if (n.startsWith(prefix)) return n.slice(prefix.length);
+		const stripped = stripVaultPrefix(vaultRoot, abs);
+		if (stripped !== null) return stripped;
+		const n = normalizePath(displayPath(abs));
 		// Already vault-relative?
 		if (n === "papers" || n.startsWith("papers/")) return n;
 		return n;

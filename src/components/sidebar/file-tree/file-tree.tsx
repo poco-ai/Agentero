@@ -393,6 +393,7 @@ export const FileTree = memo(
 
 		const dragDrop = useTreeDragDrop({
 			byPath,
+			byPathKey,
 			relPathForNode,
 			createDraft,
 			renameDraft,

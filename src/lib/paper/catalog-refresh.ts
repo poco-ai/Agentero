@@ -59,7 +59,7 @@ export async function refreshCatalog(
 		}
 		publish(papers);
 	} catch {
-		// Watcher bursts retry on the next change and retain the last good rows.
-		if (!watch && pendingWatch?.vault !== vault && isCurrent()) publish([]);
+		// Transient catalog read errors (e.g. concurrent move / watcher churn)
+		// retain the last good rows instead of blanking the Library list.
 	}
 }

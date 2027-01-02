@@ -5,7 +5,7 @@
  */
 import type { UnlistenFn } from "@tauri-apps/api/event";
 import type { DragDropEvent } from "@tauri-apps/api/webview";
-import { isTauri } from "@/lib/platform/tauri";
+import { isTauri, isWindows } from "@/lib/platform/tauri";
 
 export type TauriFileDropPayload = DragDropEvent;
 
@@ -62,32 +62,52 @@ function pointInRect(x: number, y: number, rect: DOMRect): boolean {
 	return x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
 }
 
+export type TauriDropPosition = {
+	x: number;
+	y: number;
+	toLogical?: (factor: number) => { x: number; y: number };
+};
+
 /**
- * Tauri reports `PhysicalPosition`, but some macOS builds already match CSS
- * pixels. Try both spaces so a drop on the right-rail composer is not missed.
+ * Resolve a Tauri `DragDropEvent` position into a single CSS-pixel coordinate.
+ *
+ * Windows WebView2 reports physical pixels (divide by `devicePixelRatio`);
+ * macOS/Linux builds normally match CSS pixels already, falling back to
+ * scaling only when the raw coordinate lies outside the CSS viewport.
  */
-export function isPhysicalPointInRect(
-	position: {
-		x: number;
-		y: number;
-		toLogical?: (factor: number) => { x: number; y: number };
-	},
-	rect: DOMRect,
-): boolean {
-	if (pointInRect(position.x, position.y, rect)) return true;
+export function tauriDropPointToClient(position: TauriDropPosition): {
+	x: number;
+	y: number;
+} {
 	const factor =
 		typeof window === "undefined" ? 1 : window.devicePixelRatio || 1;
-	if (
-		factor !== 1 &&
-		pointInRect(position.x / factor, position.y / factor, rect)
-	) {
-		return true;
+	if (factor === 1) {
+		return { x: position.x, y: position.y };
 	}
-	if (typeof position.toLogical === "function") {
-		const logical = position.toLogical(factor);
-		if (pointInRect(logical.x, logical.y, rect)) return true;
+	const outOfCssViewport =
+		typeof window !== "undefined" &&
+		window.innerWidth > 0 &&
+		window.innerHeight > 0 &&
+		(position.x > window.innerWidth || position.y > window.innerHeight);
+	if (isWindows() || outOfCssViewport) {
+		if (typeof position.toLogical === "function") {
+			return position.toLogical(factor);
+		}
+		return { x: position.x / factor, y: position.y / factor };
 	}
-	return false;
+	return { x: position.x, y: position.y };
+}
+
+/**
+ * Hit-test a DOMRect against a Tauri `DragDropEvent` position in a single
+ * resolved CSS coordinate space (avoiding HiDPI dual-space false positives).
+ */
+export function isPhysicalPointInRect(
+	position: TauriDropPosition,
+	rect: DOMRect,
+): boolean {
+	const { x, y } = tauriDropPointToClient(position);
+	return pointInRect(x, y, rect);
 }
 
 export function isClientPointInRect(

@@ -2,8 +2,10 @@ import i18n from "@/i18n";
 import {
 	basenameOf,
 	dirnameOf,
+	displayPath,
 	joinPath,
 	normalizePath,
+	stripVaultPrefix,
 	toVaultRelative,
 } from "@/lib/core/path";
 import { isMarkdownPath } from "@/lib/vault/fs";
@@ -17,11 +19,9 @@ export function vaultRelativePath(
 	vaultRoot: string,
 	absPath: string,
 ): string | null {
-	const root = normalizePath(vaultRoot);
-	const abs = normalizePath(absPath);
-	if (abs === root) return "";
-	const prefix = `${root}/`;
-	if (abs.startsWith(prefix)) return abs.slice(prefix.length);
+	const stripped = stripVaultPrefix(vaultRoot, absPath);
+	if (stripped !== null) return stripped;
+	const abs = normalizePath(displayPath(absPath));
 	if (abs === "papers" || abs.startsWith("papers/")) return abs;
 	return null;
 }
@@ -103,7 +103,7 @@ export function vaultDisplayName(rootPath: string | null): string {
 
 /** Normalize an absolute path for case-insensitive equality (forward slashes, no trailing slash). */
 export function normalizePathKey(path: string): string {
-	return normalizePath(path).toLowerCase();
+	return normalizePath(displayPath(path)).toLowerCase();
 }
 
 /** Find a tree node by absolute path (case-insensitive, separator-agnostic). */

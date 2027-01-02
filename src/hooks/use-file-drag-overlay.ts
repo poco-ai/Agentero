@@ -13,6 +13,7 @@ import {
 	isPhysicalPointInRect,
 	isPhysicalPointInSelector,
 	subscribeTauriFileDrop,
+	tauriDropPointToClient,
 } from "@/lib/agent/tauri-file-drop";
 import {
 	dataTransferLooksLikeOsFiles,
@@ -39,6 +40,16 @@ export type FileDragOverlayOptions = {
 	 */
 	onTauriDrop?: (paths: string[]) => boolean;
 };
+
+function isNestedLibraryDropTarget(target: EventTarget | null): boolean {
+	const el =
+		target instanceof Element
+			? target
+			: target instanceof Node
+				? target.parentElement
+				: null;
+	return Boolean(el?.closest("[data-library-drop-path]"));
+}
 
 export function useFileDragOverlay({
 	looksLikeDrag,
@@ -75,6 +86,11 @@ export function useFileDragOverlay({
 				setIsDragOver(false);
 				return;
 			}
+			// A nested folder card owns its own drop highlight and destination.
+			if (isNestedLibraryDropTarget(event.target)) {
+				setIsDragOver(false);
+				return;
+			}
 			if (!optionsRef.current.looksLikeDrag(event.dataTransfer)) {
 				setIsDragOver(false);
 				return;
@@ -83,17 +99,26 @@ export function useFileDragOverlay({
 			if (event.dataTransfer) event.dataTransfer.dropEffect = "copy";
 			setIsDragOver(true);
 		};
+		const onDragEnterCapture = (event: DragEvent) => {
+			if (isNestedLibraryDropTarget(event.target)) {
+				setIsDragOver(false);
+			}
+		};
 		const onDragLeave = (event: DragEvent) => {
 			if (event.relatedTarget) return;
 			setIsDragOver(false);
 		};
 		const clear = () => setIsDragOver(false);
-		document.addEventListener("dragover", onDragOver);
+		// Capture phase ensures nested drop targets that call stopPropagation()
+		// still let the parent shell clear its full-panel overlay.
+		document.addEventListener("dragover", onDragOver, true);
+		document.addEventListener("dragenter", onDragEnterCapture, true);
 		document.addEventListener("dragleave", onDragLeave);
 		window.addEventListener("dragend", clear);
 		window.addEventListener("drop", clear, true);
 		return () => {
-			document.removeEventListener("dragover", onDragOver);
+			document.removeEventListener("dragover", onDragOver, true);
+			document.removeEventListener("dragenter", onDragEnterCapture, true);
 			document.removeEventListener("dragleave", onDragLeave);
 			window.removeEventListener("dragend", clear);
 			window.removeEventListener("drop", clear, true);
@@ -136,13 +161,21 @@ export function useFileDragOverlay({
 			const overExtra = (optionsRef.current.overlaySelectors ?? []).some(
 				(selector) => isPhysicalPointInSelector(payload.position, selector),
 			);
-			setIsDragOver(overShell || overExtra);
+			const { x, y } = tauriDropPointToClient(payload.position);
+			const overNestedFolder = Boolean(
+				document.elementFromPoint(x, y)?.closest("[data-library-drop-path]"),
+			);
+			setIsDragOver(!overNestedFolder && (overShell || overExtra));
 			return false;
 		});
 	}, []);
 
 	const onDragEnter = useCallback((event: ReactDragEvent) => {
 		if (dataTransferLooksLikeVaultMove(event.dataTransfer)) return;
+		if (isNestedLibraryDropTarget(event.target)) {
+			setIsDragOver(false);
+			return;
+		}
 		if (!optionsRef.current.looksLikeDrag(event.dataTransfer)) return;
 		event.preventDefault();
 		setIsDragOver(true);
@@ -157,6 +190,10 @@ export function useFileDragOverlay({
 
 	const onDragOver = useCallback((event: ReactDragEvent) => {
 		if (dataTransferLooksLikeVaultMove(event.dataTransfer)) return;
+		if (isNestedLibraryDropTarget(event.target)) {
+			setIsDragOver(false);
+			return;
+		}
 		if (!optionsRef.current.looksLikeDrag(event.dataTransfer)) return;
 		event.preventDefault();
 		event.dataTransfer.dropEffect = "copy";

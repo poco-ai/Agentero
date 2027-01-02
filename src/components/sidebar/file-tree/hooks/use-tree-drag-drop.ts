@@ -12,11 +12,12 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import {
-	isPhysicalPointInRect,
+	isClientPointInRect,
 	subscribeTauriFileDrop,
+	tauriDropPointToClient,
 } from "@/lib/agent/tauri-file-drop";
 import { errorText } from "@/lib/core/error";
-import { dirnameOf } from "@/lib/core/path";
+import { dirnameOf, normalizePath } from "@/lib/core/path";
 import { arePaperNotes, isPaperAssetPath, isPaperDirectory } from "@/lib/paper";
 import { notifyError } from "@/lib/platform/notify";
 import type { FileNode } from "@/lib/vault";
@@ -35,7 +36,7 @@ import {
 	vaultFileDragGeneration,
 	vaultFileDragPaths,
 } from "@/lib/vault/vault-file-drag";
-import { isVirtualTreePath } from "../tree-helpers";
+import { isVirtualTreePath, pathKey } from "../tree-helpers";
 import type { TreeCreateDraft, TreeRenameDraft } from "../types";
 
 export type TreeDragDrop = {
@@ -49,6 +50,7 @@ export type TreeDragDrop = {
 
 export function useTreeDragDrop({
 	byPath,
+	byPathKey,
 	relPathForNode,
 	createDraft,
 	renameDraft,
@@ -58,6 +60,7 @@ export function useTreeDragDrop({
 	onDropLocalPdfs,
 }: {
 	byPath: ReadonlyMap<string, FileNode>;
+	byPathKey?: ReadonlyMap<string, FileNode>;
 	relPathForNode: (absPath: string) => string;
 	createDraft: TreeCreateDraft | null;
 	renameDraft?: TreeRenameDraft | null;
@@ -75,33 +78,64 @@ export function useTreeDragDrop({
 	const moveClaimedGenerationRef = useRef(-1);
 	const nativeDropPathsRef = useRef<string[]>([]);
 
+	const lookupNode = useCallback(
+		(targetPath: string): FileNode | undefined =>
+			byPath.get(targetPath) ?? byPathKey?.get(pathKey(targetPath)),
+		[byPath, byPathKey],
+	);
+
 	/** Org folder under papers/ (not a paper unit, not virtual). */
 	const isPapersOrgFolder = useCallback(
 		(targetPath: string): boolean => {
 			if (isVirtualTreePath(targetPath)) return false;
-			const node = byPath.get(targetPath);
+			const node = lookupNode(targetPath);
 			if (node?.kind !== "directory") return false;
 			if (isPaperDirectory(node.path, node.children)) return false;
 			if (isPaperAssetPath(targetPath)) return false;
-			const rel = relPathForNode(targetPath);
+			const rel = relPathForNode(node.path);
 			return rel === "papers" || rel.startsWith("papers/");
 		},
-		[byPath, relPathForNode],
+		[lookupNode, relPathForNode],
+	);
+
+	/**
+	 * Destination `papers/` org folder for an external PDF drop on a tree row.
+	 * Dropping on an org folder targets it directly; dropping on a paper row or
+	 * file under `papers/` targets its enclosing org folder so the drop does
+	 * not bubble up to the window-level fallback.
+	 */
+	const pdfDropDirFor = useCallback(
+		(targetPath: string): string | null => {
+			if (isVirtualTreePath(targetPath) || isPaperAssetPath(targetPath)) {
+				return null;
+			}
+			if (isPapersOrgFolder(targetPath)) {
+				return lookupNode(targetPath)?.path ?? targetPath;
+			}
+			const parent = dirnameOf(targetPath);
+			if (!parent) return null;
+			const parentNode = lookupNode(parent);
+			if (parentNode && isPapersOrgFolder(parentNode.path)) {
+				return parentNode.path;
+			}
+			return null;
+		},
+		[isPapersOrgFolder, lookupNode],
 	);
 
 	/** A row is a valid vault-move target if it is a real file/folder and not a dragged path or its descendant. */
 	const canDrop = useCallback(
 		(targetPath: string, paths: string[]): boolean => {
 			if (paths.length === 0 || isVirtualTreePath(targetPath)) return false;
-			const node = byPath.get(targetPath);
+			const node = lookupNode(targetPath);
 			if (!node) return false;
-			const norm = targetPath.replace(/\\/g, "/").replace(/\/+$/, "");
+			const norm = normalizePath(targetPath);
 			return !paths.some((d) => {
-				const dn = d.replace(/\\/g, "/").replace(/\/+$/, "");
+				const dn = normalizePath(d);
 				return norm === dn || norm.startsWith(`${dn}/`);
 			});
 		},
-		[byPath],
+		[lookupNode],
 	);
 
 	const handleRowDragStart = useCallback(
@@ -131,17 +165,18 @@ export function useTreeDragDrop({
 	 */
 	const dropDirFor = useCallback(
 		(path: string, paths: string[]): string => {
-			const node = byPath.get(path);
+			const node = lookupNode(path);
 			if (
 				node?.kind === "directory" &&
 				(!isPaperDirectory(node.path, node.children) ||
-					arePaperNotes(paths, (dragged) => byPath.get(dragged)))
+					arePaperNotes(paths, (dragged) => lookupNode(dragged)))
 			) {
-				return path;
+				return node.path;
 			}
-			return dirnameOf(path) ?? path;
+			const parent = dirnameOf(path);
+			return (parent ? lookupNode(parent)?.path : undefined) ?? parent ?? path;
 		},
-		[byPath],
+		[lookupNode],
 	);
 
 	const handleRowDragOver = useCallback(
@@ -152,6 +187,7 @@ export function useTreeDragDrop({
 			// Internal vault move takes priority while a tree drag is active.
 			if (activeDrag?.length && canDrop(path, activeDrag)) {
 				e.preventDefault();
+				e.stopPropagation();
 				e.dataTransfer.dropEffect = "move";
 				const highlightPath = dropDirFor(path, activeDrag);
 				if (dropTarget !== highlightPath) {
@@ -160,28 +196,22 @@ export function useTreeDragDrop({
 				return;
 			}
 			// OS PDF → import parent (only when not mid vault-move).
-			if (
+			const pdfTarget =
 				!activeDrag?.length &&
 				onDropLocalPdfs &&
-				dataTransferHasFiles(e.dataTransfer) &&
-				isPapersOrgFolder(path)
-			) {
+				dataTransferHasFiles(e.dataTransfer)
+					? pdfDropDirFor(path)
+					: null;
+			if (pdfTarget) {
 				e.preventDefault();
 				e.stopPropagation();
 				e.dataTransfer.dropEffect = "copy";
-				if (dropTarget !== path) setDropTarget(path);
+				if (dropTarget !== pdfTarget) setDropTarget(pdfTarget);
 				return;
 			}
 			if (dropTarget) setDropTarget(null);
 		},
-		[
-			dragging,
-			dropTarget,
-			canDrop,
-			onDropLocalPdfs,
-			isPapersOrgFolder,
-			dropDirFor,
-		],
+		[dragging, dropTarget, canDrop, onDropLocalPdfs, pdfDropDirFor, dropDirFor],
 	);
 
 	const finishVaultMove = useCallback(
@@ -195,8 +225,11 @@ export function useTreeDragDrop({
 			endVaultFileDrag();
 			if (!onDropMove || !canDrop(targetPath, paths)) return;
 			const destDir = dropDirFor(targetPath, paths);
+			const normDest = normalizePath(destDir);
 			// Skip items already in the destination folder; moving them would be a no-op.
-			const movingPaths = paths.filter((p) => dirnameOf(p) !== destDir);
+			const movingPaths = paths.filter(
+				(p) => normalizePath(dirnameOf(p)) !== normDest,
+			);
 			if (movingPaths.length === 0) return;
 			onDropMove(movingPaths, destDir);
 		},
@@ -214,6 +247,7 @@ export function useTreeDragDrop({
 				vaultFileDragPaths() ?? (dragging?.length ? dragging : null);
 			if (vaultMovePaths || markedVault) {
 				e.preventDefault();
+				e.stopPropagation();
 				const paths =
 					vaultMovePaths ??
 					e.dataTransfer
@@ -229,18 +263,19 @@ export function useTreeDragDrop({
 			setDropTarget(null);
 			endVaultFileDrag();
 
-			// External PDF drop onto papers/ org folder → background import in App.
-			// Snapshot DataTransfer **now** (WKWebView clears it after the handler).
-			// Prefer nativeEvent — React synthetic DataTransfer can hide FileList.
-			// Path-less Files are staged via Host `paper_stage_import_file`.
-			if (
-				onDropLocalPdfs &&
-				dataTransferHasFiles(e.dataTransfer) &&
-				isPapersOrgFolder(path)
-			) {
+			// External PDF drop onto papers/ org folder (or paper row inside one)
+			// → background import in App. Snapshot DataTransfer **now** (WKWebView
+			// clears it after the handler). Prefer nativeEvent — React synthetic
+			// DataTransfer can hide FileList. Path-less Files are staged via Host
+			// `paper_stage_import_file`.
+			const pdfTarget =
+				onDropLocalPdfs && dataTransferHasFiles(e.dataTransfer)
+					? pdfDropDirFor(path)
+					: null;
+			if (pdfTarget) {
 				e.preventDefault();
 				e.stopPropagation();
-				const dest = relPathForNode(path) || "papers";
+				const dest = relPathForNode(pdfTarget) || "papers";
 				const nativeDt =
 					(e.nativeEvent as DragEvent | undefined)?.dataTransfer ??
 					e.dataTransfer;
@@ -252,7 +287,7 @@ export function useTreeDragDrop({
 							notifyError(t("importLocalPdf.dropNoPath"));
 							return;
 						}
-						onDropLocalPdfs(pdfs, dest);
+						onDropLocalPdfs?.(pdfs, dest);
 					} catch (err) {
 						notifyError(errorText(err));
 					}
@@ -264,7 +299,7 @@ export function useTreeDragDrop({
 			finishVaultMove,
 			onDropLocalPdfs,
 			relPathForNode,
-			isPapersOrgFolder,
+			pdfDropDirFor,
 			t,
 		],
 	);
@@ -274,13 +309,27 @@ export function useTreeDragDrop({
 		(position: { x: number; y: number }): string | null => {
 			const container = containerRef.current;
 			if (!container) return null;
+			const point = tauriDropPointToClient(position);
+			if (typeof document !== "undefined") {
+				const hit = document
+					.elementFromPoint(point.x, point.y)
+					?.closest<HTMLElement>("[data-path], [data-drop-parent]");
+				if (hit && container.contains(hit)) {
+					const hitPath = hit.dataset.path ?? hit.dataset.dropParent;
+					if (hitPath) return hitPath;
+				}
+			}
 			let targetPath: string | null = null;
-			for (const row of container.querySelectorAll("[data-path]")) {
+			for (const row of container.querySelectorAll(
+				"[data-path], [data-drop-parent]",
+			)) {
 				if (!(row instanceof HTMLElement)) continue;
-				if (!isPhysicalPointInRect(position, row.getBoundingClientRect())) {
+				if (
+					!isClientPointInRect(point.x, point.y, row.getBoundingClientRect())
+				) {
 					continue;
 				}
-				const next = row.dataset.path;
+				const next = row.dataset.path ?? row.dataset.dropParent;
 				if (next) targetPath = next;
 			}
 			return targetPath;
@@ -337,29 +386,20 @@ export function useTreeDragDrop({
 				payload.type === "drop" ? payload.paths : nativeDropPathsRef.current;
 			const pdfs = onDropLocalPdfs ? pdfsFromPaths(nativePaths) : [];
 			const targetPath = rowPathAtPoint(payload.position);
+			const pdfTarget =
+				targetPath && pdfs.length > 0 && onDropLocalPdfs
+					? pdfDropDirFor(targetPath)
+					: null;
 			if (payload.type === "enter" || payload.type === "over") {
-				setDropTarget(
-					targetPath &&
-						pdfs.length > 0 &&
-						onDropLocalPdfs &&
-						isPapersOrgFolder(targetPath)
-						? targetPath
-						: null,
-				);
+				setDropTarget(pdfTarget);
 				return false;
 			}
 			nativeDropPathsRef.current = [];
-			if (
-				payload.type !== "drop" ||
-				!targetPath ||
-				!pdfs.length ||
-				!onDropLocalPdfs ||
-				!isPapersOrgFolder(targetPath)
-			) {
+			if (payload.type !== "drop" || !pdfTarget || !onDropLocalPdfs) {
 				return false;
 			}
 			setDropTarget(null);
-			onDropLocalPdfs(pdfs, relPathForNode(targetPath) || "papers");
+			onDropLocalPdfs(pdfs, relPathForNode(pdfTarget) || "papers");
 			return true;
 		});
 	}, [
@@ -368,7 +408,7 @@ export function useTreeDragDrop({
 		canDrop,
 		dropDirFor,
 		onDropLocalPdfs,
-		isPapersOrgFolder,
+		pdfDropDirFor,
 		relPathForNode,
 	]);
 
