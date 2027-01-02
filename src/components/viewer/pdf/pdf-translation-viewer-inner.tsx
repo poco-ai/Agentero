@@ -68,7 +68,6 @@ import { PdfScroller } from "@/components/viewer/pdf/viewport/pdf-scroller";
 import { WheelZoomHandler } from "@/components/viewer/pdf/viewport/wheel-zoom-handler";
 import { useSettings } from "@/hooks/use-app-stores";
 import { usePdfTranslationSourceId } from "@/hooks/use-pdf-document-surface";
-import { sameRelPaperPath } from "@/lib/core/path";
 import { backgroundTasksStore } from "@/lib/jobs/background-tasks";
 import { destinationInPageBox } from "@/lib/pdf/citation-dest-keys";
 import { PdfAnnotationPlugin } from "@/lib/pdf/highlight/annotation-plugin";
@@ -86,10 +85,12 @@ import {
 	getTranslatedLinkSource,
 	subscribeTranslatedLinkSource,
 } from "@/lib/pdf/layout/translated-link-source";
+import { matchesLayoutTranslateTask } from "@/lib/pdf/layout/translation-observer";
 import { scrollToPdfPoint } from "@/lib/pdf/region-navigation";
 import { pickPdfSearchDocumentId } from "@/lib/pdf/search-target";
 import { domSelectionSeed } from "@/lib/shell/find-seed";
 import { openSettingsWindow } from "@/lib/shell/settings-window";
+import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
 import { openWebLink } from "@/lib/workspace/open-web-link";
 
 const EMPTY_PAGE_MAP = new Map();
@@ -395,9 +396,8 @@ export function PdfTranslationViewerInner({
 		if (!layoutPaperRelPath) return null;
 		const task = store.tasks.find(
 			(task) =>
-				task.kind === "layoutTranslate" &&
 				(task.status === "running" || task.status === "queued") &&
-				sameRelPaperPath(task.paperPath ?? null, layoutPaperRelPath),
+				matchesLayoutTranslateTask(task, vaultPath, layoutPaperRelPath),
 		);
 		return task?.id ?? null;
 	});
@@ -412,6 +412,9 @@ export function PdfTranslationViewerInner({
 			translationAutoStartedRef.current = false;
 			hadLayoutRegionsRef.current = false;
 		}
+		// Remote panes get layout from the source viewer or the cached sidecar.
+		// The local JobCenter cannot analyze a remote vault handle.
+		if (!hasRegions && isRemoteVaultHandle(vaultPath)) return;
 		// 对照 puts every progress/stop surface in this pane, so a live job must
 		// be followed even when cached blocks are already painted. Only once per
 		// job: clicking stop flips the local status to "cancelled" before the Host
@@ -455,6 +458,7 @@ export function PdfTranslationViewerInner({
 		layoutTranslateRunning,
 		layoutTranslateStatus,
 		liveTranslateJobId,
+		vaultPath,
 	]);
 
 	useEffect(() => {

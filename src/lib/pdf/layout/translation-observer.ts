@@ -258,13 +258,12 @@ export function watchLayoutSidecar(
 	};
 }
 
-export function matchesLayoutTask(
+function matchesVaultPaperTask(
 	task: BackgroundTask,
 	vault: string | null | undefined,
 	paper: string | null | undefined,
 ) {
 	return (
-		(task.kind === "layoutAnalyze" || task.kind === "layoutRun") &&
 		sameRelPaperPath(task.paperPath, paper) &&
 		(!task.jobScope ||
 			matchesVault(
@@ -272,6 +271,27 @@ export function matchesLayoutTask(
 				task.jobScope.vaultId,
 				task.jobScope.vaultPath,
 			))
+	);
+}
+
+export function matchesLayoutTask(
+	task: BackgroundTask,
+	vault: string | null | undefined,
+	paper: string | null | undefined,
+) {
+	return (
+		(task.kind === "layoutAnalyze" || task.kind === "layoutRun") &&
+		matchesVaultPaperTask(task, vault, paper)
+	);
+}
+
+export function matchesLayoutTranslateTask(
+	task: BackgroundTask,
+	vault: string | null | undefined,
+	paper: string | null | undefined,
+) {
+	return (
+		task.kind === "layoutTranslate" && matchesVaultPaperTask(task, vault, paper)
 	);
 }
 

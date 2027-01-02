@@ -23,6 +23,7 @@ import {
 	writePdfViewMode,
 } from "@/lib/pdf/view-mode";
 import { notifyError } from "@/lib/platform/notify";
+import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
 
 export type PdfReadingViewState = ReturnType<typeof usePdfReadingViewState>;
 
@@ -141,6 +142,7 @@ export function usePdfReadingViewSync({
 	goToPage,
 	goToRegion,
 	layoutRawRegions,
+	requestLayout,
 	layoutTranslateItemsByPage,
 	layoutTranslateRunning,
 	layoutTranslatePreparing,
@@ -165,6 +167,7 @@ export function usePdfReadingViewSync({
 	goToPage: (page: number) => void;
 	goToRegion: (region: NonNullable<PdfNavigationTarget["region"]>) => void;
 	layoutRawRegions: PdfLayoutRegion[] | null;
+	requestLayout: () => void;
 	layoutTranslateItemsByPage: ReadonlyMap<
 		number,
 		readonly LayoutTranslateItem[]
@@ -264,7 +267,14 @@ export function usePdfReadingViewSync({
 					writePdfViewMode(paperKey, "original");
 					documentSurface.openTranslation(baseDocId, paperAbsPath);
 				}
-				ensureTranslationForReading();
+				// Remote panes cannot share a host job. Only the companion translates;
+				// the source viewer supplies any missing layout.
+				if (isRemoteVaultHandle(paperAbsPath)) {
+					if (!layoutRawRegions?.length && !layoutTranslateWaiting)
+						requestLayout();
+				} else {
+					ensureTranslationForReading();
+				}
 				return;
 			}
 			if (next === "original") {
@@ -291,6 +301,9 @@ export function usePdfReadingViewSync({
 			translationPaneOpen,
 			documentSurface,
 			paperAbsPath,
+			layoutRawRegions,
+			layoutTranslateWaiting,
+			requestLayout,
 			baseDocId,
 			paperKey,
 			setSingleViewMode,

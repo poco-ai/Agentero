@@ -50,17 +50,12 @@ import type {
 	TranslationSnapshot,
 	TranslationWireMeta,
 } from "@/lib/pdf/layout/translation-job";
+import type { TranslatedItemSnapshot } from "./translation-runner";
 
 /** What a queued job should start once layout regions land. */
 export type LayoutTranslateWaitTarget =
 	| { mode: "document" }
 	| { mode: "page"; pageIndex: number };
-
-export type TranslatedSnapshot = {
-	translated: string;
-	sentences?: LayoutTranslateItem["sentences"];
-	terminologyRevision?: string;
-};
 
 export type InitialRun = {
 	previous: LayoutTranslateItem[];
@@ -71,7 +66,7 @@ export type InitialRun = {
 
 export type RetryRun = {
 	mode: "retry";
-	snapshot: ReadonlyMap<string, TranslatedSnapshot>;
+	snapshot: ReadonlyMap<string, TranslatedItemSnapshot>;
 	/**
 	 * Keep existing displayed items and disk sidecar untouched until every block
 	 * succeeds, then replace both atomically.
@@ -167,46 +162,6 @@ export function resetRunningTranslateItems(
 	return items.map((item) =>
 		item.status === "running" ? { ...item, status: "pending" } : item,
 	);
-}
-
-/** Remember successful translations before a run that may clear them. */
-export function snapshotTranslatedItems(
-	items: readonly LayoutTranslateItem[],
-): Map<string, TranslatedSnapshot> {
-	const snapshot = new Map<string, TranslatedSnapshot>();
-	for (const item of items) {
-		if (!item.translated?.trim()) continue;
-		snapshot.set(item.id, {
-			translated: item.translated,
-			sentences: item.sentences,
-			terminologyRevision: item.terminologyRevision,
-		});
-	}
-	return snapshot;
-}
-
-/**
- * A failed batch clears the block's translation. Put the pre-run translation
- * back so retranslate failures never erase an existing cache.
- */
-export function restoreTranslatedItems(
-	items: readonly LayoutTranslateItem[],
-	snapshot: ReadonlyMap<string, TranslatedSnapshot>,
-): LayoutTranslateItem[] {
-	if (snapshot.size === 0) return items.map((item) => ({ ...item }));
-	return items.map((item) => {
-		if (item.translated?.trim()) return { ...item };
-		const previous = snapshot.get(item.id);
-		if (!previous) return { ...item };
-		return {
-			...item,
-			status: "done" as const,
-			translated: previous.translated,
-			sentences: previous.sentences,
-			terminologyRevision: previous.terminologyRevision,
-			error: undefined,
-		};
-	});
 }
 
 /** A page refresh replaces only its own blocks, but status describes the whole visible job. */

@@ -87,6 +87,7 @@ export type UsePdfLayoutClusterOptions = {
 export type PdfLayoutCluster = PdfLayoutRegions &
 	ReturnType<typeof usePdfLayoutRun> &
 	ReturnType<typeof usePdfLayoutTranslate> & {
+		requestLayout: () => void;
 		/** Figures panel: run (or re-run) the layout analysis. */
 		handleAnalyzeLayout: () => void;
 		/** Figures panel: scroll to a region and focus-outline it. */
@@ -183,7 +184,7 @@ export function usePdfLayoutCluster({
 			});
 	}, [paperAbsPath, plainViewer, isRemotePaper]);
 
-	const { startLayoutAnalysisRef, layoutTaskRef } = usePdfLayoutRun({
+	const { startLayoutAnalysisRef } = usePdfLayoutRun({
 		docId,
 		paperAbsPath,
 		paperRelPath,
@@ -198,15 +199,22 @@ export function usePdfLayoutCluster({
 		translationPane,
 	});
 
-	const handleAnalyzeLayout = useCallback(() => {
-		if (isRemotePaper || plainViewer) return;
-		startLayoutAnalysisRef.current({
-			force: false,
-			showOverlay: true,
-			asBackgroundTask: true,
-			notifyOnError: true,
-		});
-	}, [isRemotePaper, plainViewer, startLayoutAnalysisRef]);
+	const requestLayout = useCallback(
+		(showOverlay = false) => {
+			if (isRemotePaper || plainViewer) return;
+			startLayoutAnalysisRef.current({
+				force: false,
+				showOverlay,
+				asBackgroundTask: true,
+				notifyOnError: true,
+			});
+		},
+		[isRemotePaper, plainViewer, startLayoutAnalysisRef],
+	);
+	const handleAnalyzeLayout = useCallback(
+		() => requestLayout(true),
+		[requestLayout],
+	);
 	// biome-ignore lint/correctness/useExhaustiveDependencies: scrollRef is an injected stable ref; EmbedPDF returns a fresh scope object per render, so only the ref may be read here.
 	const handleJumpToLayoutRegion = useCallback(
 		(region: PdfLayoutRegion) => {
@@ -296,16 +304,7 @@ export function usePdfLayoutCluster({
 		paperKey,
 		vaultPath,
 		pdfBytes,
-		onRequestLayout:
-			isRemotePaper || plainViewer
-				? undefined
-				: () =>
-						startLayoutAnalysisRef.current({
-							force: false,
-							showOverlay: false,
-							asBackgroundTask: true,
-							notifyOnError: true,
-						}),
+		onRequestLayout: isRemotePaper || plainViewer ? undefined : requestLayout,
 	});
 
 	return {
@@ -319,8 +318,8 @@ export function usePdfLayoutCluster({
 		rawRegionsByPage,
 		startLayoutAnalysisRef,
 		layoutDocRegions,
-		layoutTaskRef,
 		handleAnalyzeLayout,
+		requestLayout,
 		handleJumpToLayoutRegion,
 		handleRenderLayoutThumb,
 		layoutIndex,

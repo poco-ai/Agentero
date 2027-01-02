@@ -21,10 +21,7 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
-import type {
-	LayoutAnalysisTask,
-	StartLayoutAnalysisOptions,
-} from "@/components/viewer/pdf/hooks/use-pdf-layout-run";
+import type { StartLayoutAnalysisOptions } from "@/components/viewer/pdf/hooks/use-pdf-layout-run";
 import { renderPdfRegionPromptImage } from "@/components/viewer/pdf/region-crop";
 import type {
 	PdfViewerHandle,
@@ -82,7 +79,6 @@ export type UsePdfViewerHandleOptions = {
 	visualTracesRef: RefObject<PdfVisualSessionTrace[]>;
 	setThreads: Dispatch<SetStateAction<PdfAskThread[]>>;
 	/** Layout cluster; owned by {@link usePdfLayoutRun}. */
-	layoutTaskRef: RefObject<LayoutAnalysisTask | null>;
 	startLayoutAnalysisRef: RefObject<
 		(opts?: StartLayoutAnalysisOptions) => void
 	>;
@@ -113,7 +109,6 @@ export function usePdfViewerHandle({
 	visibleAskThreadsRef,
 	visualTracesRef,
 	setThreads,
-	layoutTaskRef,
 	startLayoutAnalysisRef,
 	openEditorForAnnotation,
 	openThread,
@@ -294,14 +289,7 @@ export function usePdfViewerHandle({
 			},
 		};
 		register(handle);
-		return () => {
-			layoutTaskRef.current?.abort({
-				type: "no-document",
-				message: "unmount",
-			});
-			layoutTaskRef.current = null;
-			register(null);
-		};
+		return () => register(null);
 	}, [
 		annotationCap,
 		docId,

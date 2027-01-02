@@ -42,6 +42,7 @@ import { openSettingsWindow } from "@/lib/shell/settings-window";
 import { listenVaultFileChangedGated } from "@/lib/vault/file-change-gate";
 import type { VaultFileChangedPayload } from "@/lib/vault/fs-watch";
 import { normalizePathKey } from "@/lib/vault/path";
+import { isRemoteVaultHandle } from "@/lib/vault/remote/remote-vault";
 
 /**
  * `generatedAt` of the sidecar already merged into a viewer document.
@@ -51,9 +52,7 @@ import { normalizePathKey } from "@/lib/vault/path";
 const appliedLayoutSidecarAt = new Map<string, string>();
 
 /** In-flight EmbedPDF layout task (abortable, at most one per document). */
-export type LayoutAnalysisTask = Awaited<
-	ReturnType<typeof runDocumentLayoutAnalysis>
->;
+type LayoutAnalysisTask = Awaited<ReturnType<typeof runDocumentLayoutAnalysis>>;
 
 /** Options for the manual Figures button, the handle, and the silent auto-run. */
 export type StartLayoutAnalysisOptions = {
@@ -109,8 +108,6 @@ export type PdfLayoutRun = {
 	startLayoutAnalysisRef: RefObject<
 		(opts?: StartLayoutAnalysisOptions) => void
 	>;
-	/** In-flight layout task; the handle aborts it on unregister. */
-	layoutTaskRef: RefObject<LayoutAnalysisTask | null>;
 };
 
 export function usePdfLayoutRun({
@@ -132,6 +129,19 @@ export function usePdfLayoutRun({
 	const runGeneration = useRef(0);
 	const totalPagesRef = useRef(totalPages);
 	totalPagesRef.current = totalPages;
+
+	// Opening a comparison pane re-registers the viewer handle. Keep analysis
+	// alive across that handoff and cancel it only when the document leaves.
+	useEffect(() => {
+		return () => {
+			runGeneration.current += 1;
+			layoutTaskRef.current?.abort({
+				type: "no-document",
+				message: `document closed: ${docId}`,
+			});
+			layoutTaskRef.current = null;
+		};
+	}, [docId]);
 
 	/** Failure toast that points at the provider settings (issue #656). */
 	const notifyLayoutFailure = useCallback(
@@ -399,12 +409,18 @@ export function usePdfLayoutRun({
 	const startLayoutAnalysisRef = useRef(startLayoutAnalysis);
 	startLayoutAnalysisRef.current = startLayoutAnalysis;
 
-	// Any open paper (active or not) → headless queue so multi-tab can all
+	// Any local paper (active or not) → headless queue so multi-tab can all
 	// land in the background-tasks panel. Local ONNX stays serial (cap 1);
 	// the Paddle API backend is uncapped at JobCenter. Translation companions
 	// inherit layout from the source pane / store copy — do not re-queue.
 	useEffect(() => {
-		if (translationPane || isRemotePaper || !paperAbsPath) return;
+		if (
+			translationPane ||
+			isRemotePaper ||
+			!paperAbsPath ||
+			isRemoteVaultHandle(paperAbsPath)
+		)
+			return;
 		enqueuePaperLayoutAnalysis({ paperAbsPath });
 	}, [translationPane, isRemotePaper, paperAbsPath]);
 
@@ -526,5 +542,5 @@ export function usePdfLayoutRun({
 		startLayoutAnalysis,
 	]);
 
-	return { startLayoutAnalysisRef, layoutTaskRef };
+	return { startLayoutAnalysisRef };
 }

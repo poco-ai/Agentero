@@ -899,6 +899,7 @@ it("waits for layout before publishing an unclassified remote sidecar without en
 	expect(h.view.layoutTranslateItemsByPage.size).toBe(0);
 	await h.render({ layoutRawRegions: [region(0), reference] });
 	await h.flush();
+	expect(pageText(h, 0)).toBe("正文缓存");
 	expect(h.view.layoutTranslateItemsByPage.has(1)).toBe(false);
 	expect(h.view.layoutTranslatePendingRequired).toBe(0);
 	expect(io.runs.length).toBe(0);
