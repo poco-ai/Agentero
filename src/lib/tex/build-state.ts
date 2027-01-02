@@ -2,6 +2,7 @@ import { createStore } from "zustand/vanilla";
 import { events } from "@/generated/bindings";
 import { normalizePath } from "@/lib/core/path";
 import { isTauri } from "@/lib/platform/tauri";
+import { listenEventSafe } from "@/lib/platform/tauri-events";
 import type {
 	LatexCompileLog,
 	LatexCompileResult,
@@ -195,33 +196,38 @@ export function ensureTexBuildEvents(): Promise<void> {
 	}
 	if (!listeners) {
 		const gen = ++listenerGeneration;
-		listeners = (async () => {
-			const subscriptions = await Promise.allSettled([
-				events.compileLog.listen(({ payload }) => receiveTexLog(payload)),
-				events.compileFinished.listen(({ payload }) =>
-					receiveTexResult(payload),
-				),
-			]);
-			const unlistens = subscriptions.flatMap((result) =>
-				result.status === "fulfilled" ? [result.value] : [],
-			);
-			// Disposed while subscribing, or one subscription failed: release any
-			// attached listeners and clear the cached promise so a later call retries.
-			if (
-				gen !== listenerGeneration ||
-				subscriptions.some((result) => result.status === "rejected")
-			) {
-				for (const off of unlistens) off();
-				if (gen === listenerGeneration) listeners = null;
-				return;
-			}
-			disposeListeners = () => {
-				for (const off of unlistens) off();
-			};
-		})().catch((error) => {
-			if (gen === listenerGeneration) listeners = null;
-			throw error;
-		});
+		const logSub = listenEventSafe(events.compileLog, receiveTexLog);
+		const finishedSub = listenEventSafe(
+			events.compileFinished,
+			receiveTexResult,
+		);
+		disposeListeners = () => {
+			logSub();
+			finishedSub();
+		};
+		listeners = Promise.allSettled([logSub.ready, finishedSub.ready])
+			.then((results) => {
+				if (
+					gen !== listenerGeneration ||
+					results.some((result) => result.status === "rejected")
+				) {
+					logSub();
+					finishedSub();
+					if (gen === listenerGeneration) {
+						listeners = null;
+						disposeListeners = null;
+					}
+				}
+			})
+			.catch((error) => {
+				logSub();
+				finishedSub();
+				if (gen === listenerGeneration) {
+					listeners = null;
+					disposeListeners = null;
+				}
+				throw error;
+			});
 	}
 	return listeners;
 }

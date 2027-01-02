@@ -52,6 +52,7 @@ import { cn } from "@/lib/core/utils";
 import { lookupSubmit } from "@/lib/paper/import-actions";
 import { dismissNotify, notifyError } from "@/lib/platform/notify";
 import { readJsonStorage, writeJsonStorage } from "@/lib/platform/storage";
+import { STORAGE_KEYS } from "@/lib/platform/storage-registry";
 import {
 	ARXIV_ALL_CATEGORIES,
 	ARXIV_CATEGORY_CHIPS,
@@ -75,7 +76,7 @@ import { getVaultPath } from "@/lib/vault/store";
 import { openRemoteArxivPaper } from "@/lib/workspace/actions";
 import { openWebLink } from "@/lib/workspace/open-web-link";
 
-const CATEGORIES_STORAGE_KEY = "plaza:arxiv-rec:categories";
+const CATEGORIES_STORAGE_KEY = STORAGE_KEYS.plazaArxivRecCategories;
 const PROBE_FAILED_TOAST_ID = "plaza-arxiv-rec-probe-failed";
 
 function loadCategories(): string[] {

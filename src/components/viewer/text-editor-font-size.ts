@@ -4,8 +4,9 @@
  */
 
 import { readJsonStorage, writeJsonStorage } from "@/lib/platform/storage";
+import { STORAGE_KEYS } from "@/lib/platform/storage-registry";
 
-const TEXT_EDITOR_FONT_SIZE_STORAGE_KEY = "agentero-text-editor-font-size";
+const TEXT_EDITOR_FONT_SIZE_STORAGE_KEY = STORAGE_KEYS.textEditorFontSize;
 export const TEXT_EDITOR_FONT_SIZE_EVENT = "agentero:text-editor-font-size";
 
 const DEFAULT_FONT_SIZE = 14;

@@ -1,6 +1,8 @@
+import { STORAGE_KEYS } from "@/lib/platform/storage-registry";
+
 // Scope by host + vault. Drafts remain available while the Agent list is
 // loading; conversation pointers also include the backend to avoid cross-talk.
-const prefix = (scope: string) => `agentero-mobile-agent:${scope}:`;
+const prefix = (scope: string) => `${STORAGE_KEYS.mobileAgentPrefix}${scope}:`;
 export function agentStorage(scope: string) {
 	const key = prefix(scope);
 	return {

@@ -18,6 +18,15 @@ module.exports = {
 			to: { path: "^src/lib/workspace/" },
 		},
 		{
+			name: "domains-do-not-orchestrate-shell",
+			severity: "error",
+			from: {
+				path: "^src/lib/",
+				pathNot: "^src/lib/(shell|workspace)/",
+			},
+			to: { path: "^src/lib/shell/" },
+		},
+		{
 			name: "ai-primitives-stay-generic",
 			comment: "Upstream AI primitives must remain independently upgradeable.",
 			severity: "error",

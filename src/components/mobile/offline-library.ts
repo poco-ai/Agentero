@@ -5,6 +5,7 @@ import {
 	removeStorageKey,
 	writeJsonStorage,
 } from "@/lib/platform/storage";
+import { STORAGE_KEYS } from "@/lib/platform/storage-registry";
 
 export type LibrarySnapshot = { papers: PaperMetadata[]; updated: number };
 export type PinnedPaper = {
@@ -15,7 +16,8 @@ export type PinnedPaper = {
 	pdfPath?: string;
 	source: "bridge" | "remote";
 };
-const recentKey = (scope: string) => `mobile-recent:${scope}`;
+const recentKey = (scope: string) =>
+	`${STORAGE_KEYS.mobileRecentPrefix}${scope}`;
 const dbName = (scope: string) => `agentero-shelf-v1:${scope}`;
 
 export function getRecent(scope: string) {
@@ -164,8 +166,10 @@ export async function clearOfflineLibrary(
 ) {
 	if (!scope) return;
 	removeStorageKey(recentKey(scope));
-	removeStorageKey(`mobile-shelf:${scope}`);
-	if (!preserveDrafts) removeStorageKey(`mobile-inbox-drafts:${scope}`);
+	removeStorageKey(`${STORAGE_KEYS.mobileShelfPrefix}${scope}`);
+	if (!preserveDrafts) {
+		removeStorageKey(`${STORAGE_KEYS.mobileInboxDraftsPrefix}${scope}`);
+	}
 	if (typeof indexedDB === "undefined") return;
 	await Promise.all([
 		deleteScopedFiles(scope),

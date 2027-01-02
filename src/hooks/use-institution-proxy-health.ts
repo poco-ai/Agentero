@@ -4,6 +4,7 @@ import { useSettings } from "@/hooks/use-app-stores";
 import i18n from "@/i18n";
 import { callCommandResult } from "@/lib/platform/ipc";
 import { notifyError } from "@/lib/platform/notify";
+import { STORAGE_KEYS } from "@/lib/platform/storage-registry";
 import { isTauri } from "@/lib/platform/tauri";
 
 const CHECK_INTERVAL = 24 * 60 * 60 * 1000;
@@ -21,7 +22,7 @@ export function useInstitutionProxyHealth(): void {
 		if (!isTauri() || kind === "carsi" || !prefix || !cookie) return;
 		let cancelled = false;
 		let checking = false;
-		const key = `institution-proxy-checked:${prefix}`;
+		const key = `${STORAGE_KEYS.institutionProxyCheckedPrefix}${prefix}`;
 		const check = async () => {
 			if (
 				checking ||

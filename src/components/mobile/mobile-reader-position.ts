@@ -11,6 +11,7 @@ import {
 } from "@/lib/pdf/reload-position";
 import { getScrollSyncElement } from "@/lib/pdf/scroll-sync";
 import { readJsonStorage, writeJsonStorage } from "@/lib/platform/storage";
+import { STORAGE_KEYS } from "@/lib/platform/storage-registry";
 
 type Position = PdfReloadPosition & { fit: boolean; sha256?: string };
 
@@ -29,7 +30,7 @@ export function useReaderPosition(
 
 	useLayoutEffect(() => {
 		if (!scroll || !zoom || !documents || !viewportPlugin) return;
-		const key = `mobile-pdf-position:${paperKey}`;
+		const key = `${STORAGE_KEYS.mobilePdfPositionPrefix}${paperKey}`;
 		const scroller = scroll.forDocument(docId);
 		const scale = zoom.forDocument(docId);
 		let position: Position | null = null;

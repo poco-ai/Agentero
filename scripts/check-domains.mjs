@@ -2,12 +2,26 @@
 // Include lazy imports and type references so every domain has a single direction.
 
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { parseSync } from "vite";
+
+const depcruiseBin = (() => {
+	const local = resolve(
+		"node_modules",
+		".bin",
+		process.platform === "win32" ? "depcruise.cmd" : "depcruise",
+	);
+	return existsSync(local) ? local : "depcruise";
+})();
+
+// Reject any runtime React / UI-primitive import inside pure TypeScript `src/lib/**`.
+const FORBIDDEN_LIB_RUNTIME_IMPORT =
+	/^(?:lucide-react|dockview-react|radix-ui|@base-ui\/|@tanstack\/react-pacer|.*\/react(?:\/|$))/;
 
 const { modules, summary } = JSON.parse(
 	execFileSync(
-		"depcruise",
+		depcruiseBin,
 		["--config", ".dependency-cruiser.cjs", "--output-type", "json", "src"],
 		{ maxBuffer: 64 * 1024 * 1024, shell: process.platform === "win32" },
 	),
@@ -21,12 +35,7 @@ for (const { source, dependencies } of modules) {
 	for (const dep of dependencies) {
 		const to = domain(dep.resolved);
 		const type = dep.dependencyTypes.includes("type-only");
-		if (
-			!type &&
-			/^(lucide-react|better-auth\/react|@tanstack\/react-pacer|@platejs\/selection\/react)$/.test(
-				dep.module,
-			)
-		) {
+		if (!type && FORBIDDEN_LIB_RUNTIME_IMPORT.test(dep.module)) {
 			// Some export maps resolve as unknown in dependency-cruiser. Check the syntax.
 			const { program: ast } = parseSync(source, readFileSync(source, "utf8"));
 			const runtime = ast.body.some(

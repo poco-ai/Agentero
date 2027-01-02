@@ -61,6 +61,36 @@ export const STORAGE_KEYS = {
 	zoteroSyncOpts: "agentero.v1.zotero.sync.opts",
 	/** Per-vault Library card back property ID list prefix (localStorage). */
 	libraryCardBackFieldsPrefix: "agentero.library.cardBackFields.v1::",
+	/** Desktop Library view mode (table / cards) preference (localStorage). */
+	libraryViewMode: "agentero-library-view-mode",
+	/** Plain-text/TeX editor font size preference (localStorage). */
+	textEditorFontSize: "agentero-text-editor-font-size",
+	/** PDF page paper tone preference (localStorage). */
+	pdfPaperTone: "agentero-pdf-color-scheme",
+	/** Plaza arXiv recommendation selected categories (localStorage). */
+	plazaArxivRecCategories: "plaza:arxiv-rec:categories",
+	/** Plaza embedded webview last-path key prefix (localStorage). */
+	plazaWebFramePrefix: "agentero:plaza:",
+	/** Agent work-status hidden/collapsed section prefs (localStorage). */
+	agentWorkStatusPrefs: "agentero.agent-work-status.v1",
+	/** Institution proxy last health-check timestamp prefix (localStorage). */
+	institutionProxyCheckedPrefix: "institution-proxy-checked:",
+	/** Mobile Agent per-scope storage prefix (localStorage). */
+	mobileAgentPrefix: "agentero-mobile-agent:",
+	/** Mobile offline library recent paper ids prefix (localStorage). */
+	mobileRecentPrefix: "mobile-recent:",
+	/** Mobile offline shelf prefix (localStorage). */
+	mobileShelfPrefix: "mobile-shelf:",
+	/** Mobile PDF reading position prefix (localStorage). */
+	mobilePdfPositionPrefix: "mobile-pdf-position:",
+	/** Mobile PDF version hash prefix (localStorage). */
+	mobilePdfVersionPrefix: "mobile-pdf-version:",
+	/** Mobile inbox queue prefix (localStorage). */
+	mobileInboxPrefix: "mobile-inbox:",
+	/** Mobile inbox drafts prefix (localStorage). */
+	mobileInboxDraftsPrefix: "mobile-inbox-drafts:",
+	/** Mobile reader note draft prefix (localStorage). */
+	mobileNoteDraftPrefix: "agentero-note-draft:",
 } as const;
 
 export const LEGACY_STORAGE_KEYS = {

@@ -44,6 +44,7 @@ import {
 } from "@/lib/platform/storage";
 import { STORAGE_KEYS } from "@/lib/platform/storage-registry";
 import { isTauri } from "@/lib/platform/tauri";
+import { listenEventSafe } from "@/lib/platform/tauri-events";
 
 export const CHROME_LAYOUT_WEB_KEY = STORAGE_KEYS.chromeLayout;
 
@@ -227,24 +228,14 @@ export function initChromeLayoutSync(): () => void {
 	syncInitialized = true;
 
 	if (isTauri()) {
-		let cancelled = false;
-		let nativeUnlisten: (() => void) | null = null;
-		void events.layoutChromeChanged
-			.listen((event) => {
-				if (!cancelled) applyExternalChromeLayout(event.payload);
-			})
-			.then((fn) => {
-				if (cancelled) fn();
-				else nativeUnlisten = fn;
-			})
-			.catch(() => {});
 		syncUnlisten = () => {
-			cancelled = true;
-			nativeUnlisten?.();
-			nativeUnlisten = null;
+			off();
 			syncInitialized = false;
 			syncUnlisten = null;
 		};
+		const off = listenEventSafe(events.layoutChromeChanged, (payload) => {
+			applyExternalChromeLayout(payload);
+		});
 		return syncUnlisten;
 	}
 

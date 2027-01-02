@@ -48,13 +48,13 @@ import { useTreeCreateActions } from "@/hooks/use-tree-create-actions";
 import { cn } from "@/lib/core/utils";
 import { isPapersRoot } from "@/lib/paper";
 import { TRASH_VIRTUAL_PATH } from "@/lib/paper/api";
-import { openMagicWand } from "@/lib/paper/import-actions";
 import {
 	PLAZA_VIRTUAL_PATH,
 	type PlazaSource,
 	plazaSourceLabel,
 } from "@/lib/plaza";
 import type { ReviewChangeStatus } from "@/lib/review/api";
+import { openMagicWand } from "@/lib/shell/magic-wand";
 import type { FileNode } from "@/lib/vault";
 import {
 	isVaultAgentRoot,

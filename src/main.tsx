@@ -21,6 +21,10 @@ import {
 	installLayoutFlushListeners,
 	preloadWorkspaceLayout,
 } from "@/lib/layout";
+import {
+	registerOpenSettingsHandler,
+	registerReleaseDownloadErrorHandler,
+} from "@/lib/platform/host-actions";
 import { fireCommand } from "@/lib/platform/ipc";
 import { initLogger, logger } from "@/lib/platform/logger";
 import { notifyError, notifyReminder } from "@/lib/platform/notify";
@@ -36,7 +40,9 @@ import {
 	loadSettings,
 } from "@/lib/settings";
 import { initSettingsStore } from "@/lib/settings/store";
+import { notifyReleaseDownloadError } from "@/lib/shell/download-error";
 import { applyNativeWindowTheme } from "@/lib/shell/native-window-theme";
+import { openSettingsWindow } from "@/lib/shell/settings-window";
 import { startSidebarLauncherPinsSync } from "@/lib/shell/sidebar-launcher-pins";
 import { startUiChromeSync } from "@/lib/shell/ui-store";
 import {
@@ -137,6 +143,8 @@ async function loadRootComponent(
 }
 
 initNotifySink();
+registerOpenSettingsHandler(openSettingsWindow);
+registerReleaseDownloadErrorHandler(notifyReleaseDownloadError);
 
 async function boot() {
 	void initLogger();

@@ -26,19 +26,9 @@ import {
 	type SafeDisposer,
 	subscribeSafe,
 } from "@/lib/platform/tauri-events";
+import { WINDOW_EVENTS } from "@/lib/platform/window-event-names";
 
-export const WINDOW_EVENTS = {
-	workspaceActiveChanged: "workspace:active-changed",
-	agentSessionHandoff: "agent:session-handoff",
-	agentComposerReceipt: "agent:composer-receipt",
-	agentFeatureComposerInput: "agent:feature-composer-input",
-	onboardingRequest: "onboarding:request",
-	tourRequest: "tour:request",
-	docTrash: "doc-window:trash",
-	docTrashReady: "doc-window:trash-ready",
-	docMoveRequest: "doc-window:move-request",
-	docMoveResult: "doc-window:move-result",
-} as const;
+export { WINDOW_EVENTS };
 
 export type WorkspaceActiveChangedPayload = {
 	path: string | null;

@@ -10,6 +10,7 @@ import { errorText } from "@/lib/core/error";
 import { callCommand } from "@/lib/platform/ipc";
 import { logger } from "@/lib/platform/logger";
 import { isTauri } from "@/lib/platform/tauri";
+import { listenEventSafe } from "@/lib/platform/tauri-events";
 
 type Listener = (job: JobSnapshot, source: "live" | "snapshot") => void;
 const listeners = new Set<Listener>();
@@ -134,16 +135,12 @@ export async function refreshJob(id: string) {
 function observe() {
 	let stopped = false;
 	let failed = false;
-	let unlisten: (() => void) | undefined;
-	const ready = (async () => {
-		const off = await events.jobChanged.listen(({ payload }) => {
-			if (stopped) return;
-			accept(payload.job, "live");
-			if (settledSinceSnapshot.size >= MAX_FINISHED) void reconcile();
-		});
-		if (stopped) off();
-		else unlisten = off;
-	})();
+	const dispose = listenEventSafe(events.jobChanged, (payload) => {
+		if (stopped) return;
+		accept(payload.job, "live");
+		if (settledSinceSnapshot.size >= MAX_FINISHED) void reconcile();
+	});
+	const ready = dispose.ready;
 	void ready.catch(() => {
 		failed = true;
 	});
@@ -217,7 +214,7 @@ function observe() {
 		stop() {
 			stopped = true;
 			globalThis.window?.removeEventListener?.("focus", reconcile);
-			unlisten?.();
+			dispose();
 		},
 	};
 }

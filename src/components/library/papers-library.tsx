@@ -123,7 +123,7 @@ import {
 	restoreTrashItem,
 } from "@/lib/paper/api";
 import { loadCustomProperties } from "@/lib/paper/custom-properties-store";
-import { importLocalPdf, openMagicWand } from "@/lib/paper/import-actions";
+import { importLocalPdf } from "@/lib/paper/import-actions";
 import {
 	copyPaperCitation,
 	libraryExportSelection,
@@ -158,6 +158,7 @@ import {
 } from "@/lib/pdf/layout";
 import { allowsNativeSelectAll } from "@/lib/platform/native-select-all";
 import { notifyError, notifySuccess } from "@/lib/platform/notify";
+import { STORAGE_KEYS } from "@/lib/platform/storage-registry";
 import { isTauri } from "@/lib/platform/tauri";
 import {
 	DEFAULT_LIBRARY_COLUMNS,
@@ -166,6 +167,7 @@ import {
 } from "@/lib/settings";
 import type { EasyScholarRankId } from "@/lib/settings/easy-scholar-ranks";
 import { patchSettings } from "@/lib/settings/store";
+import { openMagicWand } from "@/lib/shell/magic-wand";
 import {
 	setAlphaXivOpen,
 	setZoteroOpen,
@@ -237,7 +239,7 @@ const HEADER_SCROLL_IDLE_MS = 450;
 const SELECTION_COL_REM = 2;
 /** Trailing custom-property "add column" cell width (rem). */
 const ACTIONS_COL_REM = 2.25;
-const VIEW_MODE_KEY = "agentero-library-view-mode";
+const VIEW_MODE_KEY = STORAGE_KEYS.libraryViewMode;
 /** Placeholder rows before the catalog's first paint. Not a fake total. */
 const LIBRARY_SKELETON_ROW_KEYS = [
 	"s1",

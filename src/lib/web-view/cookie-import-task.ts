@@ -21,7 +21,7 @@ import { callCommand } from "@/lib/platform/ipc";
 import { logger } from "@/lib/platform/logger";
 import { notifyError } from "@/lib/platform/notify";
 import { isTauri } from "@/lib/platform/tauri";
-import { toSafeDisposer } from "@/lib/platform/tauri-events";
+import { listenEventSafe } from "@/lib/platform/tauri-events";
 
 function command(action: BrowserCookieCommand, viewId = "") {
 	return callCommand(() =>
@@ -81,21 +81,21 @@ function observe() {
 	let received = false;
 	// Install the terminal listener first. A window joining mid-import must
 	// never see a progress event whose matching finish it could have missed.
-	const finished = events.cookieImportFinished.listen(({ payload }) => {
+	const finished = listenEventSafe(events.cookieImportFinished, (payload) => {
 		if (stopped) return;
 		received = true;
 		finish(payload);
 	});
-	const cleanup = [toSafeDisposer(finished)];
-	const ready = finished.then(async () => {
+	const cleanup = [finished];
+	const ready = finished.ready.then(async () => {
 		if (stopped) return;
-		const running = events.cookieImportProgress.listen(({ payload }) => {
+		const running = listenEventSafe(events.cookieImportProgress, (payload) => {
 			if (stopped) return;
 			received = true;
 			progress(payload);
 		});
-		cleanup.push(toSafeDisposer(running));
-		await running;
+		cleanup.push(running);
+		await running.ready;
 	});
 	const stop = () => {
 		stopped = true;

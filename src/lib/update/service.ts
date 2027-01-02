@@ -2,11 +2,11 @@ import type { Update } from "@tauri-apps/plugin-updater";
 import { createStore } from "zustand/vanilla";
 import i18n from "@/i18n";
 import { errorText } from "@/lib/core/error";
+import { reportReleaseDownloadError } from "@/lib/platform/host-actions";
 import { logger } from "@/lib/platform/logger";
 import { notifyError } from "@/lib/platform/notify";
 import { isTauri } from "@/lib/platform/tauri";
 import { ensureSettingsLoaded } from "@/lib/settings/store";
-import { notifyReleaseDownloadError } from "@/lib/shell/download-error";
 import type { UpdateSnapshot } from "@/lib/update/types";
 
 const UNSUPPORTED: UpdateSnapshot = { phase: "unsupported" };
@@ -251,7 +251,7 @@ export async function installAvailableUpdate(): Promise<UpdateSnapshot> {
 			});
 			const message = i18n.t("settings:about.update.installFailed");
 			if (downloading) {
-				notifyReleaseDownloadError(message, error);
+				reportReleaseDownloadError(message, error);
 			} else {
 				notifyError(message);
 			}

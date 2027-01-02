@@ -59,6 +59,7 @@ import type {
 import { captureLayoutTarget } from "@/lib/pdf/layout/write-target";
 import { logger } from "@/lib/platform/logger";
 import { isTauri } from "@/lib/platform/tauri";
+import { listenEventSafe } from "@/lib/platform/tauri-events";
 import { loadSettings } from "@/lib/settings/store";
 
 /** Progress forwarded to a JobCenter executor; `progress: null` is a keepalive. */
@@ -1079,50 +1080,54 @@ function startRemoteLayoutAnalysis(
 
 			// Host emits job progress (upload → pending/running → download).
 			if (isTauri()) {
-				unlisten = await events.layoutRemoteProgress.listen((event) => {
-					const p = event.payload;
-					if (
-						task.isAborted ||
-						!currentRequestId ||
-						p.requestId !== currentRequestId
-					) {
-						return;
-					}
-					const known =
-						typeof p.totalPages === "number" && p.totalPages > 0
-							? p.totalPages
-							: totalPages;
-					const done =
-						typeof p.extractedPages === "number" ? p.extractedPages : 0;
-					// A >=200-page MinerU cloud run is split into page-range
-					// jobs. Keep the bar cumulative across segments and name
-					// the current slice instead of restarting per upload.
-					const segmented =
-						typeof p.segmentTotal === "number" &&
-						p.segmentTotal > 1 &&
-						typeof p.segmentIndex === "number" &&
-						p.segmentIndex > 0;
-					const progress = segmented
-						? clampProgress(3 + (done / known) * 93)
-						: p.phase === "uploading"
-							? 3
-							: p.phase === "downloading" || p.phase === "done"
-								? 96
-								: clampProgress(6 + (done / known) * 88);
-					setUi({
-						stage: "running",
-						message: segmented
-							? i18n.t("viewer:figures.analyzingSegment", {
-									index: p.segmentIndex,
-									total: p.segmentTotal,
-								})
-							: analyzingMessage,
-						progress,
-						page: Math.min(done + 1, known),
-						completed: done,
-						total: known,
-					});
-				});
+				const offProgress = listenEventSafe(
+					events.layoutRemoteProgress,
+					(p) => {
+						if (
+							task.isAborted ||
+							!currentRequestId ||
+							p.requestId !== currentRequestId
+						) {
+							return;
+						}
+						const known =
+							typeof p.totalPages === "number" && p.totalPages > 0
+								? p.totalPages
+								: totalPages;
+						const done =
+							typeof p.extractedPages === "number" ? p.extractedPages : 0;
+						// A >=200-page MinerU cloud run is split into page-range
+						// jobs. Keep the bar cumulative across segments and name
+						// the current slice instead of restarting per upload.
+						const segmented =
+							typeof p.segmentTotal === "number" &&
+							p.segmentTotal > 1 &&
+							typeof p.segmentIndex === "number" &&
+							p.segmentIndex > 0;
+						const progress = segmented
+							? clampProgress(3 + (done / known) * 93)
+							: p.phase === "uploading"
+								? 3
+								: p.phase === "downloading" || p.phase === "done"
+									? 96
+									: clampProgress(6 + (done / known) * 88);
+						setUi({
+							stage: "running",
+							message: segmented
+								? i18n.t("viewer:figures.analyzingSegment", {
+										index: p.segmentIndex,
+										total: p.segmentTotal,
+									})
+								: analyzingMessage,
+							progress,
+							page: Math.min(done + 1, known),
+							completed: done,
+							total: known,
+						});
+					},
+				);
+				unlisten = offProgress;
+				await offProgress.ready;
 			}
 
 			if (task.isAborted) return;

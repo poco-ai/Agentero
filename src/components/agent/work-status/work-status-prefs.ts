@@ -1,5 +1,6 @@
 import { createStore, useStore } from "zustand";
 import { readJsonStorage, writeJsonStorage } from "@/lib/platform/storage";
+import { STORAGE_KEYS } from "@/lib/platform/storage-registry";
 import { isWorkStatusSectionId, type WorkStatusSectionId } from "./sections";
 
 /**
@@ -8,7 +9,7 @@ import { isWorkStatusSectionId, type WorkStatusSectionId } from "./sections";
  * session so toggling a block once sticks everywhere.
  */
 
-const STORAGE_KEY = "agentero.agent-work-status.v1";
+const STORAGE_KEY = STORAGE_KEYS.agentWorkStatusPrefs;
 
 /**
  * Subagents and MCP are common enough to matter but empty in most turns, so

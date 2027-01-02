@@ -14,7 +14,7 @@ import {
 import { connectorGetStatus } from "@/lib/paper/import/connector";
 import { logger } from "@/lib/platform/logger";
 import { isTauri } from "@/lib/platform/tauri";
-import { toSafeDisposer } from "@/lib/platform/tauri-events";
+import { listenEventSafe } from "@/lib/platform/tauri-events";
 import { currentWindowLabel } from "@/lib/platform/window-label";
 import { notifySystem } from "@/lib/system/notifications";
 import { getVaultPath, vaultStore } from "@/lib/vault/store";
@@ -65,12 +65,12 @@ export function startConnectorProgressRelay(): () => void {
 	// Listen first. Events that race a delayed snapshot take precedence,
 	// including terminal events whose rows have already auto-dismissed.
 	let seen: Set<string> | undefined;
-	const ready = events.connectorProgress.listen(({ payload }) => {
+	const off = listenEventSafe(events.connectorProgress, (payload) => {
 		if (disposed) return;
 		seen?.add(payload.key);
 		project(payload);
 	});
-	const off = toSafeDisposer(ready);
+	const ready = off.ready;
 	async function restore() {
 		if (!getVaultPath()) {
 			seen = undefined;

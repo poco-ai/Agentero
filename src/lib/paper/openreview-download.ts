@@ -4,10 +4,10 @@ import { errorText } from "@/lib/core/error";
 import { basenameOf } from "@/lib/core/path";
 import { enqueueTaskSettled, JobFailedError } from "@/lib/jobs/tasks";
 import { loadPaperMetadata } from "@/lib/paper/load-meta";
+import { requestOpenSettingsWindow } from "@/lib/platform/host-actions";
 import { callCommand } from "@/lib/platform/ipc";
 import { notifyError, notifyReminder } from "@/lib/platform/notify";
 import { openExternalUrl } from "@/lib/platform/open-external";
-import { openSettingsWindow } from "@/lib/shell/settings-window";
 import { joinVaultPath } from "@/lib/vault/path";
 import { getVaultPath } from "@/lib/vault/store";
 
@@ -130,7 +130,7 @@ export function notifyOpenReviewDownloadIssue(
 			? i18n.t("app:openreviewDownload.openSettings")
 			: i18n.t("app:openreviewDownload.openInBrowser"),
 		onDismiss: () => {
-			if (needsVerification) openSettingsWindow("general");
+			if (needsVerification) requestOpenSettingsWindow("general");
 			else void openPaperInBrowser(vaultPath, path);
 		},
 	});

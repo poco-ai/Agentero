@@ -14,6 +14,7 @@ import {
 	removeStorageKey,
 	writeJsonStorage,
 } from "@/lib/platform/storage";
+import { STORAGE_KEYS } from "@/lib/platform/storage-registry";
 import type { LibraryState } from "./hooks/use-mobile-papers";
 import { emptyLibraryFilters, filterLibraryPapers } from "./library-filters";
 import { MobileSheet } from "./mobile-sheet";
@@ -99,8 +100,8 @@ export function MobileInbox({
 	onConsumed: () => void;
 }) {
 	const { t } = useTranslation("mobile");
-	const key = `mobile-inbox:${scope}`;
-	const draftsKey = `mobile-inbox-drafts:${scope}`;
+	const key = `${STORAGE_KEYS.mobileInboxPrefix}${scope}`;
+	const draftsKey = `${STORAGE_KEYS.mobileInboxDraftsPrefix}${scope}`;
 	const [drafts, setDrafts] = useState(() => read<Draft>(draftsKey));
 	const [draft = blank, ...others] = drafts;
 	const [invalid, setInvalid] = useState(false);

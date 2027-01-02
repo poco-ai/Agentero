@@ -6,10 +6,10 @@
 
 import { fileTreeHandle } from "@/components/shell/file-tree-registry";
 import { pinActiveSelection } from "@/lib/agent/selection-store";
-import { openMagicWand } from "@/lib/paper/import-actions";
 import { refreshLibrary } from "@/lib/paper/library-store";
 import { registerBuiltinCommands } from "@/lib/shell/commands/registry";
 import type { AppCommand } from "@/lib/shell/commands/types";
+import { openMagicWand } from "@/lib/shell/magic-wand";
 import {
 	closeSettingsWindow,
 	openSettingsWindow,

@@ -9,8 +9,9 @@
 
 import { isPdfPaperTone, type PdfPaperTone } from "@/lib/pdf/page-theme";
 import { readJsonStorage, writeJsonStorage } from "@/lib/platform/storage";
+import { STORAGE_KEYS } from "@/lib/platform/storage-registry";
 
-const PDF_COLOR_SCHEME_STORAGE_KEY = "agentero-pdf-color-scheme";
+const PDF_COLOR_SCHEME_STORAGE_KEY = STORAGE_KEYS.pdfPaperTone;
 export const PDF_PAPER_TONE_EVENT = "agentero:pdf-color-scheme";
 
 /** Stored preference, falling back to white paper on first use. */

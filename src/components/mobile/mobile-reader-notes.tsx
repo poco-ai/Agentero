@@ -23,6 +23,7 @@ import { bridgeRpc } from "@/lib/bridge/client";
 import { cn } from "@/lib/core/utils";
 import { copyTextToClipboard } from "@/lib/platform/clipboard";
 import { notifyError } from "@/lib/platform/notify";
+import { STORAGE_KEYS } from "@/lib/platform/storage-registry";
 import { computeDiffChanges } from "@/lib/review/cjk-diff";
 import { joinVaultPath } from "@/lib/vault/path";
 import { MobileSheet } from "./mobile-sheet";
@@ -126,7 +127,7 @@ export function useMobileNotes({
 	const path = paperPath
 		? joinVaultPath(paperPath, "NOTES.md").replace(/\\/g, "/")
 		: "";
-	const key = `agentero-note-draft:${paperKey}`;
+	const key = `${STORAGE_KEYS.mobileNoteDraftPrefix}${paperKey}`;
 	const [draft, setDraft] = useState<Draft | null>(() => restore(key));
 	const [remote, setRemote] = useState<Snapshot | null>(null);
 	const [phase, setPhase] = useState<Phase>(connected ? "loading" : "offline");

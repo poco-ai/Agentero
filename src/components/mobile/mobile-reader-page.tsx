@@ -20,6 +20,7 @@ import { cn } from "@/lib/core/utils";
 import { paperRemoteAssetsFromMetadata } from "@/lib/paper";
 import type { PaperMetadata } from "@/lib/paper/types";
 import { embedPdfDocumentId } from "@/lib/pdf/document-id";
+import { STORAGE_KEYS } from "@/lib/platform/storage-registry";
 import { OVERLAY_PRIORITY } from "@/lib/shell/overlay-stack";
 import { EdgeSwipeBack } from "./mobile-gestures";
 import { MobileReaderControls } from "./mobile-reader-controls";
@@ -258,7 +259,7 @@ function MobilePdfPreview({
 						if (candidate.sha256) {
 							try {
 								localStorage.setItem(
-									`mobile-pdf-version:${paperKey}`,
+									`${STORAGE_KEYS.mobilePdfVersionPrefix}${paperKey}`,
 									candidate.sha256,
 								);
 							} catch {
@@ -280,7 +281,9 @@ function MobilePdfPreview({
 				};
 				let previous: string | null = null;
 				try {
-					previous = localStorage.getItem(`mobile-pdf-version:${paperKey}`);
+					previous = localStorage.getItem(
+						`${STORAGE_KEYS.mobilePdfVersionPrefix}${paperKey}`,
+					);
 				} catch {
 					/* No version history. */
 				}

@@ -9,6 +9,7 @@ import { PlazaCcfDeadlinesView } from "@/components/plaza/plaza-ccf-deadlines-vi
 import { PlazaHuggingFaceView } from "@/components/plaza/plaza-huggingface-view";
 import { PlazaWebFrame } from "@/components/plaza/plaza-web-frame";
 import { EmptyState } from "@/components/shared/empty-state";
+import { STORAGE_KEYS } from "@/lib/platform/storage-registry";
 import { plazaSourceForPath, plazaSourceLabel } from "@/lib/plaza";
 
 export function PlazaView({
@@ -43,7 +44,7 @@ export function PlazaView({
 				embedOrigin={source.embedOrigin?.() ?? null}
 				lastPathStorageKey={
 					source.embedOrigin
-						? `agentero:plaza:${source.id}:last-path`
+						? `${STORAGE_KEYS.plazaWebFramePrefix}${source.id}:last-path`
 						: undefined
 				}
 				title={plazaSourceLabel(source)}

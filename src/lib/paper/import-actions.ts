@@ -49,25 +49,12 @@ import {
 	notifyWarning,
 } from "@/lib/platform/notify";
 import { getSettings } from "@/lib/settings/store";
-import { bumpLookupOpenSignal, layout, uiStore } from "@/lib/shell/ui-store";
 import {
 	cleanupImportTempPaths,
 	isImportTempPath,
 	normalizeDroppedPath,
 } from "@/lib/vault/external-file-drop";
 import { getVaultPath, refreshTree } from "@/lib/vault/store";
-
-/** ⇧⌘I — expand the left rail (popover owns focus) and open the wand. */
-export function openMagicWand(): void {
-	if (!getVaultPath()) {
-		notifyError(i18n.t("sidebar:lookup.needsVault"));
-		return;
-	}
-	if (uiStore.getState().sidebarCollapsed) {
-		layout()?.setLeftCollapsed(false);
-	}
-	bumpLookupOpenSignal();
-}
 
 export type LookupSubmitOptions = {
 	/** Vault-relative destination, e.g. `papers` or `papers/nlp`. Blank keeps the current tree selection. */

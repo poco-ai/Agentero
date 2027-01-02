@@ -1,7 +1,7 @@
 import { type InvokeArgs, invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
 import { toCommandError } from "@/lib/platform/ipc";
 import { isTauri } from "@/lib/platform/tauri";
+import { subscribeSafe } from "@/lib/platform/tauri-events";
 
 /**
  * iOS bridge **client** commands (`client_commands.rs`) are mobile-gated and
@@ -90,12 +90,26 @@ export async function bridgeRpc<T>(
 	);
 }
 
+async function subscribeBridgeEvent<T>(
+	eventName: string,
+	handler: (payload: T) => void,
+): Promise<() => void> {
+	if (!isTauri()) return () => undefined;
+	const dispose = subscribeSafe(
+		(cb) =>
+			import("@tauri-apps/api/event").then(({ listen }) =>
+				listen<T>(eventName, cb),
+			),
+		handler,
+	);
+	await dispose.ready;
+	return dispose;
+}
+
 export async function listenBridgeStatus(
 	handler: (status: BridgeClientStatus) => void,
 ): Promise<() => void> {
-	return listen<BridgeClientStatus>("bridge:status", (event) =>
-		handler(event.payload),
-	);
+	return subscribeBridgeEvent<BridgeClientStatus>("bridge:status", handler);
 }
 
 export type BridgeProgressPhase =
@@ -108,22 +122,18 @@ export type BridgeProgressPhase =
 export async function listenBridgeProgress(
 	handler: (phase: BridgeProgressPhase) => void,
 ): Promise<() => void> {
-	return listen<BridgeProgressPhase>("bridge:progress", (event) =>
-		handler(event.payload),
-	);
+	return subscribeBridgeEvent<BridgeProgressPhase>("bridge:progress", handler);
 }
 
 export async function listenPairPending(
 	handler: (event: PairPendingEvent) => void,
 ): Promise<() => void> {
-	return listen<PairPendingEvent>("bridge:pair-pending", (event) =>
-		handler(event.payload),
-	);
+	return subscribeBridgeEvent<PairPendingEvent>("bridge:pair-pending", handler);
 }
 
 export async function listenBridgeEvent<T>(
 	name: string,
 	handler: (payload: T) => void,
 ): Promise<() => void> {
-	return listen<T>(`bridge:event:${name}`, (event) => handler(event.payload));
+	return subscribeBridgeEvent<T>(`bridge:event:${name}`, handler);
 }

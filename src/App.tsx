@@ -75,7 +75,6 @@ import { runSelectionQuickChat } from "@/lib/agent/selection-quick-chat";
 import { cn } from "@/lib/core/utils";
 import { RAIL_RECORD_MIN_PX } from "@/lib/layout";
 import { listenOnboardingRequest } from "@/lib/onboarding/api";
-import { openMagicWand } from "@/lib/paper/import-actions";
 import {
 	observePaperResources,
 	paperResourceChanged,
@@ -84,6 +83,7 @@ import { perfActive } from "@/lib/platform/perf";
 import { isMacOS, isMobileApp, isTauri } from "@/lib/platform/tauri";
 import { UI_SCALE_PRESETS } from "@/lib/settings";
 import { getSettings, patchSettings } from "@/lib/settings/store";
+import { openMagicWand } from "@/lib/shell/magic-wand";
 import { closeTopOverlay } from "@/lib/shell/overlay-stack";
 import {
 	openSettingsWindow,
