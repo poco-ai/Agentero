@@ -65,16 +65,27 @@ pub(super) fn paper_roots<'a>(paths: impl IntoIterator<Item = &'a str>) -> Paper
     }
 }
 
+fn enclosing_paper<'a>(path: &'a str, roots: &PaperRoots) -> Option<&'a str> {
+    path.match_indices('/')
+        .map(|(pos, _)| &path[..pos])
+        .find(|prefix| roots.papers.contains(*prefix))
+}
+
+const REVIEW_CACHE: &str = "/openreview/reviews.json";
+
+pub(super) fn has_review_cache<'a>(paths: impl IntoIterator<Item = &'a str>) -> bool {
+    paths
+        .into_iter()
+        .any(|path| path.starts_with("papers/") && path.ends_with(REVIEW_CACHE))
+}
+
 /// Classify a vault-relative path and return the file or asset directory that
 /// controls its scope. The first paper-internal directory owns its subtree.
 pub(super) fn classify<'a>(path: &'a str, roots: &PaperRoots) -> Option<(Category, &'a str)> {
     let rest = path.strip_prefix("papers/")?;
     let (first_dir, _) = rest.split_once('/')?;
     let legacy = &path[.."papers/".len() + first_dir.len()];
-    let root = path
-        .match_indices('/')
-        .map(|(pos, _)| &path[..pos])
-        .find(|prefix| roots.papers.contains(*prefix))
+    let root = enclosing_paper(path, roots)
         .or_else(|| (!roots.collections.contains(legacy)).then_some(legacy));
     if let Some(root) = root {
         let component = path[root.len() + 1..].split('/').next()?;
@@ -113,6 +124,14 @@ pub(super) fn classify<'a>(path: &'a str, roots: &PaperRoots) -> Option<(Categor
 }
 
 pub(super) fn excluded(scope: &SyncScope, path: &str, roots: &PaperRoots) -> bool {
+    // Only a direct child of a paper is a cache. Preserve user files with
+    // the same name under attachments, source, or a collection.
+    if path
+        .strip_suffix(REVIEW_CACHE)
+        .is_some_and(|dir| enclosing_paper(path, roots) == Some(dir))
+    {
+        return true;
+    }
     let Some((category, _)) = classify(path, roots) else {
         return false;
     };

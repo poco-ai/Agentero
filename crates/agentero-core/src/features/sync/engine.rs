@@ -994,7 +994,7 @@ fn visible_files(
     mut files: BTreeMap<String, FileEntry>,
     sync_scope: &SyncScope,
 ) -> BTreeMap<String, FileEntry> {
-    if sync_scope.has_exclusions() {
+    if sync_scope.has_exclusions() || scope::has_review_cache(files.keys().map(String::as_str)) {
         let roots = scope::paper_roots(files.keys().map(String::as_str));
         files.retain(|path, _| !scope::excluded(sync_scope, path, &roots));
     }
@@ -1023,7 +1023,10 @@ fn merge(
         .collect();
     paths.sort();
     paths.dedup();
-    let roots = if local_scope.has_exclusions() || remote_scope.has_exclusions() {
+    let roots = if local_scope.has_exclusions()
+        || remote_scope.has_exclusions()
+        || scope::has_review_cache(paths.iter().map(|path| path.as_str()))
+    {
         scope::paper_roots(paths.iter().map(|path| path.as_str()))
     } else {
         Default::default()

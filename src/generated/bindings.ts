@@ -362,8 +362,8 @@ export const commands = {
 	 * origin was unreachable or behind a WAF.
 	 */
 	paperRecaptureWebpage: (vaultPath: string, path: string, options?: InvokeOptions) => typedError<WebpageSnapshotResult, ErrorBody_Serialize>(__TAURI_INVOKE("paper_recapture_webpage", { vaultPath, path }, options)),
-	/** Read public OpenReview notes. Only the explicit verification action opens a window. */
-	paperOpenreviewReviews: (forumUrl: string, verify: boolean, options?: InvokeOptions) => typedError<OpenReviewForum_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("paper_openreview_reviews", { forumUrl, verify }, options)),
+	/** Read public notes. Only a local paper in this window's vault can own a cache. */
+	paperOpenreviewReviews: (forumUrl: string, action: OpenReviewAction, paper: PaperOpenBundleArgs | null, options?: InvokeOptions) => typedError<OpenReviewResult_Serialize, ErrorBody_Serialize>(__TAURI_INVOKE("paper_openreview_reviews", { forumUrl, action, paper }, options)),
 	/** Verify access to a PDF on the catalog entry the user chose to retry. */
 	paperVerifyOpenreviewPdf: (vaultPath: string, path: string, options?: InvokeOptions) => typedError<OpenReviewPdfVerification, ErrorBody_Serialize>(__TAURI_INVOKE("paper_verify_openreview_pdf", { vaultPath, path }, options)),
 	/**
@@ -989,6 +989,7 @@ export const events = {
 	mcpStatus: makeEvent<McpStatusEvent_Serialize, McpStatusEvent_Deserialize>("mcp:status"),
 	mcpTunnelStatus: makeEvent<McpTunnelStatusEvent_Serialize, McpTunnelStatusEvent_Deserialize>("mcp:tunnel-status"),
 	menuInvoked: makeEvent<MenuInvokedEvent, MenuInvokedEvent>("menu:invoked"),
+	openreviewVerification: makeEvent<OpenReviewVerificationEvent, OpenReviewVerificationEvent>("openreview:verification"),
 	paperAssetsReady: makeEvent<PaperAssetsReadyEvent, PaperAssetsReadyEvent>("paper:assets-ready"),
 	paperImported: makeEvent<PaperImportedEvent, PaperImportedEvent>("paper:imported"),
 	paperRenamed: makeEvent<PaperRenamedEventPayload, PaperRenamedEventPayload>("paper:renamed"),
@@ -6339,6 +6340,8 @@ export type OpenInTerminalResult = {
 	cwd: string,
 };
 
+export type OpenReviewAction = "open" | "refresh" | "verify";
+
 export type OpenReviewForum = OpenReviewForum_Serialize | OpenReviewForum_Deserialize;
 
 export type OpenReviewForum_Deserialize = {
@@ -6400,6 +6403,23 @@ export type OpenReviewPdfVerification = {
 	verified: boolean,
 	url: string,
 };
+
+export type OpenReviewResult = OpenReviewResult_Serialize | OpenReviewResult_Deserialize;
+
+export type OpenReviewResult_Deserialize = {
+	forum: OpenReviewForum_Deserialize,
+	cached: boolean,
+	cachePath?: string | null,
+};
+
+export type OpenReviewResult_Serialize = {
+	forum: OpenReviewForum_Serialize,
+	cached: boolean,
+	cachePath: string | null,
+};
+
+/**  The browser has new verification available. No cookie or paper IDs cross IPC. */
+export type OpenReviewVerificationEvent = null;
 
 export type OpenWithApp = OpenWithApp_Serialize | OpenWithApp_Deserialize;
 

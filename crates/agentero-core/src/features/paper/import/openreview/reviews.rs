@@ -6,13 +6,44 @@ use crate::features::paper::import::{
     sources::openreview::{forum_url, venue_year},
     web_verify,
 };
+use futures_util::future::BoxFuture;
+use reqwest::header::{HeaderValue, COOKIE};
 use reqwest::StatusCode;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
+use std::sync::OnceLock;
+
+mod cache;
+
+// Read on demand so clearing the browser session immediately revokes it.
+// The Host restricts this header to the public notes endpoint below.
+type BrowserVerification = fn() -> BoxFuture<'static, Option<HeaderValue>>;
+static BROWSER_VERIFICATION: OnceLock<BrowserVerification> = OnceLock::new();
+
+pub fn install_browser_verification_provider(provider: BrowserVerification) {
+    let _ = BROWSER_VERIFICATION.set(provider);
+}
+
+#[derive(Debug, Deserialize, PartialEq, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub enum OpenReviewAction {
+    Open,
+    Refresh,
+    Verify,
+}
 
 #[derive(Debug, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
+pub struct OpenReviewResult {
+    pub forum: OpenReviewForum,
+    pub cached: bool,
+    pub cache_path: Option<String>,
+}
+
+#[derive(Debug, Deserialize, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct OpenReviewForum {
     pub url: String,
     pub fetched_at: String,
@@ -21,7 +52,7 @@ pub struct OpenReviewForum {
     pub notes: Vec<OpenReviewNote>,
 }
 
-#[derive(Debug, Serialize, specta::Type)]
+#[derive(Debug, Deserialize, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub enum OpenReviewKind {
     Review,
@@ -32,8 +63,8 @@ pub enum OpenReviewKind {
     Comment,
 }
 
-#[derive(Debug, Serialize, specta::Type)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Deserialize, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct OpenReviewNote {
     pub id: String,
     pub reply_to: Option<String>,
@@ -175,17 +206,20 @@ fn kind(note: &Value) -> Option<OpenReviewKind> {
     None
 }
 
+fn valid_note_id(id: &str, forum: &str) -> bool {
+    !id.is_empty()
+        && id != forum
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b))
+}
+
 fn review_note(note: &Value, forum: &str) -> Option<OpenReviewNote> {
     if note["forum"] != forum || !public(note, false) {
         return None;
     }
     let id = note["id"].as_str()?;
-    if id.is_empty()
-        || id == forum
-        || !id
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b))
-    {
+    if !valid_note_id(id, forum) {
         return None;
     }
     let kind = kind(note)?;
@@ -253,6 +287,13 @@ fn unavailable() -> AppError {
     AppError::domain("openreview_unavailable", "OpenReview forum unavailable")
 }
 
+fn not_public() -> AppError {
+    AppError::domain(
+        "openreview_not_public",
+        "OpenReview discussion no longer public",
+    )
+}
+
 fn parse(data: &Value, id: &str) -> Result<OpenReviewForum, AppError> {
     let paper = data["notes"]
         .as_array()
@@ -261,7 +302,7 @@ fn parse(data: &Value, id: &str) -> Result<OpenReviewForum, AppError> {
                 .iter()
                 .find(|n| n["id"] == id && n["forum"] == id && public(n, false))
         })
-        .ok_or_else(unavailable)?;
+        .ok_or_else(not_public)?;
     let replies = paper["details"]["replies"]
         .as_array()
         .ok_or_else(unavailable)?;
@@ -315,18 +356,23 @@ fn verification_required() -> AppError {
     )
 }
 
-fn access_denied(verified: bool) -> AppError {
-    if verified {
-        // The website accepted verification but the API still refused
-        // access. Reopening the same challenge won't help the reader.
-        AppError::domain("openreview_access_required", "OpenReview access denied")
-    } else {
-        verification_required()
-    }
+fn denied(response: &reqwest::Response) -> bool {
+    matches!(
+        response.status(),
+        StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN
+    )
 }
 
-pub async fn fetch(url: &str, verify: bool) -> Result<OpenReviewForum, AppError> {
+pub async fn fetch(
+    url: &str,
+    action: OpenReviewAction,
+    paper: Option<(PathBuf, String)>,
+) -> Result<OpenReviewResult, AppError> {
     let (id, _) = forum_url(url).ok_or_else(unavailable)?;
+    // Bind the destination before a network request or verification window can
+    // outlive the original paper. Neither operation holds a filesystem guard.
+    let cache = cache::PaperCache::capture(paper, &id).await;
+    let verify = action == OpenReviewAction::Verify;
     if verify {
         // Only the explicit Verify action can open a window. Never navigate
         // that window to a user-supplied host or an API response URL.
@@ -334,30 +380,88 @@ pub async fn fetch(url: &str, verify: bool) -> Result<OpenReviewForum, AppError>
             .await
             .ok_or_else(verification_required)?;
     }
+    cache::load(
+        cache,
+        action == OpenReviewAction::Open,
+        download(&id, verify),
+    )
+    .await
+}
+
+async fn public_notes(
+    request: reqwest::RequestBuilder,
+    endpoint: &str,
+    verified: bool,
+) -> Result<reqwest::Response, AppError> {
+    let saved = cookie_header_for(endpoint);
+    // An explicit verification has just refreshed the settings session. On
+    // normal reads prefer the browser, keeping a working settings fallback.
+    let browser = match BROWSER_VERIFICATION.get() {
+        Some(provider) if !verified => provider().await,
+        _ => None,
+    };
+    let tried_verification = verified || browser.is_some();
+    if let Some(cookie) = browser {
+        let fallback = saved.as_deref().is_some_and(|header| {
+            !header
+                .split(';')
+                .any(|pair| pair.trim().as_bytes() == cookie.as_bytes())
+        });
+        let response = request
+            .try_clone()
+            .ok_or_else(unavailable)?
+            .header(COOKIE, cookie)
+            .send()
+            .await
+            .map_err(|_| unavailable())?;
+        if !fallback || !denied(&response) {
+            return check_access(response, true);
+        }
+    }
+    let request = match saved {
+        Some(cookie) => request.header(COOKIE, cookie),
+        None => request,
+    };
+    let response = request.send().await.map_err(|_| unavailable())?;
+    check_access(response, tried_verification)
+}
+
+fn check_access(
+    response: reqwest::Response,
+    tried_verification: bool,
+) -> Result<reqwest::Response, AppError> {
+    if !denied(&response) {
+        Ok(response)
+    } else if tried_verification {
+        // Repeating the same website challenge won't grant API access.
+        Err(AppError::domain(
+            "openreview_access_required",
+            "OpenReview access denied",
+        ))
+    } else {
+        Err(verification_required())
+    }
+}
+
+async fn download(id: &str, verify: bool) -> Result<OpenReviewForum, AppError> {
     let endpoint = format!("{API_ORIGIN}/notes");
     let request = super::api_client()
         .map_err(|_| unavailable())?
         .get(&endpoint)
-        .query(&[("id", id.as_str()), ("details", "replies")])
+        .query(&[("id", id), ("details", "replies")])
         .header(reqwest::header::ACCEPT, "application/json");
     let response = match send_with_account(request.try_clone().ok_or_else(unavailable)?).await {
-        Some(r) if !matches!(r.status(), StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN) => r,
-        _ => {
-            let request = match cookie_header_for(&endpoint) {
-                Some(cookie) => request.header(reqwest::header::COOKIE, cookie),
-                None => request,
-            };
-            request.send().await.map_err(|_| unavailable())?
-        }
+        Some(r) if !denied(&r) => r,
+        _ => public_notes(request, &endpoint, verify).await?,
     };
     match response.status() {
-        StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => Err(access_denied(verify)),
+        StatusCode::NOT_FOUND | StatusCode::GONE => Err(not_public()),
         StatusCode::TOO_MANY_REQUESTS => Err(AppError::domain(
             "openreview_rate_limited",
             "OpenReview rate limit reached",
         )),
         status if status.is_success() => {
-            parse(&response.json().await.map_err(|_| unavailable())?, &id)
+            parse(&response.json().await.map_err(|_| unavailable())?, id)
         }
         _ => Err(unavailable()),
     }

@@ -39,6 +39,11 @@ pub struct ConnectorStatusEvent(pub crate::integration::connector::ConnectorStat
 #[tauri_specta(event_name = "word:changed")]
 pub struct WordChangedEvent(pub ());
 
+/// The browser has new verification available. No cookie or paper IDs cross IPC.
+#[derive(Clone, serde::Serialize, specta::Type, tauri_specta::Event)]
+#[tauri_specta(event_name = "openreview:verification")]
+pub struct OpenReviewVerificationEvent(pub ());
+
 #[derive(Clone, serde::Serialize, specta::Type, tauri_specta::Event)]
 #[tauri_specta(event_name = "connector:item-saved")]
 pub struct ConnectorItemSavedEvent(pub crate::integration::connector::ConnectorItemSaved);
@@ -178,6 +183,7 @@ macro_rules! desktop_events {
             crate::app::events_contract::ConnectorErrorEvent,
             crate::app::events_contract::CookieImportProgressEvent,
             crate::app::events_contract::CookieImportFinishedEvent,
+            crate::app::events_contract::OpenReviewVerificationEvent,
             crate::app::events_contract::McpStatusEvent,
             crate::app::events_contract::McpTunnelStatusEvent,
             crate::app::events_contract::SyncStateEvent,

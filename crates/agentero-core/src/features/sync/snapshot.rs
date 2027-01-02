@@ -207,7 +207,9 @@ pub fn scan_vault_with_progress(
     let files = vault_files(vault, "")
         .collect::<Result<Vec<_>, _>>()
         .map_err(|e| AppError::message(format!("scan vault: {e}")))?;
-    let roots = if scope.has_exclusions() {
+    let roots = if scope.has_exclusions()
+        || scope::has_review_cache(files.iter().map(|(rel, _)| rel.as_str()))
+    {
         scope::paper_roots(files.iter().map(|(rel, _)| rel.as_str()))
     } else {
         Default::default()
