@@ -67,6 +67,7 @@ async function render(active: boolean, path = "cool-papers") {
 	await act(async () => {
 		root.render(tab(active, path));
 	});
+	await act(async () => vi.dynamicImportSettled());
 }
 
 beforeEach(() => {

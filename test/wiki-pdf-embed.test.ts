@@ -21,7 +21,7 @@ vi.mock("@/lib/paper/media", () => ({
 	localFileToArrayBuffer: async () => new ArrayBuffer(8),
 	findLocalPdfPath: async (root: string) => `${root}/demo.pdf`,
 }));
-vi.mock("@/components/viewer", () => ({
+vi.mock("@/components/viewer/pdf/pdf-viewer", () => ({
 	PdfViewer: (props: PdfViewerProps) =>
 		createElement("div", {
 			"data-doc": props.docId,
