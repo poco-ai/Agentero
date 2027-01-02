@@ -21,9 +21,12 @@ pub use carsi::{
 };
 pub use detect::{detect_institution_proxy_kind, resolve_institution_proxy_kind};
 pub use kind::{
-    is_configured, load_institution_proxy_from_settings, set_institution_proxy,
-    InstitutionProxyKind,
+    is_configured, load_institution_proxy_from_settings, set_institution_proxy, status_summary,
+    InstitutionProxyKind, InstitutionProxyStatus,
 };
-pub use probe::{fetch_pdf, probe_institution_proxy, InstitutionProxyProbe, ProxyPdfOutcome};
+pub use probe::{
+    fetch_pdf, fetch_pdf_with_hints, probe_institution_proxy, InstitutionProxyProbe,
+    ProxyFailureKind, ProxyPdfOutcome,
+};
 pub use registry::{preset_login_url, presets, InstitutionProxyPreset};
 pub use session::{install_browser_pdf_fetcher, install_browser_pdf_probe};

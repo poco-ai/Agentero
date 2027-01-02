@@ -226,7 +226,7 @@ pub async fn paper_commit(
                 .pdf_url
                 .clone()
                 .or_else(|| super::sources::openreview::paper_pdf_url(&meta));
-            let assets = match super::download::download_to_target(
+            let assets = match super::download::download_to_target_with_hints(
                 target.clone(),
                 vault,
                 &path_rel,
@@ -234,6 +234,8 @@ pub async fn paper_commit(
                 arxiv_request.as_deref(),
                 pdf_url.as_deref(),
                 meta.doi.as_deref(),
+                meta.pmid.as_deref(),
+                meta.source_url.as_deref(),
                 cookies,
                 opts.cache,
                 AssetProgressContext {

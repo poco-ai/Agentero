@@ -35,6 +35,12 @@ pub(crate) async fn browser_pdf_fetch(url: &str) -> Option<Result<Vec<u8>, Strin
     Some((fetcher)(url.to_string()).await)
 }
 
+/// True when the desktop host has registered an offscreen WebView fetcher
+/// (false in the headless CLI process).
+pub(crate) fn has_browser_pdf_fetcher() -> bool {
+    BROWSER_PDF_FETCHER.lock().ok().is_some_and(|g| g.is_some())
+}
+
 /// Head-only probe: resolves once the publisher answers with a `%PDF` body.
 ///
 /// Verification does not need the whole file, so the host reads only the first
@@ -62,22 +68,25 @@ pub(crate) async fn fetch_bytes_checked_with_url(
     url: &str,
     cookie: &str,
 ) -> Result<(Vec<u8>, String), String> {
-    fetch_bytes_checked_with_url_seeded(url, cookie, &[]).await
+    fetch_bytes_checked_with_url_seeded_referer(url, cookie, &[], None).await
 }
 
-/// [`fetch_bytes_checked_with_url`] with optional cookie seeding.
+/// [`fetch_bytes_checked_with_url`] with optional cookie seeding and `Referer`.
 ///
 /// `seed_urls` puts the saved cookie into the client's jar for every origin.
-/// An empty slice keeps the old single-request header behaviour.
-pub(crate) async fn fetch_bytes_checked_with_url_seeded(
+/// Passing `referer` satisfies publishers (IEEE `ielx`, Nature, Wiley, Springer)
+/// that reject second-hop PDF downloads without the landing page's `Referer`.
+pub(crate) async fn fetch_bytes_checked_with_url_seeded_referer(
     url: &str,
     cookie: &str,
     seed_urls: &[&str],
+    referer: Option<&str>,
 ) -> Result<(Vec<u8>, String), String> {
     fetch_with_redirects(
         url,
         cookie,
         seed_urls,
+        referer,
         reqwest::redirect::Policy::limited(10),
     )
     .await
@@ -97,7 +106,7 @@ pub(super) async fn fetch_bytes_same_origin(
             attempt.stop()
         }
     });
-    fetch_with_redirects(url.as_str(), cookie, &[], redirects).await
+    fetch_with_redirects(url.as_str(), cookie, &[], None, redirects).await
 }
 
 /// Raw HTTP response for gateway probes, keeping non-2xx statuses and the
@@ -121,6 +130,7 @@ pub(super) async fn fetch_probe_response_seeded(
         url,
         cookie,
         seed_urls,
+        None,
         reqwest::redirect::Policy::limited(10),
         Duration::from_secs(20),
     )
@@ -131,10 +141,18 @@ async fn fetch_with_redirects(
     url: &str,
     cookie: &str,
     seed_urls: &[&str],
+    referer: Option<&str>,
     redirects: reqwest::redirect::Policy,
 ) -> Result<(Vec<u8>, String), String> {
-    let res = fetch_raw_with_redirects(url, cookie, seed_urls, redirects, Duration::from_secs(60))
-        .await?;
+    let res = fetch_raw_with_redirects(
+        url,
+        cookie,
+        seed_urls,
+        referer,
+        redirects,
+        Duration::from_secs(60),
+    )
+    .await?;
     if !(200..300).contains(&res.status) {
         return Err(format!("HTTP {}", res.status));
     }
@@ -145,6 +163,7 @@ async fn fetch_raw_with_redirects(
     url: &str,
     cookie: &str,
     seed_urls: &[&str],
+    referer: Option<&str>,
     redirects: reqwest::redirect::Policy,
     timeout: Duration,
 ) -> Result<ProbeHttpResponse, String> {
@@ -185,7 +204,15 @@ async fn fetch_raw_with_redirects(
         Some(jar)
     };
     let client = builder.build().map_err(|e| e.to_string())?;
-    let mut req = client.get(url);
+    let mut req = client.get(url).header(
+        reqwest::header::ACCEPT,
+        "application/pdf,text/html,application/xhtml+xml,*/*;q=0.8",
+    );
+    if let Some(ref_url) = referer.map(str::trim).filter(|s| !s.is_empty()) {
+        if let Ok(value) = reqwest::header::HeaderValue::from_str(ref_url) {
+            req = req.header(reqwest::header::REFERER, value);
+        }
+    }
     if jar.is_none() && !cookie.is_empty() {
         let value = reqwest::header::HeaderValue::from_str(cookie)
             .map_err(|e| format!("cookie contains characters invalid in a header ({e})"))?;

@@ -399,11 +399,32 @@ pub(super) async fn download_to_target(
     cache: Option<&CapsCache>,
     progress: AssetProgressContext<'_>,
 ) -> Result<AssetDownloadResult, AppError> {
+    download_to_target_with_hints(
+        target, vault, paper_path, id, arxiv_id, pdf_url, doi, None, None, cookies, cache, progress,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) async fn download_to_target_with_hints(
+    target: PaperTarget,
+    vault: &Path,
+    paper_path: &str,
+    id: &str,
+    arxiv_id: Option<&str>,
+    pdf_url: Option<&str>,
+    doi: Option<&str>,
+    pmid: Option<&str>,
+    source_url: Option<&str>,
+    cookies: Option<&str>,
+    cache: Option<&CapsCache>,
+    progress: AssetProgressContext<'_>,
+) -> Result<AssetDownloadResult, AppError> {
     tokio::time::timeout(
         PAPER_ASSET_TIMEOUT,
         ensure_paper_assets_impl(
-            target, vault, paper_path, id, arxiv_id, pdf_url, doi, cookies, cache, progress, true,
-            true, true,
+            target, vault, paper_path, id, arxiv_id, pdf_url, doi, pmid, source_url, cookies,
+            cache, progress, true, true, true,
         ),
     )
     .await
@@ -454,6 +475,8 @@ pub async fn ensure_browser_assets(
             arxiv_id,
             pdf_url,
             doi,
+            None,
+            None,
             cookies,
             None,
             AssetProgressContext {
@@ -514,6 +537,8 @@ async fn ensure_paper_assets_impl(
     arxiv_id: Option<&str>,
     pdf_url: Option<&str>,
     doi: Option<&str>,
+    pmid: Option<&str>,
+    source_url: Option<&str>,
     cookies: Option<&str>,
     cache: Option<&CapsCache>,
     progress: AssetProgressContext<'_>,
@@ -564,6 +589,8 @@ async fn ensure_paper_assets_impl(
             tex_arxiv_id,
             pdf_url,
             doi,
+            pmid,
+            source_url,
             cookies,
             (vault, paper_path),
             pdf_stream,
@@ -690,6 +717,8 @@ async fn fetch_pdf_assets(
     arxiv_id: Option<&str>,
     pdf_url: Option<&str>,
     doi: Option<&str>,
+    pmid: Option<&str>,
+    source_url: Option<&str>,
     cookies: Option<&str>,
     (vault, paper_path): (&Path, &str),
     progress: StreamProgress<'_, '_>,
@@ -697,6 +726,17 @@ async fn fetch_pdf_assets(
     let interactive = !pdf_url.is_some_and(openreview::is_openreview_url);
     let mut out = PdfAssetResult::default();
     let from_openreview = !interactive;
+    let doi = doi.map(str::trim).filter(|s| !s.is_empty());
+    let mut effective_pmid = pmid
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string);
+    let mut discovered_pmcid: Option<String> = None;
+    let mut landing_urls: Vec<String> = Vec::new();
+    if let Some(u) = source_url.map(str::trim).filter(|s| !s.is_empty()) {
+        landing_urls.push(u.to_string());
+    }
+
     let mut candidates =
         pdf_url_candidates(id, if from_openreview { None } else { arxiv_id }, pdf_url);
     let mut ok = try_download_candidates_with_cookies(
@@ -761,14 +801,139 @@ async fn fetch_pdf_assets(
             }
         }
     }
-    // DOI fallback: Crossref often lists a direct / open-access PDF link even
-    // when the Translator gave no pdf_url (or the publisher landing page failed).
+    // Stage 1 OA Waterfall: OpenAlex multi-location hints.
+    // OpenAlex indexes Unpaywall + 7,000+ repositories (`locations[]`), often
+    // revealing arXiv / Zenodo / ACL / CVF / institutional repository PDFs AND
+    // cross-IDs (PMID / PMCID / arXiv ID) + publisher landing URLs in one call (#1401).
+    if !ok && (doi.is_some() || effective_pmid.is_some()) {
+        if let Err(e) = super::check_task_not_cancelled(progress.task_id()) {
+            out.messages.push(format!("pdf cancelled: {e}"));
+            return out;
+        }
+        if let Some(hints) = openalex_asset_hints(doi, effective_pmid.as_deref()).await {
+            if effective_pmid.is_none() {
+                effective_pmid = hints.pmid;
+            }
+            if discovered_pmcid.is_none() {
+                discovered_pmcid = hints.pmcid;
+            }
+            for landing in hints.landing_urls {
+                if !landing_urls.contains(&landing) {
+                    landing_urls.push(landing);
+                }
+            }
+            let extra: Vec<String> = hints
+                .pdf_urls
+                .into_iter()
+                .filter(|u| !candidates.iter().any(|c| c == u))
+                .collect();
+            if !extra.is_empty() {
+                ok = try_download_candidates_with_cookies(
+                    target,
+                    id,
+                    &extra,
+                    &mut out,
+                    None,
+                    progress,
+                    interactive,
+                )
+                .await;
+                candidates.extend(extra);
+            }
+        }
+    }
+    // Stage 2 OA Waterfall: Unpaywall (`best_oa_location` + all `oa_locations[]`).
     if !ok {
         if let Err(e) = super::check_task_not_cancelled(progress.task_id()) {
             out.messages.push(format!("pdf cancelled: {e}"));
             return out;
         }
-        if let Some(doi) = doi.map(str::trim).filter(|s| !s.is_empty()) {
+        if let Some(doi) = doi {
+            let extra: Vec<String> = unpaywall_pdf_urls(doi)
+                .await
+                .into_iter()
+                .filter(|u| !candidates.iter().any(|c| c == u))
+                .collect();
+            if !extra.is_empty() {
+                ok = try_download_candidates_with_cookies(
+                    target,
+                    id,
+                    &extra,
+                    &mut out,
+                    if interactive { cookies } else { None },
+                    progress,
+                    interactive,
+                )
+                .await;
+                candidates.extend(extra);
+            }
+        }
+    }
+    // Stage 3 OA Waterfall: PMC Open-Access AWS Open Data S3 bucket.
+    // Bypasses PMC's JavaScript proof-of-work page using PMCID (from OpenAlex
+    // or candidate URLs), PMID, or DOI.
+    if !ok {
+        if let Err(e) = super::check_task_not_cancelled(progress.task_id()) {
+            out.messages.push(format!("pdf cancelled: {e}"));
+            return out;
+        }
+        if let Some(url) = pmc_oa_pdf_url(
+            doi,
+            effective_pmid.as_deref(),
+            discovered_pmcid.as_deref(),
+            &candidates,
+        )
+        .await
+        {
+            if !candidates.iter().any(|c| c == &url) {
+                ok = try_download_candidates_with_cookies(
+                    target,
+                    id,
+                    std::slice::from_ref(&url),
+                    &mut out,
+                    None,
+                    progress,
+                    interactive,
+                )
+                .await;
+                candidates.push(url);
+            }
+        }
+    }
+    // Stage 4 OA Waterfall: Semantic Scholar `openAccessPdf` + discovered arXiv ID
+    // (skipped immediately if S2 is inside a rate-limit cooldown).
+    if !ok && (doi.is_some() || arxiv_id.is_some()) {
+        if let Err(e) = super::check_task_not_cancelled(progress.task_id()) {
+            out.messages.push(format!("pdf cancelled: {e}"));
+            return out;
+        }
+        let extra: Vec<String> = s2_oa_pdf_urls(doi, arxiv_id)
+            .await
+            .into_iter()
+            .filter(|u| !candidates.iter().any(|c| c == u))
+            .collect();
+        if !extra.is_empty() {
+            ok = try_download_candidates_with_cookies(
+                target,
+                id,
+                &extra,
+                &mut out,
+                None,
+                progress,
+                interactive,
+            )
+            .await;
+            candidates.extend(extra);
+        }
+    }
+    // Stage 5: Crossref publisher links (often TDM/paywalled, so tried after
+    // dedicated OA repositories above).
+    if !ok {
+        if let Err(e) = super::check_task_not_cancelled(progress.task_id()) {
+            out.messages.push(format!("pdf cancelled: {e}"));
+            return out;
+        }
+        if let Some(doi) = doi {
             let extra: Vec<String> = crossref_pdf_urls(doi)
                 .await
                 .into_iter()
@@ -792,91 +957,16 @@ async fn fetch_pdf_assets(
             }
         }
     }
-    // Unpaywall fallback: open-access PDF for DOI papers (helps some ACM/IEEE
-    // and other paywalled papers that have an OA copy; no API key required).
+    // Stage 6: Institution database proxy (EZProxy / Wengine WebVPN / Subdomain
+    // WebVPN / CARSI) or on-campus direct IP with direct publisher URLs +
+    // OpenAlex landing URLs + 3-hop HTML/SPA PDF mining (#1401).
     if !ok {
         if let Err(e) = super::check_task_not_cancelled(progress.task_id()) {
             out.messages.push(format!("pdf cancelled: {e}"));
             return out;
         }
-        if let Some(doi) = doi.map(str::trim).filter(|s| !s.is_empty()) {
-            if let Some(url) = unpaywall_pdf_url(doi).await {
-                if !candidates.iter().any(|c| c == &url) {
-                    ok = try_download_candidates_with_cookies(
-                        target,
-                        id,
-                        std::slice::from_ref(&url),
-                        &mut out,
-                        if interactive { cookies } else { None },
-                        progress,
-                        interactive,
-                    )
-                    .await;
-                    candidates.push(url);
-                }
-            }
-        }
-    }
-    // PMC open-access fallback: PMC article pages answer scripted clients with
-    // a proof-of-work page, so fetch the same PDF from NCBI's public bucket.
-    // The bucket is a third party, so the page cookies stay behind.
-    if !ok {
-        if let Err(e) = super::check_task_not_cancelled(progress.task_id()) {
-            out.messages.push(format!("pdf cancelled: {e}"));
-            return out;
-        }
-        if let Some(url) = pmc_oa_pdf_url(doi, &candidates).await {
-            if !candidates.iter().any(|c| c == &url) {
-                ok = try_download_candidates_with_cookies(
-                    target,
-                    id,
-                    std::slice::from_ref(&url),
-                    &mut out,
-                    None,
-                    progress,
-                    interactive,
-                )
-                .await;
-                candidates.push(url);
-            }
-        }
-    }
-    // OpenAlex open-access fallback: the work record's best_oa_location often
-    // names a repository copy (Zenodo, institutional archives) that Unpaywall
-    // does not list (#1401).
-    if !ok {
-        if let Err(e) = super::check_task_not_cancelled(progress.task_id()) {
-            out.messages.push(format!("pdf cancelled: {e}"));
-            return out;
-        }
-        if let Some(doi) = doi.map(str::trim).filter(|s| !s.is_empty()) {
-            if let Some(url) = openalex_oa_pdf_url(doi).await {
-                if !candidates.iter().any(|c| c == &url) {
-                    ok = try_download_candidates_with_cookies(
-                        target,
-                        id,
-                        std::slice::from_ref(&url),
-                        &mut out,
-                        None,
-                        progress,
-                        interactive,
-                    )
-                    .await;
-                    candidates.push(url);
-                }
-            }
-        }
-    }
-    // Institution proxy fallback (EZProxy/WebVPN): try the known PDF URL and
-    // the DOI through the user's proxy prefix and session cookie.
-    if !ok {
-        if let Err(e) = super::check_task_not_cancelled(progress.task_id()) {
-            out.messages.push(format!("pdf cancelled: {e}"));
-            return out;
-        }
-        let doi = doi.map(str::trim).filter(|s| !s.is_empty());
         let outcome =
-            institution_proxy::fetch_pdf(doi, candidates.first().map(String::as_str)).await;
+            institution_proxy::fetch_pdf_with_hints(doi, &candidates, &landing_urls).await;
         out.messages.extend(outcome.messages);
         if let Some(bytes) = outcome.bytes {
             let saved = target
@@ -900,14 +990,14 @@ async fn fetch_pdf_assets(
     if !ok && candidates.is_empty() {
         out.messages.push("pdf: no url".into());
     }
-    // Tell a campus-access user why the paywall won: the headless CLI can only
-    // reuse a proxy the desktop app set up, so an unconfigured proxy is the
-    // most likely fix (#1401).
+    // Tell a campus-access user why the paywall won: the headless CLI can reuse
+    // the desktop app's saved gateway or `AGENTERO_INSTITUTION_PROXY_*` env vars (#1401).
     if !ok && !institution_proxy::is_configured() {
         out.messages.push(
             "pdf: no open-access copy found and no institution proxy is configured; set one up in \
-             the desktop app (Settings -> General -> Institution Proxy) and retry for paywalled \
-             downloads"
+             the desktop app (Settings -> General -> Institution Proxy) or via \
+             AGENTERO_INSTITUTION_PROXY_PREFIX / AGENTERO_INSTITUTION_PROXY_COOKIE and retry for \
+             paywalled downloads"
                 .into(),
         );
     }
@@ -1109,36 +1199,44 @@ fn clean_pdf_url(raw: &str) -> String {
         .to_string()
 }
 
-/// Query Unpaywall for a DOI's best open-access PDF location.
-async fn unpaywall_pdf_url(doi: &str) -> Option<String> {
+/// Query Unpaywall for all open-access PDF locations (`best_oa_location` plus
+/// every repository/publisher entry in `oa_locations[]`).
+async fn unpaywall_pdf_urls(doi: &str) -> Vec<String> {
     use crate::features::scholar_api::sources::unpaywall::UnpaywallApi;
-    use crate::features::scholar_api::traits::PdfUrlSource;
-    use crate::features::scholar_api::ApiQuery;
 
     let source = UnpaywallApi::new("agentero@users.noreply.github.com");
-    source
-        .pdf_url(&ApiQuery::Doi(doi.trim().to_string()))
-        .await
-        .ok()
-        .flatten()
+    source.pdf_urls(doi.trim()).await.unwrap_or_default()
 }
 
-/// Resolve a PMC open-access PDF from a PMC link among the tried candidates
-/// (PubMed metadata and Unpaywall both hand out PMC article links), else from
-/// the DOI.
-async fn pmc_oa_pdf_url(doi: Option<&str>, candidates: &[String]) -> Option<String> {
+/// Resolve a PMC open-access PDF from a known PMCID, a PMC link among tried
+/// candidates, a PMID, or a DOI via NCBI's public AWS Open Data bucket.
+async fn pmc_oa_pdf_url(
+    doi: Option<&str>,
+    pmid: Option<&str>,
+    pmcid: Option<&str>,
+    candidates: &[String],
+) -> Option<String> {
     use crate::features::scholar_api::sources::pmc::PmcOaApi;
     use crate::features::scholar_api::traits::PdfUrlSource;
     use crate::features::scholar_api::ApiQuery;
 
-    let doi = doi
+    let pmcid_query = pmcid
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| ApiQuery::Url(s.to_string()));
+    let pmid_query = pmid
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| ApiQuery::Pmid(s.to_string()));
+    let doi_query = doi
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(|s| ApiQuery::Doi(s.to_string()));
-    let queries = candidates
-        .iter()
-        .map(|u| ApiQuery::Url(u.clone()))
-        .chain(doi);
+    let queries = pmcid_query
+        .into_iter()
+        .chain(candidates.iter().map(|u| ApiQuery::Url(u.clone())))
+        .chain(pmid_query)
+        .chain(doi_query);
     for query in queries {
         if let Ok(Some(url)) = PmcOaApi.pdf_url(&query).await {
             return Some(url);
@@ -1147,19 +1245,36 @@ async fn pmc_oa_pdf_url(doi: Option<&str>, candidates: &[String]) -> Option<Stri
     None
 }
 
-/// Resolve a DOI's best open-access PDF location from OpenAlex
-/// (`best_oa_location.pdf_url`, with `open_access.oa_url` as the fallback).
-async fn openalex_oa_pdf_url(doi: &str) -> Option<String> {
+/// Resolve all open-access PDF locations, publisher landing URLs, and
+/// cross-identifiers (`arxiv_id`, `pmid`, `pmcid`) from OpenAlex.
+async fn openalex_asset_hints(
+    doi: Option<&str>,
+    pmid: Option<&str>,
+) -> Option<crate::features::scholar_api::sources::openalex::OpenAlexAssetHints> {
     use crate::features::scholar_api::sources::openalex::OpenAlexApi;
-    use crate::features::scholar_api::traits::AcademicApi;
-    use crate::features::scholar_api::ApiQuery;
 
-    OpenAlexApi
-        .fetch(&ApiQuery::Doi(doi.to_string()))
-        .await
-        .ok()?
-        .into_iter()
-        .find_map(|paper| paper.urls.pdf)
+    OpenAlexApi.fetch_oa_asset_hints(doi, pmid).await.ok()
+}
+
+/// Resolve open-access PDF URLs from Semantic Scholar (`openAccessPdf` plus any
+/// newly discovered arXiv ID). Skips immediately when S2 is cooled down.
+async fn s2_oa_pdf_urls(doi: Option<&str>, arxiv_id: Option<&str>) -> Vec<String> {
+    use crate::features::scholar_api::sources::semantic_scholar::SemanticScholarApi;
+
+    let Ok(Some(paper)) = SemanticScholarApi.fetch_oa_hints(doi, arxiv_id).await else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    if let Some(pdf) = paper.urls.pdf.filter(|s| !s.trim().is_empty()) {
+        out.push(pdf);
+    }
+    if let Some(aid) = paper.identifiers.arxiv_id.filter(|s| !s.trim().is_empty()) {
+        let arxiv_pdf = format!("https://arxiv.org/pdf/{aid}");
+        if !out.contains(&arxiv_pdf) {
+            out.push(arxiv_pdf);
+        }
+    }
+    out
 }
 
 /// Stop on the first available PDF, including one published concurrently.
@@ -1206,8 +1321,8 @@ async fn try_download_candidates_with_cookies(
 /// Prefers links whose content-type is application/pdf; falls back to any link URL.
 async fn crossref_pdf_urls(doi: &str) -> Vec<String> {
     let api = format!(
-        "https://api.crossref.org/works/{}",
-        doi.trim().replace(' ', "%20")
+        "https://api.crossref.org/works/{}?mailto=agentero@users.noreply.github.com",
+        urlencoding::encode(doi.trim())
     );
     let Ok(client) = http::client_with(Duration::from_secs(20), 10, http::BROWSER_USER_AGENT)
     else {
@@ -1907,7 +2022,7 @@ pub async fn download_paper_assets_with_progress(
     // a tokio worker.
     let vault_arg = args.vault_path.clone();
     let path_arg = args.path.clone();
-    let (vault, target, path_rel, id, arxiv_id, pdf_url, doi, rebuilt_row) =
+    let (vault, target, path_rel, id, arxiv_id, pdf_url, doi, pmid, source_url, rebuilt_row) =
         tokio::task::spawn_blocking(move || {
             let vault = crate::fs::resolve_vault(&vault_arg)?;
             let (paper_dir, path_rel) = crate::fs::resolve_paper_dir(&vault, &path_arg)?;
@@ -1920,7 +2035,15 @@ pub async fn download_paper_assets_with_progress(
                     .pdf_url
                     .clone()
                     .or_else(|| super::sources::openreview::paper_pdf_url(&row));
-                (row.id, request, pdf_url, row.doi, None)
+                (
+                    row.id,
+                    request,
+                    pdf_url,
+                    row.doi,
+                    row.pmid,
+                    row.source_url,
+                    None,
+                )
             } else if let Ok(Some(row)) = papers::ensure_row_for_path(&vault, &path_rel) {
                 // Orphaned folder (import failed after shell + folder were written but
                 // before the catalog row landed): rebuild the row so the Library sees it.
@@ -1928,7 +2051,15 @@ pub async fn download_paper_assets_with_progress(
                     .pdf_url
                     .clone()
                     .or_else(|| super::sources::openreview::paper_pdf_url(&row));
-                (row.id.clone(), row.arxiv_id, pdf_url, row.doi, Some(row.id))
+                (
+                    row.id.clone(),
+                    row.arxiv_id,
+                    pdf_url,
+                    row.doi,
+                    row.pmid,
+                    row.source_url,
+                    Some(row.id),
+                )
             } else {
                 // Fallback: folder name as id; treat as arXiv if it looks like one
                 let name = paper_dir
@@ -1940,9 +2071,9 @@ pub async fn download_paper_assets_with_progress(
                 let pdf = arxiv
                     .as_ref()
                     .map(|a| format!("https://arxiv.org/pdf/{}", a));
-                (name, arxiv, pdf, None, None)
+                (name, arxiv, pdf, None, None, None, None)
             };
-            let (id, arxiv_id, pdf_url, doi, rebuilt_row) = resolved;
+            let (id, arxiv_id, pdf_url, doi, pmid, source_url, rebuilt_row) = resolved;
             drop(_commit);
             Ok::<_, AppError>((
                 vault,
@@ -1952,6 +2083,8 @@ pub async fn download_paper_assets_with_progress(
                 arxiv_id,
                 pdf_url,
                 doi,
+                pmid,
+                source_url,
                 rebuilt_row,
             ))
         })
@@ -1962,7 +2095,7 @@ pub async fn download_paper_assets_with_progress(
         crate::features::lifecycle::emit_paper_imported(app, &vault, &row_id, &path_rel);
     }
 
-    let mut result = download_to_target(
+    let mut result = download_to_target_with_hints(
         target,
         &vault,
         &path_rel,
@@ -1970,6 +2103,8 @@ pub async fn download_paper_assets_with_progress(
         arxiv_id.as_deref(),
         pdf_url.as_deref(),
         doi.as_deref(),
+        pmid.as_deref(),
+        source_url.as_deref(),
         None,
         cache,
         AssetProgressContext {
@@ -2071,6 +2206,8 @@ pub async fn fetch_selected_assets(
             source::arxiv_request(paper).as_deref(),
             paper.pdf_url.as_deref(),
             paper.doi.as_deref(),
+            paper.pmid.as_deref(),
+            paper.source_url.as_deref(),
             None,
             None,
             AssetProgressContext {

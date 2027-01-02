@@ -12,9 +12,28 @@ use super::registry::{campus_probe, CampusProbe};
 use super::rewrite::{ezproxy_rewrite, is_subdomain_mapped, subdomain_rewrite, wengine_rewrite};
 use super::session::{
     browser_pdf_fetch, browser_pdf_probe, fetch_bytes_checked_with_url,
-    fetch_bytes_checked_with_url_seeded, fetch_bytes_same_origin, fetch_probe_response_seeded,
-    ProbeHttpResponse,
+    fetch_bytes_checked_with_url_seeded_referer, fetch_bytes_same_origin,
+    fetch_probe_response_seeded, has_browser_pdf_fetcher, ProbeHttpResponse,
 };
+use std::collections::HashSet;
+
+/// Structured diagnosis when institutional/publisher PDF download did not succeed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProxyFailureKind {
+    /// Gateway or SSO redirected to a login page or served a sign-in form.
+    LoginExpired,
+    /// CARSI publisher blocked bare HTTP (Cloudflare / TLS check) in a headless
+    /// process without an offscreen Chromium WebView.
+    CarsiBrowserRequired,
+    /// Reached the publisher via the gateway, but no accessible PDF was served
+    /// (institution likely does not subscribe to this journal/article).
+    PaywalledOrUnsubscribed,
+    /// Auto-detection could not classify the configured gateway prefix.
+    GatewayDetectionFailed,
+    /// No institution proxy was configured and direct campus access did not
+    /// return a PDF.
+    NotConfigured,
+}
 
 /// Result of the paywalled-PDF fallback. The caller owns file persistence.
 #[derive(Debug, Default)]
@@ -23,33 +42,84 @@ pub struct ProxyPdfOutcome {
     /// Rewritten URL that produced the bytes.
     pub source: Option<String>,
     pub messages: Vec<String>,
+    pub failure_kind: Option<ProxyFailureKind>,
 }
 
 /// Try to fetch a paywalled PDF through the configured gateway (or a direct
 /// connection when none is configured). Uses the user's own institution
 /// subscription and session cookie.
 pub async fn fetch_pdf(doi: Option<&str>, pdf_url: Option<&str>) -> ProxyPdfOutcome {
+    let pdf_urls: Vec<String> = pdf_url
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .into_iter()
+        .collect();
+    fetch_pdf_with_hints(doi, &pdf_urls, &[]).await
+}
+
+/// Richer institutional PDF fetch accepting multiple known PDF candidates and
+/// publisher landing URLs (e.g. discovered from OpenAlex / Crossref / catalog
+/// metadata).
+///
+/// Trying direct publisher PDFs and publisher landing pages ahead of `doi.org`
+/// avoids cross-domain redirect issues on WebVPN / EZProxy / CARSI gateways,
+/// and 3-hop HTML mining handles multi-step publisher readers such as IEEE
+/// Xplore (`document -> stamp.jsp -> PDF iframe`) and ScienceDirect (`pii -> pdfft`).
+pub async fn fetch_pdf_with_hints(
+    doi: Option<&str>,
+    pdf_urls: &[String],
+    landing_urls: &[String],
+) -> ProxyPdfOutcome {
     let mut out = ProxyPdfOutcome::default();
     let mut conf = institution_proxy().unwrap_or_else(InstitutionProxyConf::direct);
-    let mut targets = Vec::new();
-    if conf.kind != InstitutionProxyKind::Direct {
-        targets.extend(pdf_url.map(str::to_owned));
-    }
-    if conf.kind == InstitutionProxyKind::Carsi {
-        // Publisher-host PDFs come first: a `doi.org` hop would drop the
-        // per-host CARSI cookie on the cross-origin redirect.
-        if let Some(doi) = doi {
-            targets.extend(publisher_direct_pdf_targets(doi));
+    let doi = doi.map(str::trim).filter(|s| !s.is_empty());
+
+    let mut initial_targets: Vec<String> = Vec::new();
+    let mut push_target = |url: String| {
+        let trimmed = url.trim();
+        if !trimmed.is_empty() && !initial_targets.iter().any(|u| u == trimmed) {
+            initial_targets.push(trimmed.to_string());
+        }
+    };
+
+    // 1. Direct publisher PDF targets derived from the DOI hit the publisher
+    //    host on the first hop without crossing `doi.org` (crucial for CARSI
+    //    cookie jars AND avoids `doi.org` redirect issues on Wengine/EZProxy).
+    if let Some(d) = doi {
+        for url in publisher_direct_pdf_targets(d) {
+            push_target(url);
         }
     }
-    targets.extend(doi.map(|doi| format!("https://doi.org/{doi}")));
-    if targets.is_empty() {
+    // 2. Known PDF candidate URLs (skipped in Direct mode because the open
+    //    download cascade already tried them directly).
+    if conf.kind != InstitutionProxyKind::Direct {
+        for url in pdf_urls {
+            push_target(url.clone());
+        }
+    }
+    // 3. Known publisher landing URLs (from OpenAlex / metadata) let gateways
+    //    land straight on the publisher article page without a `doi.org` hop.
+    for url in landing_urls {
+        push_target(url.clone());
+    }
+    // 4. `doi.org` resolution fallback.
+    if let Some(d) = doi {
+        push_target(format!("https://doi.org/{d}"));
+    }
+
+    if initial_targets.is_empty() {
+        if conf.kind == InstitutionProxyKind::Direct {
+            out.failure_kind = Some(ProxyFailureKind::NotConfigured);
+        }
         return out;
     }
+
     if conf.kind == InstitutionProxyKind::Auto {
         let Some(kind) =
             resolve_institution_proxy_kind(conf.kind, &conf.prefix, &conf.cookie).await
         else {
+            out.failure_kind = Some(ProxyFailureKind::GatewayDetectionFailed);
             out.messages
                 .push("institution proxy: could not detect the gateway type".into());
             return out;
@@ -71,9 +141,16 @@ pub async fn fetch_pdf(doi: Option<&str>, pdf_url: Option<&str>) -> ProxyPdfOutc
         .ok()
         .map(|url| url.origin());
 
-    for _hop in 0..2 {
-        let mut next_targets: Vec<String> = Vec::new();
-        for target in &targets {
+    let mut targets: Vec<(String, Option<String>)> =
+        initial_targets.into_iter().map(|u| (u, None)).collect();
+    let mut visited: HashSet<String> = HashSet::new();
+    let mut saw_login_wall = false;
+    let mut saw_bot_wall_403 = false;
+    let mut saw_publisher_html = false;
+
+    for _hop in 0..3 {
+        let mut next_targets: Vec<(String, Option<String>)> = Vec::new();
+        for (target, referer) in &targets {
             let (rewritten, req_cookie) = match conf.kind {
                 InstitutionProxyKind::Direct => (target.clone(), conf.cookie.clone()),
                 InstitutionProxyKind::Carsi => {
@@ -90,7 +167,15 @@ pub async fn fetch_pdf(doi: Option<&str>, pdf_url: Option<&str>) -> ProxyPdfOutc
                 }
                 InstitutionProxyKind::Auto => unreachable!("Auto is resolved above"),
                 InstitutionProxyKind::EzProxy => {
-                    (ezproxy_rewrite(&conf.prefix, target), conf.cookie.clone())
+                    if gateway_origin.is_some()
+                        && reqwest::Url::parse(target)
+                            .is_ok_and(|url| Some(url.origin()) == gateway_origin)
+                        || (!proxy_origin.is_empty() && is_subdomain_mapped(target, &proxy_origin))
+                    {
+                        (target.clone(), conf.cookie.clone())
+                    } else {
+                        (ezproxy_rewrite(&conf.prefix, target), conf.cookie.clone())
+                    }
                 }
                 InstitutionProxyKind::Wengine => {
                     if reqwest::Url::parse(target)
@@ -117,6 +202,9 @@ pub async fn fetch_pdf(doi: Option<&str>, pdf_url: Option<&str>) -> ProxyPdfOutc
                     }
                 }
             };
+            if !visited.insert(rewritten.clone()) {
+                continue;
+            }
             // A doi.org redirect drops a manually attached Cookie header, so
             // CARSI seeds the publisher origins' cookies into the client jar.
             let carsi_seeds: Vec<&str> = if conf.kind == InstitutionProxyKind::Carsi {
@@ -128,16 +216,29 @@ pub async fn fetch_pdf(doi: Option<&str>, pdf_url: Option<&str>) -> ProxyPdfOutc
                 Vec::new()
             };
             let fetch = if conf.kind == InstitutionProxyKind::Subdomain {
-                fetch_bytes_checked_with_url_seeded(
+                fetch_bytes_checked_with_url_seeded_referer(
                     &rewritten,
                     &req_cookie,
                     &[proxy_origin.as_str(), rewritten.as_str()],
+                    referer.as_deref(),
                 )
                 .await
             } else if !carsi_seeds.is_empty() {
-                fetch_bytes_checked_with_url_seeded(&rewritten, &req_cookie, &carsi_seeds).await
+                fetch_bytes_checked_with_url_seeded_referer(
+                    &rewritten,
+                    &req_cookie,
+                    &carsi_seeds,
+                    referer.as_deref(),
+                )
+                .await
             } else {
-                fetch_bytes_checked_with_url(&rewritten, &req_cookie).await
+                fetch_bytes_checked_with_url_seeded_referer(
+                    &rewritten,
+                    &req_cookie,
+                    &[],
+                    referer.as_deref(),
+                )
+                .await
             };
             match fetch {
                 Ok((bytes, final_url)) => {
@@ -146,61 +247,38 @@ pub async fn fetch_pdf(doi: Option<&str>, pdf_url: Option<&str>) -> ProxyPdfOutc
                         out.source = Some(rewritten);
                         return out;
                     }
+                    if conf.kind != InstitutionProxyKind::Direct
+                        && (is_login_url(&final_url) || looks_like_gateway_login_html(&bytes))
+                    {
+                        saw_login_wall = true;
+                        out.messages.push(format!(
+                            "institution proxy redirected to login ({final_url})"
+                        ));
+                        continue;
+                    }
+                    saw_publisher_html = true;
                     if let Ok(html) = String::from_utf8(bytes) {
-                        // Resolve relative PDF links against the landed page:
-                        // for wengine that is /https/{enc-host}/..., not the
-                        // bare gateway origin.
-                        let link_base = match conf.kind {
-                            InstitutionProxyKind::Direct | InstitutionProxyKind::Carsi => final_url
-                                .split("://")
-                                .take(2)
-                                .last()
-                                .and_then(|rest| rest.split('/').next())
-                                .map(|host| {
-                                    format!(
-                                        "://{}",
-                                        if final_url.starts_with("http://") {
-                                            format!("http://{host}")
-                                        } else {
-                                            format!("https://{host}")
-                                        }
-                                    )
-                                })
-                                .map(|full| {
-                                    full.replacen("://https", "https", 1)
-                                        .replacen("://http", "http", 1)
-                                })
-                                .unwrap_or_else(|| proxy_origin.clone()),
-                            InstitutionProxyKind::Wengine | InstitutionProxyKind::Subdomain => {
-                                // Path-preserving gateways: relative links
-                                // resolve against the landed page directory
-                                // (wengine keeps the `/https/{enc-host}/`
-                                // prefix, subdomain keeps the mapped host).
-                                let mut base = final_url.clone();
-                                while base.ends_with('/') {
-                                    base.pop();
-                                }
-                                match base.rfind('/') {
-                                    Some(i) => base[..i].to_string(),
-                                    None => proxy_origin.clone(),
-                                }
-                            }
-                            InstitutionProxyKind::EzProxy => proxy_origin.clone(),
-                            InstitutionProxyKind::Auto => {
-                                unreachable!("Auto is resolved before link resolution")
-                            }
-                        };
-                        let mined = pdf_links_from_html(&html, &link_base, &proxy_origin);
+                        let mined =
+                            pdf_links_from_html(&html, &final_url, &proxy_origin, &proxy_origin);
                         for link in mined {
-                            if !next_targets.contains(&link) {
-                                next_targets.push(link);
+                            if !visited.contains(&link)
+                                && !next_targets.iter().any(|(u, _)| u == &link)
+                            {
+                                next_targets.push((link, Some(final_url.clone())));
                             }
                         }
                     }
                 }
-                Err(e) => out.messages.push(format!(
-                    "institution proxy candidate failed ({rewritten}): {e}"
-                )),
+                Err(e) => {
+                    if e.contains("HTTP 401") {
+                        saw_login_wall = true;
+                    } else if e.contains("HTTP 403") || e.contains("HTTP 502") {
+                        saw_bot_wall_403 = true;
+                    }
+                    out.messages.push(format!(
+                        "institution proxy candidate failed ({rewritten}): {e}"
+                    ));
+                }
             }
         }
         if next_targets.is_empty() {
@@ -212,12 +290,19 @@ pub async fn fetch_pdf(doi: Option<&str>, pdf_url: Option<&str>) -> ProxyPdfOutc
         // The publisher may only serve the PDF to the Chromium session that
         // holds the SAML cookie; retry the same targets inside the WebView.
         let mut browser_targets: Vec<String> = Vec::new();
-        if let Some(doi) = doi {
-            browser_targets.extend(publisher_direct_pdf_targets(doi));
-            browser_targets.push(format!("https://doi.org/{doi}"));
+        if let Some(d) = doi {
+            browser_targets.extend(publisher_direct_pdf_targets(d));
+            browser_targets.push(format!("https://doi.org/{d}"));
         }
-        if let Some(url) = pdf_url {
-            browser_targets.push(url.to_string());
+        for url in landing_urls {
+            if !browser_targets.contains(url) {
+                browser_targets.push(url.clone());
+            }
+        }
+        for url in pdf_urls {
+            if !browser_targets.contains(url) {
+                browser_targets.push(url.clone());
+            }
         }
         for target in browser_targets {
             if let Some(Ok(bytes)) = browser_pdf_fetch(&target).await {
@@ -229,49 +314,139 @@ pub async fn fetch_pdf(doi: Option<&str>, pdf_url: Option<&str>) -> ProxyPdfOutc
             }
         }
     }
-    out.messages
-        .push("institution proxy did not yield a PDF (cookie expired or not subscribed?)".into());
+
+    let failure_kind = if conf.kind == InstitutionProxyKind::Direct {
+        ProxyFailureKind::NotConfigured
+    } else if saw_login_wall {
+        ProxyFailureKind::LoginExpired
+    } else if conf.kind == InstitutionProxyKind::Carsi
+        && saw_bot_wall_403
+        && !has_browser_pdf_fetcher()
+    {
+        ProxyFailureKind::CarsiBrowserRequired
+    } else {
+        ProxyFailureKind::PaywalledOrUnsubscribed
+    };
+    out.failure_kind = Some(failure_kind);
+
+    let summary = match failure_kind {
+        ProxyFailureKind::LoginExpired => {
+            "institution proxy session expired (redirected to login); re-sign in via Settings -> General -> Institution Proxy (or refresh AGENTERO_INSTITUTION_PROXY_COOKIE)"
+        }
+        ProxyFailureKind::CarsiBrowserRequired => {
+            "CARSI publisher blocked headless HTTP (Cloudflare/TLS verification); retry download from Agentero Desktop or configure a WebVPN/EZProxy gateway"
+        }
+        ProxyFailureKind::PaywalledOrUnsubscribed if saw_publisher_html => {
+            "reached publisher via institution proxy, but no full-text PDF was served (journal may not be subscribed or requires browser verification)"
+        }
+        ProxyFailureKind::PaywalledOrUnsubscribed => {
+            "institution proxy did not yield a PDF (cookie expired or not subscribed?)"
+        }
+        ProxyFailureKind::GatewayDetectionFailed => {
+            "institution proxy: could not detect the gateway type"
+        }
+        ProxyFailureKind::NotConfigured => {
+            "direct publisher fetch did not yield a PDF"
+        }
+    };
+    out.messages.push(summary.into());
     out
 }
 
-/// Extract candidate PDF links from a proxied landing page. The publisher's
-/// declared `citation_pdf_url` goes first, and supplementary material is
-/// skipped so a supplement is never saved as the paper. Absolute links are
-/// returned as-is; publisher-relative paths are resolved against the proxy
-/// origin so the caller can rewrite them again.
-fn pdf_links_from_html(html: &str, proxy_origin: &str, gateway_origin: &str) -> Vec<String> {
-    let mut raw = citation_pdf_urls(html);
-    for attr in ["href=\"", "src=\""] {
+/// Extract candidate PDF links from a proxied or direct publisher landing page.
+///
+/// Priority order:
+/// 1. Highwire / Google Scholar `<meta name="citation_pdf_url" …>` tags
+/// 2. IEEE Xplore SPA metadata (`"pdfPath"`, `"pdfUrl"`, `"arnumber"` -> `stamp.jsp`)
+///    and Elsevier/ScienceDirect PII -> `/pdfft` URLs
+/// 3. `href`, `src`, and `data-pdf-url` attributes (both single and double quoted)
+///    pointing to PDF files, PDF iframes, or publisher reader endpoints
+///
+/// Supplementary material is skipped so a supplement is never saved as the
+/// paper. Relative links are resolved via `reqwest::Url::join` against
+/// `final_url` (with gateway-absolute `/https/` / `/http/` wengine paths
+/// anchored on `gateway_origin`).
+fn pdf_links_from_html(
+    html: &str,
+    final_url: &str,
+    proxy_origin: &str,
+    gateway_origin: &str,
+) -> Vec<String> {
+    let mut raw: Vec<String> = citation_pdf_urls(html)
+        .into_iter()
+        .map(str::to_string)
+        .collect();
+    raw.extend(ieee_xplore_pdf_urls(html, final_url));
+    raw.extend(sciencedirect_pdf_urls(html, final_url));
+
+    for attr in [
+        "href=\"",
+        "href='",
+        "src=\"",
+        "src='",
+        "data-pdf-url=\"",
+        "data-pdf-url='",
+    ] {
+        let quote = attr.as_bytes()[attr.len() - 1] as char;
         let mut rest = html;
         while let Some(idx) = rest.find(attr) {
             let after = &rest[idx + attr.len()..];
-            let Some(end) = after.find('"') else { break };
-            let link = &after[..end];
-            rest = &after[end..];
+            let Some(end) = after.find(quote) else { break };
+            let link = after[..end].trim();
+            rest = &after[end + 1..];
             let lower = link.to_ascii_lowercase();
             let looks_like_pdf = lower.ends_with(".pdf")
+                || lower.contains(".pdf?")
                 || lower.contains("pdfdirect")
                 || lower.contains("getfulltxt")
                 || lower.contains("/pdf/")
-                || lower.contains("articlepdf");
-            if looks_like_pdf && !link.is_empty() {
-                raw.push(link);
+                || lower.contains("articlepdf")
+                || lower.contains("/pdfft")
+                || lower.contains("/stamp/stamp.jsp")
+                || lower.contains("/ielx");
+            if looks_like_pdf && !link.is_empty() && !lower.starts_with("javascript:") {
+                raw.push(link.replace("&amp;", "&"));
             }
         }
     }
+
+    let base_url = reqwest::Url::parse(final_url)
+        .ok()
+        .or_else(|| reqwest::Url::parse(proxy_origin).ok());
+
     let mut out: Vec<String> = Vec::new();
     for link in raw {
-        if is_supplementary(link) {
+        if is_supplementary(&link) {
             continue;
         }
-        let resolved = if link.starts_with("http") {
-            link.to_string()
-        } else if link.starts_with("/https/") || link.starts_with("/http/") {
+        let resolved = if link.starts_with("http://") || link.starts_with("https://") {
+            link
+        } else if (link.starts_with("/https/") || link.starts_with("/http/"))
+            && !gateway_origin.is_empty()
+        {
             // Gateway-absolute wengine path — resolve against the gateway
             // origin, never against the current page's directory.
-            format!("{gateway_origin}{link}")
-        } else if link.starts_with('/') {
-            format!("{proxy_origin}{link}")
+            format!("{}{link}", gateway_origin.trim_end_matches('/'))
+        } else if let Some(ref base) = base_url {
+            // Preserve wengine `/https/<enc-host>` root prefix when a
+            // publisher emits a root-relative path like `/stamp/stamp.jsp`.
+            if link.starts_with('/') {
+                if let Some(wengine_prefix) = wengine_host_prefix(final_url) {
+                    format!("{wengine_prefix}{link}")
+                } else {
+                    match base.join(&link) {
+                        Ok(joined) => joined.to_string(),
+                        Err(_) => continue,
+                    }
+                }
+            } else {
+                match base.join(&link) {
+                    Ok(joined) => joined.to_string(),
+                    Err(_) => continue,
+                }
+            }
+        } else if link.starts_with('/') && !proxy_origin.is_empty() {
+            format!("{}{link}", proxy_origin.trim_end_matches('/'))
         } else {
             continue;
         };
@@ -287,31 +462,119 @@ fn pdf_links_from_html(html: &str, proxy_origin: &str, gateway_origin: &str) -> 
             }
         }
     }
-    out.truncate(5);
+    out.truncate(8);
+    out
+}
+
+/// If `url` is a wengine-proxied URL (`https://gw[:port]/https/<enc-host>/...`),
+/// return `https://gw[:port]/https/<enc-host>` so root-relative publisher paths
+/// (`/stamp/stamp.jsp`, `/doi/pdf/...`) stay inside the proxied publisher host
+/// (including gateways hosted on custom ports like `:8443`).
+fn wengine_host_prefix(url: &str) -> Option<String> {
+    let parsed = reqwest::Url::parse(url).ok()?;
+    let path = parsed.path();
+    let rest = path
+        .strip_prefix("/https/")
+        .map(|r| ("https", r))
+        .or_else(|| path.strip_prefix("/http/").map(|r| ("http", r)))?;
+    let enc_host = rest.1.split('/').next().filter(|s| !s.is_empty())?;
+    let origin = parsed.origin().ascii_serialization();
+    (origin != "null").then(|| format!("{origin}/{}/{enc_host}", rest.0))
+}
+
+/// Mine IEEE Xplore SPA metadata (`xplGlobal.document.metadata`) and stamp URLs.
+/// IEEE article pages render PDFs via JS; the HTML contains `"pdfPath"`,
+/// `"pdfUrl"`, or `"arnumber"` inside inline JSON.
+fn ieee_xplore_pdf_urls(html: &str, final_url: &str) -> Vec<String> {
+    let lower_url = final_url.to_ascii_lowercase();
+    let is_ieee = lower_url.contains("ieeexplore")
+        || html.contains("xplGlobal.document.metadata")
+        || html.contains("/stamp/stamp.jsp");
+    if !is_ieee {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    for key in ["\"pdfPath\":\"", "\"pdfUrl\":\""] {
+        if let Some(pos) = html.find(key) {
+            let after = &html[pos + key.len()..];
+            if let Some(end) = after.find('"') {
+                let raw = after[..end].replace("\\/", "/");
+                if !raw.is_empty() && !out.contains(&raw) {
+                    out.push(raw);
+                }
+            }
+        }
+    }
+    if let Some(pos) = html.find("\"arnumber\":\"") {
+        let after = &html[pos + "\"arnumber\":\"".len()..];
+        if let Some(end) = after.find('"') {
+            let arnumber = after[..end].trim();
+            if !arnumber.is_empty() && arnumber.bytes().all(|b| b.is_ascii_digit()) {
+                let stamp = format!("/stamp/stamp.jsp?tp=&arnumber={arnumber}");
+                if !out.contains(&stamp) {
+                    out.push(stamp);
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Mine Elsevier / ScienceDirect PII and build direct `/pdfft` download URL.
+fn sciencedirect_pdf_urls(html: &str, final_url: &str) -> Vec<String> {
+    let lower_url = final_url.to_ascii_lowercase();
+    let is_sd = lower_url.contains("sciencedirect")
+        || lower_url.contains("elsevier")
+        || html.contains("sciencedirect.com/science/article/pii/");
+    if !is_sd {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    let extract_pii = |hay: &str, marker: &str| -> Option<String> {
+        let pos = hay.find(marker)?;
+        let tail = &hay[pos + marker.len()..];
+        let pii: String = tail
+            .chars()
+            .take_while(|c| c.is_ascii_alphanumeric())
+            .collect();
+        (pii.len() >= 10 && pii.starts_with('S')).then_some(pii)
+    };
+    let pii = extract_pii(final_url, "/pii/")
+        .or_else(|| extract_pii(html, "/science/article/pii/"))
+        .or_else(|| extract_pii(html, "\"pii\":\""));
+    if let Some(pii) = pii {
+        out.push(format!(
+            "/science/article/pii/{pii}/pdfft?isDTMRedir=true&download=true"
+        ));
+    }
     out
 }
 
 /// `content` of `<meta name="citation_pdf_url" …>` tags (the Highwire /
 /// Google Scholar convention publishers use to declare the article PDF).
+/// Handles both single- and double-quoted attributes and arbitrary case.
 fn citation_pdf_urls(html: &str) -> Vec<&str> {
     let mut out = Vec::new();
-    let mut rest = html;
-    while let Some(idx) = rest.find("<meta") {
-        let tag_rest = &rest[idx..];
+    let lower = html.to_ascii_lowercase();
+    let mut pos = 0;
+    while let Some(rel_idx) = lower[pos..].find("<meta") {
+        let idx = pos + rel_idx;
+        let tag_rest = &html[idx..];
         let end = tag_rest.find('>').unwrap_or(tag_rest.len());
         let tag = &tag_rest[..end];
-        rest = &tag_rest[end..];
-        if !tag.contains("citation_pdf_url") {
+        let tag_lower = &lower[idx..idx + end];
+        pos = idx + end;
+        if !tag_lower.contains("citation_pdf_url") {
             continue;
         }
-        let Some(start) = tag.find("content=\"") else {
-            continue;
-        };
-        let value = &tag[start + "content=\"".len()..];
-        if let Some(url) = value.split('"').next().map(str::trim) {
-            if !url.is_empty() {
-                out.push(url);
-            }
+        let content_val = ["content=\"", "content='"].iter().find_map(|marker| {
+            let quote = marker.as_bytes()[marker.len() - 1] as char;
+            let start = tag_lower.find(marker)?;
+            let value = &tag[start + marker.len()..];
+            value.split(quote).next().map(str::trim)
+        });
+        if let Some(url) = content_val.filter(|u| !u.is_empty()) {
+            out.push(url);
         }
     }
     out
@@ -861,6 +1124,7 @@ mod tests {
             <embed src="/delivery/getFullTxt.cpx">"#;
         let links = pdf_links_from_html(
             html,
+            "https://webvpn.example.edu/article/1",
             "https://webvpn.example.edu",
             "https://webvpn.example.edu",
         );
@@ -868,6 +1132,39 @@ mod tests {
         assert!(links.contains(&"https://webvpn.example.edu/doi/pdf/10.1/x".to_string()));
         assert!(links.contains(&"https://webvpn.example.edu/delivery/getFullTxt.cpx".to_string()));
         assert!(!links.iter().any(|l| l.ends_with("/article")));
+    }
+
+    #[test]
+    fn pdf_links_from_html_mines_ieee_sciencedirect_and_wengine_paths() {
+        let ieee_html = r#"<script>xplGlobal.document.metadata={"arnumber":"9876543","pdfUrl":"/stamp/stamp.jsp?tp=&arnumber=9876543"};</script>"#;
+        let enc = super::super::rewrite::wengine_host("ieeexplore.ieee.org");
+        let wengine_landing = format!("https://webvpn.zju.edu.cn/https/{enc}/document/9876543");
+        let links = pdf_links_from_html(
+            ieee_html,
+            &wengine_landing,
+            "https://webvpn.zju.edu.cn",
+            "https://webvpn.zju.edu.cn",
+        );
+        assert!(
+            links.contains(&format!(
+                "https://webvpn.zju.edu.cn/https/{enc}/stamp/stamp.jsp?tp=&arnumber=9876543"
+            )),
+            "expected wengine-anchored IEEE stamp URL, got {links:?}"
+        );
+
+        let sd_html = r#"<meta NAME='citation_pdf_url' CONTENT='https://www.sciencedirect.com/science/article/pii/S0164121223003199/pdfft'>"#;
+        let sd_links = pdf_links_from_html(
+            sd_html,
+            "https://www.sciencedirect.com/science/article/pii/S0164121223003199",
+            "",
+            "",
+        );
+        assert!(
+            sd_links
+                .iter()
+                .any(|u| u.contains("/pii/S0164121223003199/pdfft")),
+            "{sd_links:?}"
+        );
     }
 
     #[test]
@@ -1314,5 +1611,91 @@ mod tests {
         .expect("fallback publisher PDF must succeed");
         assert!(matches!(probe.scope, InstitutionProxyProbeScope::Pdf));
         assert_eq!(probe.bytes, 12);
+    }
+
+    #[tokio::test]
+    async fn wengine_three_hop_ieee_download_and_expired_session_diagnosis() {
+        let ieee_enc = super::super::rewrite::wengine_host("ieeexplore.ieee.org");
+        let landing_path = format!("/https/{ieee_enc}/document/9876543");
+        let stamp_path = format!("/https/{ieee_enc}/stamp/stamp.jsp?tp=&arnumber=9876543");
+        let pdf_path = format!("/https/{ieee_enc}/ielx7/12/34/09876543.pdf");
+
+        let landing_clone = landing_path.clone();
+        let stamp_clone = stamp_path.clone();
+        let pdf_clone = pdf_path.clone();
+        let gateway = spawn_mock_gateway(move |path, cookie| {
+            if path == "/login" {
+                return http_response("200 OK", "", "<form action=\"/do-login\">Sign in</form>");
+            }
+            if !cookie.contains("wengine_vpn_ticket=valid") {
+                return http_response("302 Found", "Location: /login\r\n", "");
+            }
+            if path == landing_clone {
+                http_response(
+                    "200 OK",
+                    "Content-Type: text/html\r\n",
+                    r#"<html><script>xplGlobal.document.metadata={"arnumber":"9876543","pdfUrl":"/stamp/stamp.jsp?tp=&arnumber=9876543"};</script></html>"#,
+                )
+            } else if path == stamp_clone {
+                http_response(
+                    "200 OK",
+                    "Content-Type: text/html\r\n",
+                    r#"<html><iframe src="/ielx7/12/34/09876543.pdf"></iframe></html>"#,
+                )
+            } else if path == pdf_clone {
+                http_response(
+                    "200 OK",
+                    "Content-Type: application/pdf\r\n",
+                    "%PDF-1.7\nIEEE-FULL-TEXT",
+                )
+            } else {
+                http_response("404 Not Found", "", "not found")
+            }
+        });
+
+        // 1. Valid cookie follows 3 hops (landing -> stamp.jsp -> ielx PDF) via Wengine.
+        super::super::kind::set_institution_proxy(
+            InstitutionProxyKind::Wengine,
+            &gateway,
+            "wengine_vpn_ticket=valid",
+        );
+        let outcome = fetch_pdf_with_hints(
+            None,
+            &[],
+            &["https://ieeexplore.ieee.org/document/9876543".to_string()],
+        )
+        .await;
+        assert_eq!(
+            outcome.bytes.as_deref(),
+            Some(b"%PDF-1.7\nIEEE-FULL-TEXT".as_slice()),
+            "messages: {:?}",
+            outcome.messages
+        );
+
+        // 2. Expired cookie redirects to /login and classifies LoginExpired cleanly.
+        super::super::kind::set_institution_proxy(
+            InstitutionProxyKind::Wengine,
+            &gateway,
+            "wengine_vpn_ticket=expired",
+        );
+        let expired = fetch_pdf_with_hints(
+            None,
+            &[],
+            &["https://ieeexplore.ieee.org/document/9876543".to_string()],
+        )
+        .await;
+        assert!(expired.bytes.is_none());
+        assert_eq!(expired.failure_kind, Some(ProxyFailureKind::LoginExpired));
+        assert!(
+            expired
+                .messages
+                .iter()
+                .any(|m| m.contains("session expired")),
+            "messages: {:?}",
+            expired.messages
+        );
+
+        // Reset global proxy state for sibling tests.
+        super::super::kind::set_institution_proxy(InstitutionProxyKind::Auto, "", "");
     }
 }

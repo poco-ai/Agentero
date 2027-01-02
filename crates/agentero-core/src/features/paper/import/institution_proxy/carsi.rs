@@ -65,27 +65,57 @@ pub fn publisher_probe_target(prefix: &str) -> &'static str {
     }
 }
 
-/// Direct publisher PDF URLs derived from a DOI so CARSI requests hit the
-/// publisher host without a `doi.org` cross-origin redirect (which strips
-/// `Cookie` headers in HTTP clients).
+/// Direct publisher PDF URLs derived from a DOI so gateway and CARSI requests
+/// hit the publisher host directly without a `doi.org` cross-origin redirect
+/// (which drops `Cookie` headers in HTTP clients and frequently fails on
+/// WebVPN / EZProxy gateways).
 pub fn publisher_direct_pdf_targets(doi: &str) -> Vec<String> {
     let d = doi.trim();
     let lower = d.to_ascii_lowercase();
     let mut out = Vec::new();
     if lower.starts_with("10.1145/") {
         out.push(format!("https://dl.acm.org/doi/pdf/{d}"));
-    } else if lower.starts_with("10.1007/") {
+    } else if lower.starts_with("10.1007/") || lower.starts_with("10.1186/") {
         out.push(format!("https://link.springer.com/content/pdf/{d}.pdf"));
     } else if let Some(suffix) = d.split_once("10.1038/").map(|(_, s)| s) {
         if !suffix.is_empty() {
             out.push(format!("https://www.nature.com/articles/{suffix}.pdf"));
         }
-    } else if lower.starts_with("10.1002/") {
+    } else if lower.starts_with("10.1002/") || lower.starts_with("10.1111/") {
         out.push(format!(
             "https://onlinelibrary.wiley.com/doi/pdfdirect/{d}?download=true"
         ));
+    } else if lower.starts_with("10.1080/") {
+        out.push(format!("https://www.tandfonline.com/doi/pdf/{d}"));
+    } else if lower.starts_with("10.1177/") {
+        out.push(format!("https://journals.sagepub.com/doi/pdf/{d}"));
+    } else if lower.starts_with("10.1021/") {
+        out.push(format!("https://pubs.acs.org/doi/pdf/{d}"));
+    } else if let Some(suffix) = d
+        .strip_prefix("10.18653/v1/")
+        .or_else(|| d.strip_prefix("10.18653/V1/"))
+    {
+        if !suffix.is_empty() {
+            out.push(format!("https://aclanthology.org/{suffix}.pdf"));
+        }
     }
     out
+}
+
+/// Non-secret list of publisher hostnames currently stored in a CARSI JSON
+/// cookie map. Never returns cookie values.
+pub fn carsi_configured_hosts(cookie_raw: &str) -> Vec<String> {
+    let trimmed = cookie_raw.trim();
+    if !trimmed.starts_with('{') {
+        return Vec::new();
+    }
+    let Ok(map) = serde_json::from_str::<BTreeMap<String, String>>(trimmed) else {
+        return Vec::new();
+    };
+    map.into_iter()
+        .filter(|(host, val)| host != "*" && !val.trim().is_empty())
+        .map(|(host, _)| host)
+        .collect()
 }
 
 /// Publisher origins a DOI's `doi.org` redirect lands on. Seeding the saved
@@ -98,11 +128,11 @@ pub fn publisher_origins_for_doi(doi: &str) -> Vec<&'static str> {
     let lower = doi.trim().to_ascii_lowercase();
     if lower.starts_with("10.1145/") {
         vec!["https://dl.acm.org"]
-    } else if lower.starts_with("10.1007/") {
+    } else if lower.starts_with("10.1007/") || lower.starts_with("10.1186/") {
         vec!["https://link.springer.com"]
     } else if lower.starts_with("10.1038/") {
         vec!["https://www.nature.com"]
-    } else if lower.starts_with("10.1002/") {
+    } else if lower.starts_with("10.1002/") || lower.starts_with("10.1111/") {
         vec!["https://onlinelibrary.wiley.com"]
     } else if lower.starts_with("10.1109/") {
         vec!["https://ieeexplore.ieee.org"]
@@ -111,6 +141,22 @@ pub fn publisher_origins_for_doi(doi: &str) -> Vec<&'static str> {
             "https://www.sciencedirect.com",
             "https://linkinghub.elsevier.com",
         ]
+    } else if lower.starts_with("10.1080/") {
+        vec!["https://www.tandfonline.com"]
+    } else if lower.starts_with("10.1177/") {
+        vec!["https://journals.sagepub.com"]
+    } else if lower.starts_with("10.1021/") {
+        vec!["https://pubs.acs.org"]
+    } else if lower.starts_with("10.1103/") {
+        vec!["https://journals.aps.org"]
+    } else if lower.starts_with("10.1093/") {
+        vec!["https://academic.oup.com"]
+    } else if lower.starts_with("10.1126/") {
+        vec!["https://www.science.org"]
+    } else if lower.starts_with("10.1073/") {
+        vec!["https://www.pnas.org"]
+    } else if lower.starts_with("10.1039/") {
+        vec!["https://pubs.rsc.org"]
     } else {
         Vec::new()
     }
