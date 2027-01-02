@@ -165,6 +165,7 @@ export function HighlightAnnotationMenu({
 	const obj = context.annotation.object;
 	const tooltipSide = placed?.side === "above" ? "top" : "bottom";
 	const editable = isSidecarAnnotation(obj.id);
+	const isTextMarkup = isTextMarkupObject(obj);
 
 	return (
 		<div {...menuWrapperProps} ref={setRef}>
@@ -183,7 +184,7 @@ export function HighlightAnnotationMenu({
 							visibility: placed ? "visible" : "hidden",
 						}}
 					>
-						{editable && isTextMarkupObject(obj) ? (
+						{editable && isTextMarkup ? (
 							<>
 								<HighlightColorStack
 									activeColor={highlightColorOf(obj)}
@@ -193,10 +194,6 @@ export function HighlightAnnotationMenu({
 									}
 								/>
 								<SelectionToolbarDivider className="mx-1" />
-							</>
-						) : null}
-						{editable && isTextMarkupObject(obj) ? (
-							<>
 								<SelectionToolbarIconButton
 									label={t("selection.editComment")}
 									tooltipSide={tooltipSide}
@@ -205,15 +202,17 @@ export function HighlightAnnotationMenu({
 								>
 									<Pencil className="size-4" />
 								</SelectionToolbarIconButton>
-								<SelectionToolbarIconButton
-									label={t("selection.removeHighlight")}
-									tooltipSide={tooltipSide}
-									className="text-muted-foreground hover:text-destructive"
-									onClick={() => onDelete(context.pageIndex, obj.id)}
-								>
-									<Trash2 className="size-4" />
-								</SelectionToolbarIconButton>
 							</>
+						) : null}
+						{editable ? (
+							<SelectionToolbarIconButton
+								label={t("selection.removeHighlight")}
+								tooltipSide={tooltipSide}
+								className="text-muted-foreground hover:text-destructive"
+								onClick={() => onDelete(context.pageIndex, obj.id)}
+							>
+								<Trash2 className="size-4" />
+							</SelectionToolbarIconButton>
 						) : (
 							<SelectionToolbarIconButton
 								label={t("selection.nativeAnnotation")}

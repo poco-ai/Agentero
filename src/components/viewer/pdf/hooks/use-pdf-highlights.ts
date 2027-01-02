@@ -51,6 +51,7 @@ import {
 	dedupeAnnotationItems,
 	filterAnnotationItemsForPdf,
 	mergeAdoptionTombstones,
+	nativeAdoptionKey,
 	planAnnotationItemImport,
 	shouldRecordAnnotationEvent,
 	stampAnnotationSourcePdfKey,
@@ -227,6 +228,7 @@ export function usePdfHighlights({
 	const adoptionTombstonesRef = useRef(
 		new Map<string, AnnotationTransferItem>(),
 	);
+	const nativeAdoptionKeysRef = useRef(new Set<string>());
 	const pendingPeerEventsRef = useRef<
 		Exclude<AnnotationEvent, { type: "loaded" }>[]
 	>([]);
@@ -434,6 +436,28 @@ export function usePdfHighlights({
 
 	useEffect(() => {
 		if (!annotationCap) return;
+		const queue = createAnnotationDeleteQueue(
+			annotationCap.forDocument(docId),
+			(error) =>
+				notifyError(i18n.t("viewer:pdf.annotationDeleteFailed"), {
+					description: error === undefined ? undefined : errorText(error),
+				}),
+			history
+				? (action) => {
+						history.withoutRecording(action);
+						annotationCap.forDocument(docId).commit();
+					}
+				: undefined,
+		);
+		deleteQueueRef.current = queue;
+		return () => {
+			queue.dispose();
+			if (deleteQueueRef.current === queue) deleteQueueRef.current = null;
+		};
+	}, [annotationCap, docId, history]);
+
+	useEffect(() => {
+		if (!annotationCap) return;
 		const scope = annotationCap.forDocument(docId);
 		const off = scope.onAnnotationEvent((event) => {
 			scheduleRebuild();
@@ -456,12 +480,22 @@ export function usePdfHighlights({
 				)
 					return;
 				if (event.type === "delete") {
-					const tombstone = adoptionTombstone(event.annotation, sourcePdfKey);
+					const tombstone = adoptionTombstone(
+						event.annotation,
+						sourcePdfKey,
+						nativeAdoptionKeysRef.current,
+					);
 					const key = (
 						tombstone?.annotation.custom as { adoptionKey?: string } | undefined
 					)?.adoptionKey;
 					if (tombstone && key)
 						adoptionTombstonesRef.current.set(key, tombstone);
+				} else if (event.type === "create") {
+					const custom = event.annotation.custom as HighlightCustom | undefined;
+					const key =
+						custom?.adoptionKey ??
+						nativeAdoptionKey(event.annotation, sourcePdfKey);
+					if (key) adoptionTombstonesRef.current.delete(key);
 				}
 				knownAnnotationIdsRef.current.add(event.annotation.id);
 				unsavedAnnotationChangesRef.current.set(event.annotation.id, event);
@@ -532,6 +566,11 @@ export function usePdfHighlights({
 					.getAnnotations()
 					.filter(isLiveAnnotation)
 					.map((item) => item.object);
+				nativeAdoptionKeysRef.current.clear();
+				for (const annotation of live) {
+					const key = nativeAdoptionKey(annotation, sourcePdfKey);
+					if (key) nativeAdoptionKeysRef.current.add(key);
+				}
 				const adopted = applyNativeAdoption(items, live, sourcePdfKey);
 				if (paperAbsPath && adopted.changed) {
 					importingRef.current = true;
@@ -548,8 +587,20 @@ export function usePdfHighlights({
 				}
 				items = filterAnnotationItemsForPdf(adopted.items, sourcePdfKey);
 				importingRef.current = true;
-				for (const hidden of adopted.hidden)
-					scope.deleteAnnotation(hidden.pageIndex, hidden.id);
+				if (adopted.hidden.length) {
+					const hide = () => {
+						for (const hidden of adopted.hidden) {
+							if (deleteQueueRef.current) {
+								deleteQueueRef.current.delete(hidden.pageIndex, hidden.id);
+							} else {
+								scope.deleteAnnotation(hidden.pageIndex, hidden.id);
+							}
+						}
+					};
+					if (history) history.withoutRecording(hide);
+					else hide();
+					scope.commit();
+				}
 				for (const item of items) {
 					const deleted = (
 						item.annotation.custom as { deleted?: boolean } | undefined
@@ -561,7 +612,11 @@ export function usePdfHighlights({
 					.filter(isLiveAnnotation)
 					.map((item) => item.object);
 				const plan = planAnnotationItemImport(items, existing, sourcePdfKey);
-				if (plan.imports.length) scope.importAnnotations(plan.imports);
+				if (plan.imports.length) {
+					const applyImports = () => scope.importAnnotations(plan.imports);
+					if (history) history.withoutRecording(applyImports);
+					else applyImports();
+				}
 				if (plan.annotationOverrides.length) {
 					const apply = () => scope.updateAnnotations(plan.annotationOverrides);
 					if (history) history.withoutRecording(apply);
@@ -795,28 +850,6 @@ export function usePdfHighlights({
 		},
 		[annotationCap, docId],
 	);
-
-	useEffect(() => {
-		if (!annotationCap) return;
-		const queue = createAnnotationDeleteQueue(
-			annotationCap.forDocument(docId),
-			(error) =>
-				notifyError(i18n.t("viewer:pdf.annotationDeleteFailed"), {
-					description: error === undefined ? undefined : errorText(error),
-				}),
-			history
-				? (action) => {
-						history.withoutRecording(action);
-						annotationCap.forDocument(docId).commit();
-					}
-				: undefined,
-		);
-		deleteQueueRef.current = queue;
-		return () => {
-			queue.dispose();
-			if (deleteQueueRef.current === queue) deleteQueueRef.current = null;
-		};
-	}, [annotationCap, docId, history]);
 
 	useEffect(() => {
 		if (!annotationCap || !history) return;

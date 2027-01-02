@@ -455,6 +455,7 @@ export function applyNativeAdoption(
 ): NativeAdoptionPlan {
 	const next: AnnotationTransferItem[] = [];
 	const byKey = new Map<string, number>();
+	const byId = new Map<string, number>();
 	let changed = false;
 	for (const item of disk) {
 		const annotation = item.annotation;
@@ -471,12 +472,18 @@ export function applyNativeAdoption(
 			annotationSourcePdfKey(item) === sourcePdfKey;
 		const key = belongs ? sidecarMatchKey(annotation) : null;
 		if (!key) {
+			if (belongs && annotation.id && !byId.has(annotation.id)) {
+				byId.set(annotation.id, next.length);
+			}
 			next.push(item);
 			continue;
 		}
 		const previous = byKey.get(key);
 		if (previous === undefined) {
 			byKey.set(key, next.length);
+			if (annotation.id && !byId.has(annotation.id)) {
+				byId.set(annotation.id, next.length);
+			}
 			next.push(item);
 			continue;
 		}
@@ -496,7 +503,7 @@ export function applyNativeAdoption(
 		if (hasAppMarker(annotation) && !isAdoptedAnnotation(annotation)) continue;
 		const key = nativeAdoptionKey(annotation, sourcePdfKey);
 		if (!key) continue;
-		const index = byKey.get(key);
+		const index = byKey.get(key) ?? byId.get(annotation.id);
 		if (index === undefined) {
 			changed = true;
 			byKey.set(key, next.length);
@@ -507,6 +514,7 @@ export function applyNativeAdoption(
 		}
 		const current = next[index];
 		if (!current) continue;
+		byKey.set(key, index);
 		if (isAdoptionTombstone(current.annotation)) {
 			hidden.push({ pageIndex: annotation.pageIndex, id: annotation.id });
 			continue;
@@ -531,14 +539,28 @@ export function applyNativeAdoption(
 	return { items: next, hidden, changed };
 }
 
-/** Sidecar entry that keeps a deleted PDF annotation from being adopted again. */
+/**
+ * Sidecar entry that keeps a deleted PDF annotation from being adopted again.
+ * Synthesizes a geometric fallback key for unadopted native marks and for
+ * migrated/legacy marks (`custom.app === "agentero"` lacking `origin: "pdf"` /
+ * `adoptionKey`) whose geometry matches a native PDF annotation in the open
+ * document.
+ */
 export function adoptionTombstone(
 	annotation: PdfAnnotationObject,
 	sourcePdfKey: string,
+	nativeKeys?: ReadonlySet<string>,
 ): AnnotationTransferItem | null {
+	if (!isAdoptableNative(annotation.type)) return null;
 	const custom = customOf(annotation);
-	if (custom.origin !== "pdf" && !custom.adoptionKey) return null;
-	const key = custom.adoptionKey ?? nativeAdoptionKey(annotation, sourcePdfKey);
+	const geometricKey = nativeAdoptionKey(annotation, sourcePdfKey);
+	const isNativeBacked =
+		custom.origin === "pdf" ||
+		Boolean(custom.adoptionKey) ||
+		!hasAppMarker(annotation) ||
+		(geometricKey !== null && Boolean(nativeKeys?.has(geometricKey)));
+	if (!isNativeBacked) return null;
+	const key = custom.adoptionKey ?? geometricKey;
 	if (!key) return null;
 	return {
 		annotation: withAdoptionCustom(annotation, sourcePdfKey, key, true),
