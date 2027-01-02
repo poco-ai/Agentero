@@ -20,6 +20,8 @@ const memory = new Map<
 	string,
 	{ result: string; created: number; touched: number; persisted: boolean }
 >();
+/** Memoize disk entry mtimes so eviction skips O(N) `stat()` IPC on unchanged files. */
+const knownMtimes = new Map<string, number>();
 let writes = Promise.resolve();
 
 /** Hash the complete request contract; excerpts, settings and credentials never become filenames. */
@@ -140,6 +142,7 @@ function persist(
 					JSON.stringify({ version: 1, key, result, created }),
 				);
 				await rename(temp, target);
+				knownMtimes.set(target, Date.now());
 				const hit = memory.get(JSON.stringify([vault ?? "", key]));
 				if (hit?.created === created && hit.result === result)
 					hit.persisted = true;
@@ -150,18 +153,29 @@ function persist(
 				(entry) => entry.isFile && /^[a-f0-9]{64}\.json$/.test(entry.name),
 			);
 			if (names.length <= CAPACITY) return;
+			const live = new Set<string>();
 			const files = await Promise.all(
 				names.map(async (entry) => {
 					const path = joinVaultPath(dir, entry.name);
-					return { path, time: (await stat(path)).mtime?.getTime() ?? 0 };
+					live.add(path);
+					const cachedTime = knownMtimes.get(path);
+					if (cachedTime !== undefined) return { path, time: cachedTime };
+					const time = (await stat(path)).mtime?.getTime() ?? 0;
+					knownMtimes.set(path, time);
+					return { path, time };
 				}),
 			);
+			for (const path of knownMtimes.keys()) {
+				if (!live.has(path)) knownMtimes.delete(path);
+			}
 			files.sort(
 				(a, b) =>
 					b.time - a.time ||
 					Number(b.path === target) - Number(a.path === target),
 			);
-			await Promise.all(files.slice(CAPACITY).map(({ path }) => remove(path)));
+			const evicted = files.slice(CAPACITY);
+			for (const { path } of evicted) knownMtimes.delete(path);
+			await Promise.all(evicted.map(({ path }) => remove(path)));
 		})
 		.catch(() => undefined);
 	return writes;
@@ -178,6 +192,9 @@ export function clearDictionaryCache(vault?: string | null): Promise<void> {
 			const dir = await directory(vault);
 			if (!dir || !(await exists(dir))) return;
 			const files = await readDir(dir);
+			for (const path of knownMtimes.keys()) {
+				if (path.startsWith(dir)) knownMtimes.delete(path);
+			}
 			await Promise.all(
 				files
 					.filter(
