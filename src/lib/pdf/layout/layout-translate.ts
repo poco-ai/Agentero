@@ -117,10 +117,14 @@ export const LAYOUT_TRANSLATE_BATCH_CHARS = 4500;
  */
 export const LAYOUT_TRANSLATE_STREAM_BATCH_CHARS = 2000;
 
-const STREAMING_LAYOUT_TRANSLATE_PROVIDERS = new Set<TranslateProviderId>([
-	"openaiCompatible",
+const INDEX_TRANSLATE_PROVIDERS = new Set<TranslateProviderId>([
 	"indextranslate",
 	"indextranslate2b",
+]);
+
+const STREAMING_LAYOUT_TRANSLATE_PROVIDERS = new Set<TranslateProviderId>([
+	"openaiCompatible",
+	...INDEX_TRANSLATE_PROVIDERS,
 ]);
 
 /** Character budget for one bulk request. Agent translation stays on the one-shot cap. */
@@ -1169,6 +1173,60 @@ export function buildNumberedPayload(batch: readonly TranslateUnit[]): string {
 	return batch.map((unit, i) => `[[${i + 1}]] ${unit.source}`).join("\n\n");
 }
 
+const RESIDUE_STRIP_RE =
+	/\$\$[\s\S]*?\$\$|\$[^$\n]+\$|\\\([\s\S]*?\\\)|\\\[[\s\S]*?\\\]|`[^`\n]+`|https?:\/\/\S+|⟦\d+⟧|⟪\/?[A-Za-z]+\d+⟫|\[{2}\d+\]{2}|\[\d+(?:[,\s–-]+\d+)*\]/gu;
+const WORD_BOUNDARY_BEFORE = "(?<![A-Za-z0-9_./\\\\:@=-])";
+const WORD_BOUNDARY_AFTER = "(?![A-Za-z0-9_/\\\\:@=-]|\\.[A-Za-z0-9_])";
+const COMPLETE_SOURCE_WORD_RE = new RegExp(
+	`${WORD_BOUNDARY_BEFORE}[A-Za-z]{3,}${WORD_BOUNDARY_AFTER}`,
+	"gu",
+);
+const LOWERCASE_PHRASE_RE = new RegExp(
+	`${WORD_BOUNDARY_BEFORE}[a-z]{3,}(?:\\s+[a-z]{3,})+${WORD_BOUNDARY_AFTER}`,
+	"gu",
+);
+const LOWERCASE_LONG_WORD_RE = new RegExp(
+	`${WORD_BOUNDARY_BEFORE}[a-z]{6,}${WORD_BOUNDARY_AFTER}`,
+	"gu",
+);
+
+/**
+ * Conservatively detect untranslated lowercase English prose left inside a
+ * Chinese translation (e.g. Index-Translate numbered batches leaving words like
+ * `photonics` or phrases like `nonlinear optics`). Matches complete words and
+ * contiguous source phrases case-insensitively on the source side (avoiding
+ * identifier internals), while ignoring protected tokens, math, URLs, inline
+ * code, citations, uppercase acronyms, and TitleCase names in the translation.
+ */
+export function hasUntranslatedEnglishResidue(
+	source: string,
+	translated: string,
+	targetLang: string,
+): boolean {
+	if (!/^zh\b/i.test(targetLang.trim())) return false;
+	const cleanSource = source.replace(RESIDUE_STRIP_RE, " ");
+	const cleanTranslated = translated.replace(RESIDUE_STRIP_RE, " ");
+	const sourceWords = new Set(
+		Array.from(cleanSource.matchAll(COMPLETE_SOURCE_WORD_RE), (m) =>
+			m[0].toLowerCase(),
+		),
+	);
+	if (sourceWords.size === 0) return false;
+	const normalizedSource = ` ${cleanSource
+		.replace(/[^A-Za-z0-9_./\\:@=\s-]+/gu, " | ")
+		.toLowerCase()
+		.replace(/\s+/gu, " ")
+		.trim()} `;
+	for (const match of cleanTranslated.matchAll(LOWERCASE_PHRASE_RE)) {
+		const phrase = match[0].replace(/\s+/gu, " ");
+		if (normalizedSource.includes(` ${phrase} `)) return true;
+	}
+	for (const match of cleanTranslated.matchAll(LOWERCASE_LONG_WORD_RE)) {
+		if (sourceWords.has(match[0])) return true;
+	}
+	return false;
+}
+
 /**
  * Split a numbered translation back into `expected` segments by `[[n]]` markers.
  * Returns null when markers are missing/out of order or any segment is empty, so
@@ -1810,7 +1868,11 @@ export async function runLayoutRegionTranslate(options: {
 			unit: SentenceUnit;
 			segment: string;
 			tokens: MaskedToken[];
+			forceRetranslate?: boolean;
 		}[] = [];
+		const checkResidue = INDEX_TRANSLATE_PROVIDERS.has(
+			translateSettings.provider,
+		);
 		for (const [index, masked] of maskedUnits.entries()) {
 			if (signal?.aborted) return;
 			const segment = segments[index] ?? "";
@@ -1824,6 +1886,17 @@ export async function runLayoutRegionTranslate(options: {
 				retries.push({ ...masked, segment });
 				continue;
 			}
+			if (
+				checkResidue &&
+				hasUntranslatedEnglishResidue(masked.source, segment, targetLang)
+			) {
+				retries.push({
+					...masked,
+					segment: restored.text,
+					forceRetranslate: true,
+				});
+				continue;
+			}
 			await succeedUnit(
 				masked.unit,
 				formatUnitText(masked.unit, restored.text),
@@ -1835,6 +1908,46 @@ export async function runLayoutRegionTranslate(options: {
 		for (const masked of retries) {
 			if (signal?.aborted) return;
 			try {
+				if (masked.forceRetranslate) {
+					let retried: string;
+					try {
+						retried = await translateText(
+							masked.unit.source,
+							pageOf(masked.unit),
+						);
+					} catch {
+						if (signal?.aborted) return;
+						// Keep the intact batch segment if the optional retry fails.
+						await succeedUnit(
+							masked.unit,
+							formatUnitText(masked.unit, masked.segment),
+						);
+						paintJob(masked.unit.job);
+						publish();
+						continue;
+					}
+					if (signal?.aborted) return;
+					const retriedRestored = restoreInlineTokens(
+						retried.trim(),
+						masked.tokens,
+					);
+					const validateReflow = masked.unit.validateReflow;
+					const useRetried =
+						retriedRestored.missing === 0 &&
+						!retriedRestored.invalid &&
+						retriedRestored.text.trim().length > 0 &&
+						(!validateReflow || validateReflow(retriedRestored.text));
+					await succeedUnit(
+						masked.unit,
+						formatUnitText(
+							masked.unit,
+							useRetried ? retriedRestored.text : masked.segment,
+						),
+					);
+					paintJob(masked.unit.job);
+					publish();
+					continue;
+				}
 				const text = await finalizeSentence(
 					masked.unit,
 					masked.segment,
